@@ -92,6 +92,8 @@ class SiteSecurityTests {
         Campaign c = campaignService.createCampaign("Mesa Secreta", masterName);
         mockMvc.perform(get("/campaign/" + c.getCode()).header("Authorization", outsider)).andExpect(status().isForbidden());
         mockMvc.perform(get("/campaign/" + c.getCode()).header("Authorization", master)).andExpect(status().isOk());
+        mockMvc.perform(get("/character/" + c.getId() + "/characters").header("Authorization", outsider)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/character/" + c.getId() + "/characters").header("Authorization", master)).andExpect(status().isOk());
 
         Source book = sourceRepository.save(new Source("Livro Teste " + UUID.randomUUID(), "LT" + (System.nanoTime() % 1000)));
         String req = "{\"sourceUuid\":\"" + book.getId() + "\",\"campaignUuid\":\"" + c.getId() + "\"}";

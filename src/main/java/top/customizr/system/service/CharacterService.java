@@ -296,9 +296,16 @@ public class CharacterService {
     }
 
 
-    public List<Character> listCampaignCharacters(UUID campaignId){
-        List<Character> characters = characterRepository.allCampaignCharacters(campaignId);
-        return characters;
+    /** Personagens de uma campanha: so pra quem esta nela (a lista traz o id das contas donas). */
+    public List<Character> listCampaignCharacters(UUID campaignId, String username){
+        Campaign campaign = campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campanha não encontrada"));
+        User user = username == null ? null : userRepository.findByName(username).orElse(null);
+        if (user == null || (!isCampaignMaster(campaign, user)
+                && membershipRepository.findByCampaignIdAndUserId(campaign.getId(), user.getUserId()).isEmpty())) {
+            throw new AccessDeniedException("Você não participa desta campanha");
+        }
+        return characterRepository.allCampaignCharacters(campaignId);
     }
 
     //addClass
