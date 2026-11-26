@@ -1,5 +1,6 @@
 package top.customizr.system.security; // Note que o pacote tem que ser o mesmo
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -11,9 +12,17 @@ import top.customizr.system.repository.UserRepository;
 public class CustomUserDetailsService implements UserDetailsService {
 
     private final UserRepository userRepository;
+    /** Quem pode mexer no catalogo de todos (itens, magias, classes...): nomes separados por virgula (ADMIN_USERS). */
+    private final java.util.Set<String> admins;
 
-    public CustomUserDetailsService(UserRepository userRepository) {
+    public CustomUserDetailsService(UserRepository userRepository,
+                                    @Value("${customizr.admin-users:${ADMIN_USERS:}}") String adminUsers) {
         this.userRepository = userRepository;
+        java.util.Set<String> set = new java.util.HashSet<>();
+        for (String n : adminUsers == null ? new String[0] : adminUsers.split(",")) {
+            if (!n.isBlank()) set.add(n.strip().toLowerCase(java.util.Locale.ROOT));
+        }
+        this.admins = set;
     }
 
     @Override
@@ -24,6 +33,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getName())
                 .password(user.getPassword()) // Lembre-se de adicionar este campo no seu User
+                .roles(admins.contains(user.getName().toLowerCase(java.util.Locale.ROOT)) ? new String[]{"USER", "ADMIN"} : new String[]{"USER"})
                 .build();
     }
 }

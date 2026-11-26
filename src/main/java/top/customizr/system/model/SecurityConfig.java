@@ -42,6 +42,13 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/mesa", "/mesa/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/user/create").permitAll()
                         .requestMatchers("/api/auth/**").permitAll() // Endpoints de login/registro
+                        // catalogo de todos (itens, magias, classes, especies, antecedentes, talentos, bestiario):
+                        // so administrador (ADMIN_USERS) cria, importa, altera ou apaga. Ler continua livre.
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/item/import", "/item/update-from-dump",
+                                "/item/create", "/spell/create", "/spell/import", "/spell/class-lists/import", "/class/import",
+                                "/class/subclass-features", "/class-spell/add", "/content/**", "/monster/import").hasRole("ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/item/update/**", "/spell/update/**").hasRole("ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/item/*", "/spell/*").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session
