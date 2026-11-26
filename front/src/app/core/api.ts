@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
-import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Invite, RollMode, Scene } from './models';
+import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, RollMode, Scene } from './models';
 
 /** Chamadas ao servidor usadas pelo site (mesmas rotas que a tela /mesa usa). */
 @Injectable({ providedIn: 'root' })
@@ -31,6 +31,28 @@ export class Api {
   initiativeEnd(campaignId: string) { return firstValueFrom(this.http.delete('/live/campaign/' + campaignId + '/initiative')); }
   chat(campaignId: string) { return firstValueFrom(this.http.get<ChatMessage[]>('/chat/campaign/' + campaignId + '?limit=100')); }
   say(campaignId: string, text: string) { return firstValueFrom(this.http.post('/chat/campaign/' + campaignId, { text })); }
+
+  // ---------------- grupo ----------------
+  parties(campaignId: string) { return firstValueFrom(this.http.get<Party[]>('/party/campaign/' + campaignId)); }
+  createParty(campaignId: string, name: string) { return firstValueFrom(this.http.post<Party>('/party/campaign/' + campaignId, { name })); }
+  addToParty(partyId: string, characterId: string) {
+    return firstValueFrom(this.http.put<Party>('/party/' + partyId + '/characters/' + characterId, {}));
+  }
+  removeFromParty(partyId: string, characterId: string) {
+    return firstValueFrom(this.http.delete<Party>('/party/' + partyId + '/characters/' + characterId));
+  }
+  /** Inventarios de um personagem (o dele e o do grupo, se ele estiver num). */
+  inventories(characterId: string) { return firstValueFrom(this.http.get<Inventory[]>('/inventory/character/' + characterId)); }
+
+  // ---------------- diario ----------------
+  journal(campaignId: string) { return firstValueFrom(this.http.get<JournalEntry[]>('/encyclopedia/campaign/' + campaignId)); }
+  addJournal(campaignId: string, e: { entryName: string; information: string; type: string; visible: boolean }) {
+    return firstValueFrom(this.http.post<JournalEntry>('/encyclopedia/campaign/' + campaignId, e));
+  }
+  journalVisibility(entryId: string, visible: boolean) {
+    return firstValueFrom(this.http.patch<JournalEntry>('/encyclopedia/' + entryId + '/visibility', { visible }));
+  }
+  deleteJournal(entryId: string) { return firstValueFrom(this.http.delete('/encyclopedia/' + entryId)); }
 
   // ---------------- fichas ----------------
   characters(campaignId: string) { return firstValueFrom(this.http.get<CharacterSummary[]>('/character/' + campaignId + '/characters')); }
