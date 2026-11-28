@@ -1,5 +1,9 @@
 package com.vttcaseiro.view;
 
+import javafx.scene.control.CheckBox;
+import com.vttcaseiro.mob.MobBonuses;
+import com.vttcaseiro.character.Skill;
+import com.vttcaseiro.character.Ability;
 import com.vttcaseiro.character.CharacterTrait;
 import com.vttcaseiro.mob.MobSheet;
 import javafx.geometry.Insets;
@@ -75,6 +79,32 @@ public final class MobEditor {
         ComboBox<String> cr = new ComboBox<>();
         cr.getItems().addAll(CRS);
         cr.setValue(crText(mob.getChallengeRating()));
+        // salvaguardas e pericias treinadas: o bonus acompanha o atributo e o ND ate alguem mudar na mao
+        java.util.Map<Ability, Spinner<Integer>> scores = new java.util.EnumMap<>(Ability.class);
+        scores.put(Ability.STRENGTH, str);
+        scores.put(Ability.DEXTERITY, dex);
+        scores.put(Ability.CONSTITUTION, con);
+        scores.put(Ability.INTELLIGENCE, intel);
+        scores.put(Ability.WISDOM, wis);
+        scores.put(Ability.CHARISMA, cha);
+        java.util.function.ToIntFunction<Ability> auto = a -> MobSheet.abilityModifier(scores.get(a).getValue())
+                + MobBonuses.proficiency(parseCr(cr.getValue()));
+        java.util.Map<Ability, BonusRow> saves = new java.util.EnumMap<>(Ability.class);
+        for (Ability a : Ability.values()) {
+            saves.put(a, new BonusRow(a.abbreviationPt(), a, mob.getSavingThrowBonuses().get(MobBonuses.key(a)), auto));
+        }
+        java.util.Map<Skill, BonusRow> skills = new java.util.EnumMap<>(Skill.class);
+        for (Skill s : Skill.values()) {
+            skills.put(s, new BonusRow(s.getDisplayNamePt() + " (" + s.getAbility().abbreviationPt() + ")", s.getAbility(),
+                    MobBonuses.trained(mob, s), auto));
+        }
+        Runnable refreshBonuses = () -> {
+            saves.values().forEach(BonusRow::refresh);
+            skills.values().forEach(BonusRow::refresh);
+        };
+        scores.values().forEach(sp -> sp.valueProperty().addListener((o, a, b) -> refreshBonuses.run()));
+        cr.valueProperty().addListener((o, a, b) -> refreshBonuses.run());
+
         TextField senses = new TextField(String.join(", ", mob.getSenses()));
         senses.setPromptText("ex.: visão no escuro 18 m, Percepção passiva 12");
         TextField languages = new TextField(String.join(", ", mob.getLanguages()));
@@ -109,7 +139,7 @@ public final class MobEditor {
         g.addRow(r++, new Label("Resistências"), resist);
         g.addRow(r++, new Label("Imunidades"), immune);
         g.addRow(r++, new Label("Vulnerabilidades"), vuln);
-        g.addRow(r++, new Label("Imune a condições"), condImmune);
+        g.addRow(r++, new Label("Condições (imune)"), condImmune);
         for (TextField wide : List.of(name, type, alignment, senses, languages, resist, immune, vuln, condImmune)) {
             GridPane.setColumnSpan(wide, 3);
         }
@@ -117,7 +147,12 @@ public final class MobEditor {
                 + "\"+4 para acertar\" e dano entre parênteses \"(1d8 + 2)\" vira botão de rolar.");
         how.setWrapText(true);
         how.getStyleClass().add("label-muted");
-        VBox box = new VBox(8, g, new Label("Traços"), traits, new Label("Ações"), actions,
+        Label bonusHint = new Label("Marque o que ele treinou: o bônus é atributo + proficiência do ND (dá pra mudar). "
+                + "O que não marcar usa só o atributo, e também aparece na ficha pra rolar.");
+        bonusHint.setWrapText(true);
+        bonusHint.getStyleClass().add("label-muted");
+        VBox box = new VBox(8, g, new Label("Salvaguardas treinadas"), bonusGrid(saves.values(), 3),
+                new Label("Perícias treinadas"), bonusGrid(skills.values(), 2), bonusHint, new Label("Traços"), traits, new Label("Ações"), actions,
                 new Label("Ações lendárias"), legendary, how);
         box.setPadding(new Insets(10));
         ScrollPane sp = new ScrollPane(box);
@@ -150,6 +185,8 @@ public final class MobEditor {
         mob.setWisdom(wis.getValue());
         mob.setCharisma(cha.getValue());
         mob.setChallengeRating(parseCr(cr.getValue()));
+        saves.forEach((a, row) -> MobBonuses.set(mob, a, row.value()));
+        skills.forEach((s, row) -> MobBonuses.set(mob, s, row.value()));
         setList(mob.getSenses(), senses.getText());
         setList(mob.getLanguages(), languages.getText());
         setList(mob.getDamageResistances(), resist.getText());
@@ -160,6 +197,63 @@ public final class MobEditor {
         replace(mob.getActions(), parseEntries(actions.getText(), "action"));
         replace(mob.getLegendaryActions(), parseEntries(legendary.getText(), "legendary"));
         return true;
+    }
+
+    /** Uma salvaguarda ou pericia: caixinha "treinou" e o bonus (automatico ate mexerem nele). */
+    static final class BonusRow {
+        final CheckBox on = new CheckBox();
+        final Spinner<Integer> bonus;
+        private final Ability ability;
+        private final java.util.function.ToIntFunction<Ability> auto;
+        private boolean manual;
+        private boolean updating;
+
+        BonusRow(String label, Ability ability, Integer current, java.util.function.ToIntFunction<Ability> auto) {
+            this.ability = ability;
+            this.auto = auto;
+            on.setText(label);
+            on.setSelected(current != null);
+            manual = current != null && current != auto.applyAsInt(ability); // bonus proprio (ex.: especialista): nao mexe
+            bonus = spinner(-10, 40, current != null ? current : auto.applyAsInt(ability));
+            bonus.setPrefWidth(70);
+            bonus.disableProperty().bind(on.selectedProperty().not());
+            bonus.valueProperty().addListener((o, a, b) -> {
+                if (!updating) manual = true;
+            });
+            on.selectedProperty().addListener((o, a, now) -> {
+                manual = false; // marcou de novo: volta pro automatico
+                refresh();
+            });
+        }
+
+        /** Atributo ou ND mudou: recalcula (menos o que foi mexido na mao). */
+        void refresh() {
+            if (manual) return;
+            updating = true;
+            bonus.getValueFactory().setValue(auto.applyAsInt(ability));
+            updating = false;
+        }
+
+        /** Bonus treinado, ou null se nao treinou. */
+        Integer value() {
+            if (!on.isSelected()) return null;
+            commit(bonus);
+            return bonus.getValue();
+        }
+    }
+
+    private static GridPane bonusGrid(java.util.Collection<BonusRow> rows, int columns) {
+        GridPane g = new GridPane();
+        g.setHgap(8);
+        g.setVgap(4);
+        int i = 0;
+        for (BonusRow r : rows) {
+            int col = (i % columns) * 2;
+            g.add(r.on, col, i / columns);
+            g.add(r.bonus, col + 1, i / columns);
+            i++;
+        }
+        return g;
     }
 
     private static Spinner<Integer> spinner(int min, int max, int value) {

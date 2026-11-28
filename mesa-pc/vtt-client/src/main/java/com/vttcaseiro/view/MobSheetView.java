@@ -294,12 +294,14 @@ public class MobSheetView {
         int save = listed != null ? listed : mod;
         card.getChildren().add(line("◆ Salvaguarda", save, listed != null, () -> actions.rollD20(
                 displayName + " - Salvaguarda de " + a.abbreviationPt(), save, RollKind.SAVING_THROW, a, mode, hidden)));
-        for (Map.Entry<String, Integer> e : mob.getSkillBonuses().entrySet()) {
-            var skill = com.vttcaseiro.service.CompendiumToSheet.skillFromToolsName(e.getKey());
-            if (skill == null || skill.getAbility() != a) continue;
-            int bonus = e.getValue();
-            card.getChildren().add(line("● " + skill.getDisplayNamePt(), bonus, true, () -> actions.rollD20(
-                    displayName + " - " + skill.getDisplayNamePt(), bonus, RollKind.ABILITY_CHECK, a, mode, hidden)));
+        // todas as pericias do atributo: a treinada em destaque, as outras pelo modificador (como no livro)
+        for (var skill : com.vttcaseiro.character.Skill.values()) {
+            if (skill.getAbility() != a) continue;
+            boolean trained = com.vttcaseiro.mob.MobBonuses.trained(mob, skill) != null;
+            int bonus = com.vttcaseiro.mob.MobBonuses.bonus(mob, skill);
+            card.getChildren().add(line((trained ? "● " : "○ ") + skill.getDisplayNamePt(), bonus, trained,
+                    () -> actions.rollD20(displayName + " - " + skill.getDisplayNamePt(), bonus,
+                            RollKind.ABILITY_CHECK, a, mode, hidden)));
         }
         return card;
     }

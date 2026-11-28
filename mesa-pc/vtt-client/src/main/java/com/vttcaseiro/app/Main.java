@@ -7568,6 +7568,24 @@ public class Main extends Application {
         g.addRow(3, new Label("Dano"), atkDamage);
         g.addRow(4, new Label("Notas"), notes);
         g.addRow(5, choose, portraitInfo);
+        // pericias que ele treinou (atributo + proficiencia); as outras aparecem na ficha so com o atributo
+        javafx.scene.control.MenuButton skillPick = new javafx.scene.control.MenuButton("Nenhuma treinada");
+        java.util.Map<com.vttcaseiro.character.Skill, javafx.scene.control.CheckBox> skillChecks =
+                new java.util.EnumMap<>(com.vttcaseiro.character.Skill.class);
+        for (com.vttcaseiro.character.Skill sk : com.vttcaseiro.character.Skill.values()) {
+            CheckBox cb = new CheckBox(sk.getDisplayNamePt() + " (" + sk.getAbility().abbreviationPt() + ")");
+            cb.getStyleClass().add("menu-check");
+            skillChecks.put(sk, cb);
+            skillPick.getItems().add(new javafx.scene.control.CustomMenuItem(cb, false));
+            cb.setOnAction(e -> {
+                String chosen = skillChecks.entrySet().stream().filter(x -> x.getValue().isSelected())
+                        .map(x -> x.getKey().getDisplayNamePt()).collect(java.util.stream.Collectors.joining(", "));
+                skillPick.setText(chosen.isEmpty() ? "Nenhuma treinada" : chosen);
+            });
+        }
+        skillPick.setMaxWidth(Double.MAX_VALUE);
+        g.add(new Label("Perícias"), 0, 7);
+        g.add(skillPick, 1, 7, 5, 1);
         dialog.getDialogPane().setContent(g);
         dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
                 javafx.scene.control.ButtonType.CANCEL);
@@ -7575,6 +7593,11 @@ public class Main extends Application {
             try {
                 MobSheet npc = buildQuickNpc(name.getText(), ac.getText(), hp.getText(), dex.getText(),
                         atkName.getText(), atkBonus.getText(), atkDamage.getText(), notes.getText(), portrait[0]);
+                skillChecks.forEach((sk, cb) -> {
+                    if (cb.isSelected()) com.vttcaseiro.mob.MobBonuses.set(npc, sk,
+                            com.vttcaseiro.mob.MobBonuses.bonus(npc, sk)
+                                    + com.vttcaseiro.mob.MobBonuses.proficiency(npc.getChallengeRating()));
+                });
                 mobService.save(npc);
                 refreshMobList();
                 TokenModel token = com.vttcaseiro.service.TokenLink.tokenFromMob(npc, npc.getName());
