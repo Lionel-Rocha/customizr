@@ -56,6 +56,12 @@ de cima (`vtt-caseiro-classes`), que so chama o de `vtt-client`.
 - **Mapa** no centro, com quase a tela toda.
 - **Ferramentas do mapa** numa faixa na borda esquerda do mapa (tokens, medir, desenho, pins, objetos, neblina,
   paredes; desfazer e ver tudo). O nome de cada uma aparece ao passar o mouse.
+- **Pins do mapa** (botão de ajustes na faixa; no navegador, o botão "Pins"): tamanho dos pins e dos rótulos, nomes
+  ligados ou não e **quais tipos aparecem** (só masmorras, só cidades...). Muda só a sua tela (e a TV); os tamanhos
+  ficam lembrados, o filtro volta pra "Todos" ao reabrir. Procurar ou criar um lugar de um tipo escondido mostra o
+  tipo de novo. Cada pin também tem o próprio **Tamanho** na janela dele, e esse vale pra todo mundo.
+- **Perícias de monstro e NPC**: a ficha mostra as 18 pra rolar ("●" = treinada). Em "Editar monstro" e no NPC rápido
+  dá pra marcar perícias (e, no editor, salvaguardas) treinadas: o bônus sai do atributo e do ND, ou é posto na mão.
 - **Modos do mestre**, no pe dessa faixa: **Jogar** (conduzir a cena), **Preparar** (o que voce colocar, tokens e
   pins, nasce escondido dos jogadores; objetos ficam editaveis) e **Construir** (paredes, portas, luz, neblina).
   Um aviso no alto do mapa mostra quando voce esta preparando ou construindo.

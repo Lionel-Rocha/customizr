@@ -1610,6 +1610,7 @@ public class Main extends Application {
             switch (it.kind()) {
                 case PIN -> {
                     com.vttcaseiro.model.MapPin p = (com.vttcaseiro.model.MapPin) it.payload();
+                    revealPinKind(p.getKind());
                     mapView.centerOn(p.getX(), p.getY(), true);
                     javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.millis(400));
                     wait.setOnFinished(ev -> mapView.showPing(p.getX(), p.getY(), null));
@@ -1675,6 +1676,121 @@ public class Main extends Application {
      * Procurar no mapa: lista os pins e rotulos da cena (o jogador so os que ve) filtrando pelo nome, sem ligar pra
      * acento nem maiuscula; escolher leva a tela ate o lugar e marca com um ping (so na sua tela).
      */
+    private Button pinViewBtn;
+
+    /** Tem tipo de pin escondido: o botao fica aceso (pra ninguem achar que os pins sumiram). */
+    private void refreshPinViewButton() {
+        if (pinViewBtn == null) return;
+        pinViewBtn.getStyleClass().remove("tool-button-active");
+        if (com.vttcaseiro.view.PinView.filtering()) pinViewBtn.getStyleClass().add("tool-button-active");
+    }
+
+    private void redrawAllPins() {
+        mapView.redrawPins();
+        if (tvView != null) tvView.redrawPins();
+        refreshPinViewButton();
+    }
+
+    /** Se esse tipo de pin esta escondido pelo filtro, mostra de novo (criou um, ou procurou um lugar assim). */
+    private void revealPinKind(String kind) {
+        if (com.vttcaseiro.view.PinView.shows(kind)) return;
+        com.vttcaseiro.view.PinView.setShown(kind, true);
+        redrawAllPins();
+    }
+
+    /** Janelinha "Pins": tamanho dos pins e dos rotulos, nomes e quais tipos aparecem (so nesta tela e na TV). */
+    private void showPinView(javafx.scene.Node anchor) {
+        boolean gm = networkService.isGm() || !networkService.isConnected();
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        for (com.vttcaseiro.model.MapPin p : sceneService.getScene().getPins()) {
+            if (gm || !p.isHidden()) count.merge(p.getKind(), 1, Integer::sum);
+        }
+        Runnable scaled = () -> {
+            mapView.updatePinScale();
+            if (tvView != null) tvView.updatePinScale();
+        };
+        javafx.scene.layout.GridPane sizes = new javafx.scene.layout.GridPane();
+        sizes.setHgap(8);
+        sizes.setVgap(6);
+        sizes.addRow(0, new Label("Pins"), percentSlider(com.vttcaseiro.view.PinView.pinScale(), v -> {
+            com.vttcaseiro.view.PinView.setPinScale(v);
+            scaled.run();
+        }));
+        sizes.addRow(1, new Label("Rótulos"), percentSlider(com.vttcaseiro.view.PinView.labelScale(), v -> {
+            com.vttcaseiro.view.PinView.setLabelScale(v);
+            scaled.run();
+        }));
+        CheckBox names = new CheckBox("Mostrar o nome embaixo dos pins");
+        names.setSelected(com.vttcaseiro.view.PinView.names());
+        names.setOnAction(e -> {
+            com.vttcaseiro.view.PinView.setNames(names.isSelected());
+            redrawAllPins();
+        });
+
+        VBox kinds = new VBox(4);
+        java.util.Map<String, CheckBox> checks = new java.util.LinkedHashMap<>();
+        for (String k : com.vttcaseiro.model.MapPin.KINDS) {
+            int n = count.getOrDefault(k, 0);
+            if (n == 0 && com.vttcaseiro.view.PinView.shows(k)) continue; // so os tipos que esta cena tem
+            CheckBox cb = new CheckBox(("rotulo".equals(k) ? "Rótulo" : kindLabel(k)) + " (" + n + ")");
+            cb.setGraphic(pinSwatch(k));
+            cb.setSelected(com.vttcaseiro.view.PinView.shows(k));
+            cb.setOnAction(e -> {
+                com.vttcaseiro.view.PinView.setShown(k, cb.isSelected());
+                redrawAllPins();
+            });
+            checks.put(k, cb);
+            kinds.getChildren().add(cb);
+        }
+        if (checks.isEmpty()) kinds.getChildren().add(emptyHint("Esta cena não tem pins."));
+        Button all = new Button("Todos");
+        all.setOnAction(e -> {
+            com.vttcaseiro.view.PinView.showAll(true);
+            checks.values().forEach(c -> c.setSelected(true));
+            redrawAllPins();
+        });
+        Button none = new Button("Nenhum");
+        none.setOnAction(e -> {
+            com.vttcaseiro.view.PinView.showAll(false);
+            checks.values().forEach(c -> c.setSelected(false));
+            redrawAllPins();
+        });
+        Label hint = new Label("Só muda a sua tela (e a TV). O filtro volta pra \"Todos\" ao reabrir o programa.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        hint.setMaxWidth(260);
+        VBox box = new VBox(8, sectionLabel("Tamanho"), sizes, names, sectionLabel("Quais aparecem"), kinds,
+                new HBox(6, all, none), hint);
+        box.setPadding(new Insets(10));
+        box.setStyle("-fx-background-color: -c-surface; -fx-background-radius: 8; -fx-border-color: -c-border;"
+                + " -fx-border-radius: 8; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.5), 14, 0.2, 0, 4);");
+        javafx.stage.Popup popup = new javafx.stage.Popup();
+        popup.setAutoHide(true);
+        popup.getContent().add(box);
+        javafx.geometry.Bounds b = anchor.localToScreen(anchor.getBoundsInLocal());
+        popup.show(anchor, b.getMaxX() + 6, Math.max(stage.getY() + 60, b.getMinY() - 260));
+    }
+
+    /** Barra de 40% a 250% com o valor ao lado (clique duplo volta pra 100%). */
+    private static javafx.scene.Node percentSlider(double value, java.util.function.DoubleConsumer onChange) {
+        javafx.scene.control.Slider s = new javafx.scene.control.Slider(com.vttcaseiro.view.PinView.MIN * 100,
+                com.vttcaseiro.view.PinView.MAX * 100, value * 100);
+        s.setPrefWidth(160);
+        Label l = new Label(Math.round(value * 100) + "%");
+        l.setMinWidth(44);
+        s.valueProperty().addListener((o, a, v) -> {
+            l.setText(Math.round(v.doubleValue()) + "%");
+            onChange.accept(v.doubleValue() / 100);
+        });
+        s.setOnMouseClicked(e -> {
+            if (e.getClickCount() == 2) s.setValue(100);
+        });
+        s.setTooltip(new Tooltip("Clique duplo volta pra 100%"));
+        HBox row = new HBox(8, s, l);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
     private void showMapFind(javafx.scene.Node anchor) {
         boolean gm = networkService.isGm() || !networkService.isConnected();
         List<com.vttcaseiro.model.MapPin> all = new ArrayList<>();
@@ -1712,6 +1828,7 @@ public class Main extends Application {
             if (p == null && !shown.isEmpty()) p = shown.get(0);
             if (p == null) return;
             popup.hide();
+            revealPinKind(p.getKind());
             mapView.centerOn(p.getX(), p.getY(), true);
             com.vttcaseiro.model.MapPin target = p;
             javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.millis(400));
@@ -1795,6 +1912,7 @@ public class Main extends Application {
         com.vttcaseiro.model.MapPin pin = new com.vttcaseiro.model.MapPin(x, y, "", "cidade");
         if (preparing()) pin.setHidden(true);
         if (!editPinDialog(pin, true)) return;
+        revealPinKind(pin.getKind());
         if (table.addPin(pin)) {
             pushUndo(new UndoAction("Pin", () -> table.removePin(pin)));
             showPinCard(pin);
@@ -1900,9 +2018,21 @@ public class Main extends Application {
             labelOpts.setVisible(on);
             labelOpts.setManaged(on);
         };
+        // pin comum: tamanho dele em relacao aos outros (ex.: capital maior que vila)
+        double[] pinSizes = {0.7, 1, 1.5, 2.2};
+        ComboBox<String> pinSize = new ComboBox<>(FXCollections.observableArrayList("Pequeno", "Normal", "Grande", "Enorme"));
+        int nearest = 1;
+        for (int i = 0; i < pinSizes.length; i++) {
+            if (Math.abs(pinSizes[i] - pin.getScale()) < Math.abs(pinSizes[nearest] - pin.getScale())) nearest = i;
+        }
+        pinSize.getSelectionModel().select(nearest);
+        HBox sizeOpts = new HBox(6, new Label("Tamanho"), pinSize);
+        sizeOpts.setAlignment(Pos.CENTER_LEFT);
+        sizeOpts.visibleProperty().bind(labelOpts.visibleProperty().not());
+        sizeOpts.managedProperty().bind(labelOpts.visibleProperty().not());
         kind.valueProperty().addListener((o, a, b) -> showLabelOpts.run());
         showLabelOpts.run();
-        HBox kindRow = new HBox(10, kind, labelOpts);
+        HBox kindRow = new HBox(10, kind, labelOpts, sizeOpts);
         kindRow.setAlignment(Pos.CENTER_LEFT);
         grid.addRow(1, new Label("Tipo"), kindRow);
         grid.addRow(2, new Label("Texto"), text);
@@ -1929,6 +2059,7 @@ public class Main extends Application {
         String t = title.getText().strip();
         pin.setTitle(t.isEmpty() ? kindLabel(kind.getValue()) : t);
         pin.setKind(kind.getValue());
+        pin.setScale(pinSizes[Math.max(0, pinSize.getSelectionModel().getSelectedIndex())]);
         if (pin.isLabel()) {
             pin.setLabelSize(labelSize.getValue());
             pin.setLabelStyle(labelStyle.getSelectionModel().getSelectedIndex() == 0
@@ -3239,12 +3370,18 @@ public class Main extends Application {
         findBtn.setOnAction(e -> showMapFind(findBtn));
         tip(findBtn, "Acha um pin ou rótulo desta cena pelo nome e leva a tela até ele (Ctrl+F)");
         mapFindAnchor = findBtn;
-        VBox editGroup = new VBox(4, undoBtn, centerBtn, findBtn);
+        pinViewBtn = new Button("Pins", com.vttcaseiro.view.Icons.icon("tune", 14));
+        pinViewBtn.getStyleClass().add("tool-button");
+        pinViewBtn.setOnAction(e -> showPinView(pinViewBtn));
+        tip(pinViewBtn, "Tamanho dos pins e quais tipos aparecem (só na sua tela)");
+        refreshPinViewButton();
+        VBox editGroup = new VBox(4, undoBtn, centerBtn, findBtn, pinViewBtn);
         editGroup.getStyleClass().addAll("tool-group", "tool-column");
         java.util.List<javafx.scene.control.Labeled> iconOnly = new java.util.ArrayList<>(List.of(catButtons));
         iconOnly.add(undoBtn);
         iconOnly.add(centerBtn);
         iconOnly.add(findBtn);
+        iconOnly.add(pinViewBtn);
         for (javafx.scene.control.Labeled l : iconOnly) {
             if (l.getTooltip() == null) l.setTooltip(new Tooltip(l.getText()));
             else if (!l.getTooltip().getText().startsWith(l.getText())) {

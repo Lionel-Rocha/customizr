@@ -1750,8 +1750,10 @@ public class MapView extends Pane {
         pinLayer.getChildren().clear();
         boolean gm = isGmView();
         for (com.vttcaseiro.model.MapPin pin : scene.getPins()) {
-            if (pin.isHidden() && !gm) continue;
-            pinLayer.getChildren().add(pinNode(pin, gm));
+            if (pin.isHidden() && !gm || !PinView.shows(pin.getKind())) continue;
+            javafx.scene.Node node = pinNode(pin, gm);
+            node.getProperties().put("pin", pin);
+            pinLayer.getChildren().add(node);
         }
         updatePinScale();
     }
@@ -1818,13 +1820,17 @@ public class MapView extends Pane {
         return g;
     }
 
-    /** Pins ficam do mesmo tamanho na tela com qualquer zoom (senao somem no mapa-mundo). */
-    private void updatePinScale() {
-        double s = 1.0 / zoom;
+    /**
+     * Pins ficam do mesmo tamanho na tela com qualquer zoom (senao somem no mapa-mundo), vezes o tamanho escolhido
+     * (PinView) e o do proprio pin. Rotulo e do tamanho do mapa. A escala gira em torno do ponto marcado (0, 0): com
+     * setScaleX ela girava no meio do desenho + nome, e o pin saia do lugar com zoom grande.
+     */
+    public void updatePinScale() {
         for (javafx.scene.Node n : pinLayer.getChildren()) {
-            if ("rotulo".equals(n.getUserData())) continue; // rotulo e do tamanho do mapa
-            n.setScaleX(s);
-            n.setScaleY(s);
+            boolean label = "rotulo".equals(n.getUserData());
+            double own = n.getProperties().get("pin") instanceof com.vttcaseiro.model.MapPin p ? p.getScale() : 1;
+            double s = label ? PinView.labelScale() : PinView.pinScale() * own / zoom;
+            n.getTransforms().setAll(new javafx.scene.transform.Scale(s, s, 0, 0));
         }
     }
 
@@ -1872,7 +1878,7 @@ public class MapView extends Pane {
             label.setLayoutX(-b.getWidth() / 2);
             label.setLayoutY(20);
         });
-        node = new Group(marker, label);
+        node = PinView.names() ? new Group(marker, label) : new Group(marker);
         tipTarget = marker;
         }
         node.setLayoutX(pin.getX());

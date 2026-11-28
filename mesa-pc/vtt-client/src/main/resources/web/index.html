@@ -57,6 +57,14 @@
   #pinCard { position: absolute; right: 12px; top: 60px; width: min(320px, calc(100% - 24px)); z-index: 6;
     background: var(--panel); border: 1px solid var(--gold); border-radius: 12px; padding: 12px 14px;
     box-shadow: 0 8px 28px #000a; }
+  /* botao "Pins": abre por cima do mapa (a barra de ferramentas rola e cortaria o conteudo) */
+  #pinView > summary { list-style: none; cursor: pointer; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; white-space: nowrap; }
+  #pinView > summary::-webkit-details-marker { display: none; }
+  #pinView.filtering > summary { border-color: var(--gold); color: var(--gold2); }
+  #pinViewBox { position: fixed; z-index: 30; margin-top: 6px; padding: 10px; display: grid; gap: 6px; max-height: 60vh; overflow: auto;
+    width: min(280px, calc(100vw - 24px)); box-sizing: border-box; box-shadow: 0 8px 24px #000a; }
+  #pinViewBox .row { flex-wrap: nowrap; }
+  #pinViewBox input[type=range] { flex: 1; min-width: 90px; }
   #pinCard .pin-head { display: flex; align-items: center; gap: 10px; }
   #pinCard .pin-dot { width: 28px; height: 28px; border-radius: 50%; flex: none; border: 2px solid #1B1411; }
   #pinCard h3 { margin: 0; font: 700 17px Georgia, serif; color: var(--gold2); }
@@ -198,6 +206,8 @@
         <input id="placeSearch" list="placeList" placeholder="Procurar lugar..." title="Nome de um lugar do mapa (pin ou rótulo): a tela vai até ele"
                style="width:140px">
         <datalist id="placeList"></datalist>
+        <details id="pinView"><summary title="Tamanho dos pins e quais tipos aparecem (só na sua tela)">Pins</summary>
+          <div id="pinViewBox" class="card"></div></details>
         <button id="btnPen" title="Arraste pra desenhar">Lápis</button>
         <button id="btnText" title="Toque pra escrever">Texto</button>
         <button id="btnErase" title="Toque num desenho seu pra apagar">Borracha</button>
@@ -995,9 +1005,9 @@ function render(now) {
   $('targetsInfo').textContent = S.targets.size ? 'Alvos: ' + [...S.targets].map(id => (token(id) || {}).name).join(', ') : '';
   // Pins (pontos de informacao): mesmo tamanho na tela com qualquer zoom
   for (const pin of sc.pins || []) {
-    if (pin.hidden && !S.gm) continue;
+    if (pin.hidden && !S.gm || !pinShown(pin)) continue;
     if (pin.kind === 'rotulo') { drawMapLabel(pin); continue; }
-    const k = 1 / z;
+    const k = pinScale(pin) / z;
     ctx.save(); ctx.translate(pin.x, pin.y); ctx.scale(k, k);
     ctx.globalAlpha = pin.hidden ? 0.6 : 1;
     ctx.shadowColor = '#0009'; ctx.shadowBlur = 8;
@@ -1007,7 +1017,7 @@ function render(now) {
     ctx.save(); ctx.translate(-9, -9); ctx.scale(0.75, 0.75); ctx.fillStyle = '#FFF8EC';
     ctx.fill(new Path2D(PIN_PATHS[pin.kind] || PIN_PATHS.info)); ctx.restore();
     if (pin.linkedScene) { ctx.fillStyle = '#1B1411'; ctx.strokeStyle = '#FFCF7F'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(12, -12, 7, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(9, -9); ctx.lineTo(15, -15); ctx.moveTo(10, -15); ctx.lineTo(15, -15); ctx.lineTo(15, -10); ctx.stroke(); }
-    const label = pin.title || '';
+    const label = PINV.names ? pin.title || '' : '';
     if (label) {
       ctx.font = 'bold 12px Segoe UI'; ctx.textAlign = 'center'; const tw = ctx.measureText(label).width + 14;
       ctx.fillStyle = '#1B1411d9'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-tw / 2, 20, tw, 19, 6) : ctx.rect(-tw / 2, 20, tw, 19); ctx.fill();
@@ -1153,6 +1163,7 @@ function goToPlace(q) {
   const places = visiblePlaces();
   const p = places.find(x => fold(x.title) === f) || places.find(x => fold(x.title).startsWith(f)) || places.find(x => fold(x.title).includes(f));
   if (!p) { toast('Nenhum lugar com esse nome nesta cena.'); return; }
+  if (!pinShown(p)) { PINV.off.delete(pinKind(p)); $('pinView').classList.toggle('filtering', PINV.off.size > 0); } // procurou: mostra de novo
   const r = $('mapwrap').getBoundingClientRect();
   S.view.tx = r.width / 2 - p.x * S.view.zoom; S.view.ty = r.height / 2 - p.y * S.view.zoom;
   S.pings.push({ x: p.x, y: p.y, who: null, t0: performance.now() }); markDirty();
@@ -1255,7 +1266,7 @@ const PIN_PATHS = {
   info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z' };
 // Rotulo: so o texto, no tamanho do mapa (cresce com o zoom), com contorno claro pra ler em cima do desenho
 function drawMapLabel(pin) {
-  const title = pin.labelStyle === 'titulo', size = pin.labelSize > 0 ? Math.min(400, Math.max(6, pin.labelSize)) : 24;
+  const title = pin.labelStyle === 'titulo', size = labelPx(pin);
   ctx.save();
   ctx.globalAlpha = pin.hidden ? 0.5 : 1;
   ctx.font = (title ? 'italic bold ' : '600 ') + size + 'px ' + (title ? 'Georgia, serif' : 'Segoe UI, sans-serif');
@@ -1265,13 +1276,60 @@ function drawMapLabel(pin) {
   ctx.fillStyle = title ? '#46231ecc' : '#1e1814'; ctx.fillText(pin.title || '', pin.x, pin.y);
   ctx.restore();
 }
+// Como os pins aparecem nesta tela (nao muda pra ninguem): tamanhos e nomes ficam lembrados; o filtro nao
+const PIN_KINDS = { cidade: 'Cidade', capital: 'Capital', vila: 'Vila / aldeia', loja: 'Loja', taverna: 'Taverna', templo: 'Templo',
+  masmorra: 'Masmorra / covil', perigo: 'Perigo', tesouro: 'Tesouro', info: 'Informação', rotulo: 'Rótulo' };
+const pinPct = (key, def) => { try { const v = +localStorage.getItem(key); return v >= 0.4 && v <= 2.5 ? v : def; } catch (ex) { return def; } };
+const PINV = { pin: pinPct('vtt.pinScale', 1), label: pinPct('vtt.labelScale', 1), names: true, off: new Set() };
+try { PINV.names = localStorage.getItem('vtt.pinNames') !== '0'; } catch (ex) {}
+const pinKind = pin => PIN_KINDS[pin.kind] ? pin.kind : 'info';
+function pinShown(pin) { return !PINV.off.has(pinKind(pin)); }
+function pinScale(pin) { return PINV.pin * (pin.scale > 0 ? Math.min(3, Math.max(0.5, pin.scale)) : 1); }
+function labelPx(pin) { return (pin.labelSize > 0 ? Math.min(400, Math.max(6, pin.labelSize)) : 24) * PINV.label; }
+function renderPinView() {
+  const keep = (key, v) => { try { localStorage.setItem(key, v); } catch (ex) {} };
+  const slider = (text, value, set) => {
+    const out = el('span', { class: 'muted' }, Math.round(value * 100) + '%');
+    const input = el('input', { type: 'range', min: '40', max: '250', value: String(Math.round(value * 100)), 'aria-label': text });
+    input.oninput = () => { out.textContent = input.value + '%'; set(input.value / 100); markDirty(); };
+    return el('div', { class: 'row' }, el('span', { style: 'min-width:56px' }, text), input, out);
+  };
+  const check = (text, on, set) => {
+    const c = el('input', { type: 'checkbox' }); c.checked = on;
+    c.onchange = () => { set(c.checked); mark(); markDirty(); };
+    return el('label', { class: 'row', style: 'gap:6px' }, c, text);
+  };
+  const mark = () => $('pinView').classList.toggle('filtering', PINV.off.size > 0);
+  const count = {};
+  for (const p of (S.scene && S.scene.pins) || []) if (S.gm || !p.hidden) count[pinKind(p)] = (count[pinKind(p)] || 0) + 1;
+  const kinds = Object.keys(PIN_KINDS).filter(k => count[k] || PINV.off.has(k));
+  const all = el('button', {}, 'Todos'), none = el('button', {}, 'Nenhum');
+  all.onclick = () => { PINV.off.clear(); mark(); renderPinView(); markDirty(); };
+  none.onclick = () => { PINV.off = new Set(Object.keys(PIN_KINDS)); mark(); renderPinView(); markDirty(); };
+  $('pinViewBox').replaceChildren(
+    slider('Pins', PINV.pin, v => { PINV.pin = v; keep('vtt.pinScale', v); }),
+    slider('Rótulos', PINV.label, v => { PINV.label = v; keep('vtt.labelScale', v); }),
+    check('Mostrar o nome dos pins', PINV.names, on => { PINV.names = on; keep('vtt.pinNames', on ? '1' : '0'); }),
+    el('b', {}, 'Quais aparecem'),
+    ...(kinds.length ? kinds.map(k => check(PIN_KINDS[k] + ' (' + (count[k] || 0) + ')', !PINV.off.has(k),
+      on => { if (on) PINV.off.delete(k); else PINV.off.add(k); })) : [el('span', { class: 'muted' }, 'Esta cena não tem pins.')]),
+    el('div', { class: 'row', style: 'gap:6px' }, all, none));
+}
+$('pinView').addEventListener('toggle', () => {
+  if (!$('pinView').open) return;
+  renderPinView();
+  // no celular a barra rola pro lado: a janelinha fica sempre inteira dentro da tela
+  const box = $('pinViewBox'), x = $('pinView').getBoundingClientRect().left;
+  box.style.left = Math.max(8, Math.min(x, window.innerWidth - box.offsetWidth - 8)) + 'px';
+});
+document.addEventListener('pointerdown', e => { if ($('pinView').open && !$('pinView').contains(e.target)) $('pinView').open = false; });
 function pinAt(x, y) {
-  let best = null, bd = 20 / S.view.zoom;
+  let best = null, bd = 20 / S.view.zoom * Math.max(1, PINV.pin);
   for (const pin of (S.scene && S.scene.pins) || []) {
-    if (pin.hidden && !S.gm) continue;
+    if (pin.hidden && !S.gm || !pinShown(pin)) continue;
     if (pin.kind === 'rotulo') {
       // rotulo: dentro da caixa do texto
-      const size = pin.labelSize > 0 ? pin.labelSize : 24, hw = (pin.title || '').length * size * 0.3;
+      const size = labelPx(pin), hw = (pin.title || '').length * size * 0.3;
       if (Math.abs(pin.x - x) <= hw && Math.abs(pin.y - y) <= size * 0.6 && !best) best = pin;
       continue;
     }

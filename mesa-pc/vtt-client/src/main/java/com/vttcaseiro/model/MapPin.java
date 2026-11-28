@@ -34,6 +34,8 @@ public class MapPin {
     private String generatorUrl;
     /** Rotulo: altura da letra em pixels do mapa (0 = padrao). */
     private double labelSize;
+    /** Tamanho deste pin em relacao aos outros (0 = normal, 1). */
+    private double scale;
     private String labelStyle;
     /** De onde veio (ex.: "azgaar:burg:12"), pra o editor do mundo achar o pin quando renomeia. */
     private String ref;
@@ -90,6 +92,9 @@ public class MapPin {
     public double getLabelSize() { return labelSize > 0 ? Math.max(6, Math.min(400, labelSize)) : 24; }
     public void setLabelSize(double labelSize) { this.labelSize = labelSize; }
 
+    public double getScale() { return scale > 0 ? Math.max(0.5, Math.min(3, scale)) : 1; }
+    public void setScale(double scale) { this.scale = scale; }
+
     public String getLabelStyle() { return STYLE_TITLE.equals(labelStyle) ? STYLE_TITLE : STYLE_PLACE; }
     public void setLabelStyle(String labelStyle) { this.labelStyle = labelStyle; }
 
@@ -105,6 +110,7 @@ public class MapPin {
         if (!Double.isFinite(x)) x = 0;
         if (!Double.isFinite(y)) y = 0;
         if (!Double.isFinite(labelSize)) labelSize = 0;
+        if (!Double.isFinite(scale)) scale = 0;
         setRef(ref);
     }
 }
