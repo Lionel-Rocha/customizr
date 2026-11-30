@@ -30,6 +30,8 @@ public class MapPin {
     private String linkedScene;
     /** So o mestre ve (o servidor nem manda pros jogadores). */
     private boolean hidden;
+    /** Travado: nao arrasta nem apaga sem querer. */
+    private boolean locked;
     /** Link pra gerar o mapa deste lugar num gerador (ex.: cidade do Watabou). Opcional. */
     private String generatorUrl;
     /** Rotulo: altura da letra em pixels do mapa (0 = padrao). */
@@ -81,6 +83,8 @@ public class MapPin {
 
     public boolean isHidden() { return hidden; }
     public void setHidden(boolean hidden) { this.hidden = hidden; }
+    public boolean isLocked() { return locked; }
+    public void setLocked(boolean locked) { this.locked = locked; }
 
     public String getGeneratorUrl() {
         return generatorUrl != null && generatorUrl.startsWith("https://") ? generatorUrl : null;

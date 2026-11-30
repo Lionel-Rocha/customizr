@@ -33,6 +33,17 @@ public class Wall {
         this.door = door;
     }
 
+    /** A mesma parede (mesmo id, porta aberta, trancada...) com as pontas esticadas junto com o mapa. */
+    public Wall scaled(double sx, double sy) {
+        Wall w = new Wall(x1 * sx, y1 * sy, x2 * sx, y2 * sy, door);
+        w.id = id;
+        w.open = open;
+        w.window = window;
+        w.locked = locked;
+        w.secret = secret;
+        return w;
+    }
+
     public String getId() { return id; }
     public double getX1() { return x1; }
     public double getY1() { return y1; }

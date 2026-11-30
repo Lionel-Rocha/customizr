@@ -218,6 +218,14 @@ public class GameClient {
          * crie um GameClient novo. */
         void onDisconnected(String reason);
 
+        /** Icones de condicao da mesa: nome do icone -> imagem (id). */
+        default void onStatusIcons(java.util.Map<String, String> icons) {
+        }
+
+        /** Entrou: o servidor aceitou (antes de chegar a cena e as fichas). */
+        default void onWelcome() {
+        }
+
         /** A MESMA cena mudou de tamanho ou de grade: quem mostra o mapa mantem o zoom e a posicao. */
         default void onSceneUpdated(SceneModel scene) {
             onSceneSync(scene);
@@ -562,6 +570,7 @@ public class GameClient {
 
     private void dispatch(NetMessage msg) {
         if (msg == null || msg.type == null) return;
+        LocalPaths.strip(msg);
         switch (msg.type) {
             case "scene_sync" -> {
                 if (msg.sceneKey != null || msg.sideView != null) {
@@ -582,6 +591,11 @@ public class GameClient {
                         requestImageIfMissing(o.getAssetId());
                     }
                 }
+            }
+            case "status_icons" -> {
+                java.util.Map<String, String> icons = StatusIconSet.clean(msg.statusIcons);
+                listener.onStatusIcons(icons);
+                icons.values().forEach(this::requestImageIfMissing);
             }
             case "side_scene_closed" -> listener.onSideSceneClosed(msg.sceneKey, msg.scene);
             case "poll" -> {
@@ -609,11 +623,15 @@ public class GameClient {
             case "remove_token" -> listener.onTokenRemoved(msg.tokenId);
             case "roll_result" -> listener.onRollResultFull(msg.player, msg.label, msg.detail,
                     msg.total == null ? 0 : msg.total, msg.naturalD20, Boolean.TRUE.equals(msg.hidden));
-            case "update_token" -> listener.onTokenUpdated(msg.token);
+            case "update_token" -> {
+                listener.onTokenUpdated(msg.token);
+                if (msg.token != null) requestImageIfMissing(msg.token.getImageAssetId());
+            }
             case "welcome" -> {
                 if (msg.playerId != null) playerId = msg.playerId;
                 mySession = new PlayerSession(playerId, mySession.playerName(), Boolean.TRUE.equals(msg.isGm),
                         Boolean.TRUE.equals(msg.spectator));
+                listener.onWelcome();
             }
             case "kicked" -> kickedReason = msg.text == null ? "O mestre tirou você da mesa." : msg.text;
             case "chat" -> {
@@ -643,6 +661,7 @@ public class GameClient {
             }
             case "party_sync" -> listener.onPartySync(msg.party);
             case "image_data" -> {
+                if (msg.assetId != null) pushedAssetIds.add(msg.assetId); // veio da mesa: nao precisa mandar de volta
                 if (ImageAssetRelay.storeIncoming(imageAssetStore, msg)) listener.onImageStored(msg.assetId);
             }
             case "image_request" -> respondToImageRequest(msg.assetId);
@@ -758,6 +777,7 @@ public class GameClient {
     }
 
     public void sendUpdateToken(TokenModel token) {
+        if (token != null) pushImageAssetIfNew(token.getImageAssetId()); // imagem trocada: os outros precisam dela
         send(NetMessage.updateToken(withoutInlineImage(token)));
     }
 
@@ -912,7 +932,13 @@ public class GameClient {
         send(NetMessage.characterSync(character));
         if (character != null) {
             pushImageAssetIfNew(character.getPortraitImageAssetId());
+            pushTemplatePages(character.getTemplate());
         }
+    }
+
+    private void pushTemplatePages(com.vttcaseiro.character.SheetTemplate t) {
+        if (t == null) return;
+        for (com.vttcaseiro.character.SheetTemplate.Page p : t.getPages()) pushImageAssetIfNew(p.assetId);
     }
 
     /** Ficha de modelo de PDF: as paginas sao imagens da mesa; pede as que ainda nao tem. */
@@ -929,6 +955,7 @@ public class GameClient {
         send(NetMessage.mobSync(mob));
         if (mob != null) {
             pushImageAssetIfNew(mob.getPortraitImageAssetId());
+            pushTemplatePages(mob.getTemplate());
         }
     }
 
@@ -1010,6 +1037,16 @@ public class GameClient {
     /** Mestre passa a olhar a cena separada {@code sceneKey} (null = a do grupo). */
     public void sendGmView(String sceneKey) {
         send(NetMessage.gmView(sceneKey));
+    }
+
+    /** Mestre manda os icones de condicao dele (as imagens vao junto) pra todos verem iguais. */
+    public void sendStatusIcons(java.util.Map<String, String> icons) {
+        java.util.Map<String, String> clean = StatusIconSet.clean(icons);
+        clean.values().forEach(this::pushImageAssetIfNew);
+        NetMessage m = new NetMessage();
+        m.type = "status_icons";
+        m.statusIcons = clean;
+        send(m);
     }
 
     /** Mestre tira um jogador da mesa. */

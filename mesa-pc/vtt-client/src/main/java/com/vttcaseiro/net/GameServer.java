@@ -67,6 +67,16 @@ public class GameServer {
     }
 
     private final Map<String, PollState> polls = new java.util.LinkedHashMap<>();
+    /** Icones de condicao da mesa (quem entra depois recebe). */
+    private volatile Map<String, String> statusIcons = Map.of();
+
+    private NetMessage statusIconsMessage() {
+        NetMessage m = new NetMessage();
+        m.type = "status_icons";
+        m.statusIcons = statusIcons;
+        return m;
+    }
+
     /** Lojas abertas pelo mestre (quem entra depois recebe). */
     private volatile List<com.vttcaseiro.model.Shop> sharedShops = List.of();
 
@@ -846,6 +856,10 @@ public class GameServer {
                         break;
                     }
                     from.uploadedImageBytes += size;
+                    // ja tinha: nao manda de novo pra todo mundo (quem nao tem pede a sua quando ela aparece)
+                    boolean had = imageAssetStore != null && com.vttcaseiro.library.ImageAssetStore.isValidAssetId(msg.assetId)
+                            && imageAssetStore.exists(msg.assetId);
+                    if (had) break;
                     ImageAssetRelay.storeIncoming(imageAssetStore, msg);
                     broadcast(msg);
                 }
@@ -900,6 +914,7 @@ public class GameServer {
                     enter(null);
                     for (ClientHandler c : clients) {
                         if (c.getSession() == null || c.sideScene != null) continue;
+                        if (c == from && !merged && Boolean.TRUE.equals(msg.keepView)) continue;
                         NetMessage m = NetMessage.sceneSwitch(sceneFor(c));
                         m.keepView = merged ? null : msg.keepView;
                         if (c.isGm()) {
@@ -985,6 +1000,7 @@ public class GameServer {
                     if (sharedParty != null) {
                         from.send(NetMessage.partySync(sharedParty));
                     }
+                    if (!statusIcons.isEmpty()) from.send(statusIconsMessage());
                     sendKnownImageAssets(from);
                     broadcast(NetMessage.chat("servidor", session.playerName() + " entrou na mesa"
                             + (session.gm() ? " como mestre." : session.spectator() ? " pra assistir (espectador)." : ".")));
@@ -998,6 +1014,11 @@ public class GameServer {
                         }
                     }
                     broadcastPresence();
+                }
+                case "status_icons" -> {
+                    if (!from.isGm()) break;
+                    statusIcons = StatusIconSet.clean(msg.statusIcons);
+                    broadcastExcept(statusIconsMessage(), from);
                 }
                 case "kick" -> {
                     if (!from.isGm()) {
@@ -1101,6 +1122,14 @@ public class GameServer {
                 assetIds.add(token.getImageAssetId());
             }
         }
+        for (com.vttcaseiro.model.MapObject o : sceneVisible ? scene.visibleObjects(from.isGm())
+                : List.<com.vttcaseiro.model.MapObject>of()) {
+            if (o.getAssetId() != null) assetIds.add(o.getAssetId());
+        }
+        for (com.vttcaseiro.model.Handout h : sharedHandouts.values()) {
+            if (h.getImageAssetId() != null && (from.isGm() || h.isFor(from.getSession().playerName()))) assetIds.add(h.getImageAssetId());
+        }
+        assetIds.addAll(statusIcons.values());
         for (CharacterSheet sheet : sharedCharacters.values()) {
             if (!canSeeCharacter(from, sheet)) continue;
             if (sheet.getTemplate() != null) {

@@ -77,6 +77,20 @@ public class ImageAssetService {
         return ".png";
     }
 
+    /** Guarda na mesa um arquivo de imagem deste computador; null se nao existe (ou e um caminho de rede). */
+    private String importLocal(String path) {
+        if (path == null || path.isBlank() || path.startsWith("\\\\") || path.startsWith("//")) return null;
+        try {
+            java.nio.file.Path p = java.nio.file.Path.of(path);
+            if (!java.nio.file.Files.isRegularFile(p)
+                    || !path.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(png|jpe?g|gif|webp|bmp)")) return null;
+            return importFile(p);
+        } catch (IOException | RuntimeException ex) {
+            log.warn("Imagem local nao entrou na mesa: " + ex.getMessage());
+            return null;
+        }
+    }
+
     /**
      * Converte as imagens embutidas em base64 de uma cena (fundo e tokens)
      * pra assets por hash: a cena (e cada mensagem de rede com ela) encolhe
@@ -85,6 +99,21 @@ public class ImageAssetService {
      */
     public boolean migrateInlineImages(com.vttcaseiro.model.SceneModel scene) {
         boolean changed = false;
+        if (scene.getBackgroundImageAssetId() == null && scene.getBackgroundImageData() == null) {
+            String id = importLocal(scene.getBackgroundImagePath());
+            if (id != null) {
+                scene.setBackgroundImageAssetId(id);
+                changed = true;
+            }
+        }
+        for (com.vttcaseiro.model.TokenModel token : scene.getTokens()) {
+            if (token.getImageAssetId() != null || token.getImageData() != null) continue;
+            String id = importLocal(token.getImagePath());
+            if (id != null) {
+                token.setImageAssetId(id);
+                changed = true;
+            }
+        }
         if (scene.getBackgroundImageData() != null && !scene.getBackgroundImageData().isBlank()) {
             try {
                 if (scene.getBackgroundImageAssetId() == null) {

@@ -331,6 +331,7 @@ public class TokenModel {
             this.imageAssetId = other.imageAssetId;
         }
         setConditions(other.conditions == null ? null : new ArrayList<>(other.conditions));
+        setMarkers(other.markers);
         setEffects(other.effects);
         setAuras(other.auras);
     }
@@ -358,6 +359,23 @@ public class TokenModel {
         if (conditions == null) conditions = new ArrayList<>();
         return conditions;
     }
+    /** Marcadores so visuais (nome do icone: "Flying", "On-Fire"...); nao mudam nenhuma regra. */
+    private List<String> markers;
+
+    public List<String> getMarkers() {
+        return markers == null ? new ArrayList<>() : new ArrayList<>(markers);
+    }
+
+    public void setMarkers(List<String> names) {
+        List<String> out = new ArrayList<>();
+        if (names != null) {
+            for (String n : names) {
+                if (out.size() < 20 && com.vttcaseiro.net.StatusIconSet.validName(n) && !out.contains(n)) out.add(n);
+            }
+        }
+        this.markers = out.isEmpty() ? null : out;
+    }
+
     public void setConditions(List<String> conditions) {
         this.conditions = conditions == null ? new ArrayList<>() : conditions;
     }

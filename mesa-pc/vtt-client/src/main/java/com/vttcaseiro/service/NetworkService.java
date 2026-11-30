@@ -44,6 +44,14 @@ public class NetworkService {
             onSceneSync(scene);
         }
 
+        /** O servidor aceitou (a cena e as fichas chegam em seguida; a lista de jogadores vem por ultimo). */
+        default void onWelcome() {
+        }
+
+        /** Icones de condicao da mesa: nome -> id da imagem. */
+        default void onStatusIcons(java.util.Map<String, String> icons) {
+        }
+
         /** So pro mestre: nome da cena que chegou e se e uma cena separada do grupo. */
         default void onSceneView(String sceneKey, boolean side) {
         }
@@ -596,6 +604,16 @@ public class NetworkService {
             }
 
             @Override
+            public void onWelcome() {
+                listener.onWelcome();
+            }
+
+            @Override
+            public void onStatusIcons(java.util.Map<String, String> icons) {
+                listener.onStatusIcons(icons);
+            }
+
+            @Override
             public void onSceneView(String sceneKey, boolean side) {
                 listener.onSceneView(sceneKey, side);
             }
@@ -1093,6 +1111,10 @@ public class NetworkService {
     /** A mesma cena com a grade ou o tamanho mudado: os outros nao perdem o zoom nem a posicao. */
     public void sendSceneUpdate(SceneModel scene) {
         if (client != null) client.sendSceneUpdate(scene);
+    }
+
+    public void sendStatusIcons(java.util.Map<String, String> icons) {
+        if (client != null) client.sendStatusIcons(icons);
     }
 
     private volatile List<com.vttcaseiro.net.NetMessage.PlayerInfo> onlineInfo = List.of();

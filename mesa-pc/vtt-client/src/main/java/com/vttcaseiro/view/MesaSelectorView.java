@@ -665,6 +665,9 @@ public class MesaSelectorView {
         host.setPromptText("ex.: 100.64.0.5 ou meuservidor.com");
         javafx.scene.control.TextField port = new javafx.scene.control.TextField(AppSettings.getString("online.porta", "55055"));
         port.setPrefColumnCount(6);
+        // 55070 (ponte) sem codigo, ou 55056 (link antigo do navegador), guardadas de antes: a da mesa e 55055
+        if (AppSettings.getString("online.codigo", "").isBlank()
+                && ("55070".equals(port.getText()) || "55056".equals(port.getText()))) port.setText("55055");
         host.setPromptText("ex.: 100.64.0.5, meuservidor.com ou algo.ply.gg:12345");
         // colou "endereco:porta" (o playit.gg mostra assim): separa sozinho
         host.textProperty().addListener((o, a, b) -> {
@@ -680,6 +683,8 @@ public class MesaSelectorView {
         code.setPromptText("só se for pela ponte (ex.: K7P-Q2X)");
         code.textProperty().addListener((o, a, b) -> {
             if (b != null && !b.isBlank() && "55055".equals(port.getText())) port.setText("55070");
+            // sem codigo e conexao direta: a porta volta pra da mesa (antes a da ponte ficava guardada pra sempre)
+            else if ((b == null || b.isBlank()) && "55070".equals(port.getText())) port.setText("55055");
         });
         javafx.scene.control.PasswordField password = new javafx.scene.control.PasswordField();
         password.setPromptText("se a mesa tiver");

@@ -420,6 +420,7 @@ function handle(m) {
     case 'welcome': if (m.playerId) S.me.id = m.playerId; S.gm = !!m.isGm; break;
     case 'kicked': S.kicked = m.text || 'O mestre tirou você da mesa.'; break;
     case 'pong': break;
+    case 'status_icons': S.statusIcons = m.statusIcons || {}; markDirty(); break;
     case 'scene_sync':
       if (!S.joined) { S.joined = true; $('login').classList.add('hidden'); $('app').classList.remove('hidden'); setStatus('na mesa como ' + S.me.name + (S.spectator ? ' (espectador)' : ''), 'ok'); resize();
         if (S.spectator) addLog({ kind: 'system', text: 'Você está assistindo: vê o que os jogadores veem e conversa no chat, sem mexer na mesa.' }); }
@@ -775,6 +776,8 @@ function resize() {
 window.addEventListener('resize', resize);
 function markDirty() { S.dirty = true; }
 
+// nome do icone de cada condicao oficial no pacote do mestre ("BLINDED" -> "Blind", "POISONED" -> "Poisoned")
+function statusIconName(c) { return c === 'BLINDED' ? 'Blind' : c.charAt(0) + c.slice(1).toLowerCase(); }
 function image(scene, assetId, data) {
   const key = assetId || (data ? 'data:' + data.length + ':' + data.slice(0, 32) : null);
   if (!key) return null;
@@ -920,8 +923,13 @@ function render(now) {
     const label = t.name || ''; const tw = ctx.measureText(label).width + 8;
     ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x + w / 2 - tw / 2, y + h + 2, tw, 16);
     ctx.fillStyle = '#fff'; ctx.fillText(label, x + w / 2, y + h + 3);
-    const conds = (t.conditions || []).slice(0, 4);
-    conds.forEach((cd, i) => { ctx.fillStyle = '#9B6BDF'; ctx.beginPath(); ctx.arc(x + 8 + i * 13, y + h - 8, 6, 0, 7); ctx.fill(); });
+    const marks = (t.conditions || []).map(cd => [statusIconName(cd), true]).concat((t.markers || []).map(mk => [mk, false])).slice(0, 8);
+    marks.forEach(([name, official], i) => {
+      const id = (S.statusIcons || {})[name], icon = id ? image(null, id) : null;
+      const bx = x - 2 + (i % 4) * 22, by = y - 8 + Math.floor(i / 4) * 22;
+      if (icon) ctx.drawImage(icon, bx, by, 21, 21);
+      else if (official) { ctx.fillStyle = '#9B6BDF'; ctx.beginPath(); ctx.arc(bx + 8, by + 8, 6, 0, 7); ctx.fill(); }
+    });
   }
   // Mascara de visao (escuro onde meus tokens nao enxergam)
   if (vis) {
@@ -1401,7 +1409,9 @@ canvas.addEventListener('pointerdown', ev => {
   const pinHit = !t || !isMine(t) ? pinAt(x, y) : null;
   if (pinHit && !S.targetMode && !ev.ctrlKey) { openPinCard(pinHit); return; }
   if (t && (S.targetMode || ev.ctrlKey)) {
-    if (S.targets.has(t.id)) S.targets.delete(t.id); else S.targets.add(t.id);
+    const had = S.targets.has(t.id);
+    if (!ev.shiftKey) S.targets.clear(); // um alvo por vez (com Shift, mais um)
+    if (had) S.targets.delete(t.id); else S.targets.add(t.id);
     markDirty(); return;
   }
   if (t && isMine(t)) { S.drag = { t, ox: x - t.x, oy: y - t.y, x: t.x, y: t.y, sx: t.x, sy: t.y }; return; }

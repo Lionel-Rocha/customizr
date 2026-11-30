@@ -104,16 +104,45 @@ de cima (`vtt-caseiro-classes`), que so chama o de `vtt-client`.
 
 ### Jogadores pelo navegador (sem instalar nada)
 
-Quando voce hospeda (painel Rede > "Hospedar aqui"), o programa abre tambem a
-porta seguinte (55055 -> **55056**) com uma pagina web. O painel Rede mostra o
-link (ex.: `http://192.168.0.10:55056`) e um botao "Copiar link". Quem nao tem
-o programa abre esse link no navegador -- PC ou celular, na mesma rede ou pela
-Tailscale/ZeroTier -- e entra com o nome e a senha da mesa. Pelo navegador da
-pra mover os proprios tokens, abrir portas, pingar, conversar, rolar dados,
-rolar pela ficha (com condicoes e efeitos), mudar o proprio PV e ler o diario.
-Libere a porta 55056 no firewall do Windows se o celular nao conseguir abrir.
-A mesma porta serve os sons da mesa (painel Som): quem joga pelo programa tambem
-baixa a musica dali, entao ela precisa estar liberada pra todo mundo ouvir.
+Quando voce hospeda (painel Rede > "Hospedar aqui"), o navegador entra pela **mesma porta do programa**
+(**55055**): o servidor olha o comeco da conversa e sabe quem e quem. O painel Rede mostra o link
+(ex.: `http://192.168.0.10:55055`) e um botao "Copiar link". Quem nao tem o programa abre esse link no
+navegador -- PC ou celular, na mesma rede, pela Tailscale/ZeroTier ou pela internet -- e entra com o nome e
+a senha da mesa. Pelo navegador da pra mover os proprios tokens, abrir portas, pingar, conversar, rolar dados,
+rolar pela ficha (com condicoes e efeitos), mudar o proprio PV e ler o diario. Os sons tambem vem por ela.
+**So existe uma porta pra liberar** no firewall ou no roteador. A porta seguinte (55056) ainda abre, so pra
+links antigos; no programa, use sempre 55055.
+
+### Conectar, desconectar e quem esta na mesa
+
+- **Botao no alto da tela**: **Conectar** (entrar numa mesa ou abrir a sua), **Cancelar** enquanto tenta, e
+  **Desconectar** / **Fechar mesa** (avisa se tem gente).
+- O programa so diz que conectou **quando a mesa aceita**. Se nao der, mostra o motivo: senha errada, ninguem
+  respondeu, conexao recusada, ou o endereco respondeu mas nao e uma mesa (porta errada, TLS ou versao diferente).
+  Senha errada nao fica tentando de novo sozinha.
+- **Ninguem precisa ser liberado pelo mestre.** Quem chega com a identificacao de outra pessoa (pasta copiada,
+  configuracoes apagadas) entra na hora como uma pessoa nova, sem as fichas e tokens da outra. Se for a mesma
+  pessoa, o mestre usa **Rede > "Reconhecer jogador..."** e devolve tudo.
+- **Rede > "Tirar da mesa"**: desconecta o jogador escolhido, e o programa dele nao volta sozinho. Ele pode entrar
+  de novo se quiser; pra impedir, troque a senha da mesa.
+- **Fichas**: a ficha que um jogador cria, importa ou duplica vai na hora pro mestre. As que ele criou naquela mesa
+  sem estar conectado vao quando ele entra. Quando o mestre reabre a mesa, as fichas dos jogadores e o grupo voltam
+  pra todos. Fichas com o mesmo nome convivem (cada uma tem o seu arquivo).
+- **Monstros** sao do mestre: jogador nao coloca, cria nem edita. Ele so abre a ficha de um monstro que o mestre
+  mostrou, ou a de um token que ele controla.
+
+### Jogar pela internet sem VPN (abrir a porta no roteador)
+
+**Rede > "Abrir a porta no roteador"** pede ao roteador (por UPnP) pra deixar os jogadores entrarem pela internet,
+sem Radmin nem outra VPN, e mostra o endereco pra passar a eles. Vem desligado. A porta abre por ate 1 hora, e
+renovada enquanto a mesa esta aberta e fecha junto com ela. Use uma **senha da mesa**: com a porta aberta, qualquer
+pessoa na internet pode tentar entrar (sem senha, o programa pergunta antes).
+
+Pode nao funcionar por dois motivos, e o programa diz qual:
+
+- **UPnP desligado** no roteador: ligue nas configuracoes dele ou abra a porta 55055 (TCP) na mao;
+- **CGNAT**: o provedor divide um endereco entre varias casas, e ninguem de fora consegue chegar na sua. Nenhum
+  programa resolve isso do seu lado: use o playit.gg, a ponte (abaixo) ou uma VPN, ou peca um IP publico.
 
 ### Jogar pela internet com criptografia (TLS)
 
@@ -141,8 +170,8 @@ nada alem do Customizr.
 5. Jogadores: **"Entrar numa mesa online"** e colam o endereco inteiro no campo Endereco (a porta
    se separa sozinha).
 
-O playit precisa ficar aberto enquanto voces jogam. Pra jogadores pelo navegador, crie um segundo
-tunel TCP pra porta **55056**.
+O playit precisa ficar aberto enquanto voces jogam. Os jogadores pelo navegador usam o mesmo tunel:
+`http://algo.ply.gg:12345`.
 
 ### Ponte: jogar pela internet sem abrir porta
 
@@ -872,6 +901,21 @@ pra entender exatamente o que isso prova e o que nao prova.
   (1d20)", clique duplo pra editar a mao (ex.: somar modificador),
   "Proximo turno"/"Reiniciar rodada" com destaque de quem esta na vez.
   Local desta janela, nao sincroniza pela rede (ver `HANDOFF.md`).
+- **Imagens das condicoes e marcadores**: na janela de Condicoes, **"Importar imagens"** le um pacote seu (pasta ou
+  .zip com PNGs: `Blind.png`, `Poisoned.png`, `Flying.png`...). As 15 condicoes oficiais ganham a imagem, e as
+  outras viram **marcadores** que so aparecem no token e nao mudam regra nenhuma. O programa nao traz nenhuma: elas
+  ficam em `<pasta do usuario>\.vttcaseiro\condicoes` e, quando o mestre abre a mesa, vao pros jogadores dele
+  (programa e navegador). **Nao coloque pacotes sem licenca no repositorio.** Sem imagem, vale a bolinha com letras.
+- **Trocar imagens**: token (botao direito > "Trocar imagem..."), objeto e efeito (em Editar objetos, botao direito >
+  "Trocar imagem...") e **mapa** (botao direito na cena atual, ou Configurar cena). O lugar, o tamanho e o giro
+  continuam; no mapa, tokens, paredes, pins e o resto ficam no mesmo lugar do desenho. Ctrl+Z desfaz.
+- **Tamanho do mapa e grade**: ao mudar o tamanho, tudo acompanha o desenho (tokens, paredes, luzes, pins, objetos,
+  zonas, desenhos e, na grade quadrada, a neblina). A mudanca, inclusive dos pes por casa, vai pra todos, e ninguem
+  perde o zoom nem a posicao.
+- **Travar pins**: botao direito no pin (ou no cartao dele) > Travar. Travado, ele nao arrasta nem e apagado sem
+  querer. No botao de ajustes dos pins da pra travar ou destravar todos da cena.
+- **Alvo**: Ctrl+clique mira num token, e o alvo anterior sai. **Ctrl+Shift+clique** mira em mais de um; a tecla T
+  mira na selecao inteira.
 - **Condicoes no token**: botao direito num token abre um seletor com as
   15 condicoes do 5e (Envenenado, Atordoado, Caido...); cada uma marcada
   aparece como um selinho colorido em cima do token. Local, nao
@@ -1012,11 +1056,17 @@ paga): "Mais informações" > "Executar assim mesmo".
 
 ## Registros de erro
 
-O programa anota o que acontece em `<pasta do usuário>\.vttcaseiro\registros\customizr-0.log` (até 5 arquivos de
-2 MB; o 0 é o mais novo), inclusive qualquer erro inesperado, com a versão do programa, do Java e do Windows. Quando
-um erro inesperado acontece, aparece um aviso ("Algo deu errado"), a mesa continua aberta e o botão **"Abrir pasta de
-registros"** leva até o arquivo pra mandar. O mesmo botão fica nas configurações da mesa (engrenagem), em "Registros
-de erro".
+Ficam em `<pasta do usuário>\.vttcaseiro\registros`, e **nada é gravado por cima**:
+
+- **`sessao-data_hora-....log`**: um arquivo novo cada vez que o programa abre, com o que aconteceu, inclusive os
+  avisos de erro que apareceram na tela;
+- **`erro-data_hora.txt`**: um arquivo novo para cada erro inesperado ou conexão que falhou, com a versão, o caminho
+  completo do erro e as últimas 150 linhas antes dele. É esse que vale mandar.
+
+Ficam guardados os arquivos das últimas sessões e os 300 erros mais novos (no máximo 50 por sessão, para um erro
+repetido não encher o disco). Os `customizr-N.log` das versões antigas não são apagados. Quando acontece um erro
+inesperado, a mesa continua aberta e o botão **"Abrir pasta de registros"** leva até lá; ele também fica nas
+configurações da mesa (engrenagem).
 
 ## Atualizar por dentro do programa
 
@@ -1068,9 +1118,8 @@ jogador entra, o servidor do mestre guarda a impressão dessa chave na pasta da 
 em diante, aquele id só entra com a mesma chave. Quem tentar usar o id de outro recebe "Esse jogador já entrou na mesa
 de outro computador".
 
-Jogador trocou de computador, reinstalou ou limpou o navegador? O mestre vai em **Rede > "Liberar jogador..."**,
-escolhe o nome, e na próxima vez ele entra de novo (os tokens e fichas dele continuam dele). Programa antigo, sem
-chave, ainda entra enquanto o id dele não estiver protegido.
+Jogador trocou de computador, reinstalou ou limpou o navegador? Ele entra normalmente, como uma pessoa nova, e o
+mestre usa **Rede > "Reconhecer jogador..."** pra devolver as fichas e os tokens dele.
 
 ## Rede: imagens, senha de mesa/mestre e reconexao
 

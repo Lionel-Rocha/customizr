@@ -293,7 +293,7 @@ public class Main extends Application {
             a.setTitle("Algo deu errado");
             a.setHeaderText("Aconteceu um erro inesperado. A mesa continua aberta.");
             a.setContentText(String.valueOf(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage())
-                    + "\n\nOs detalhes ficaram anotados no registro. Se repetir, mande o arquivo customizr-0.log "
+                    + "\n\nOs detalhes ficaram anotados no registro. Se repetir, mande o arquivo \"erro-...\" mais novo "
                     + "pra quem cuida do programa.");
             javafx.scene.control.ButtonType open = new javafx.scene.control.ButtonType("Abrir pasta de registros");
             a.getButtonTypes().setAll(open, javafx.scene.control.ButtonType.CLOSE);
@@ -327,6 +327,10 @@ public class Main extends Application {
         this.sceneService = new SceneService(new SceneModel());
         this.classImportService = new ClassImportService(mesa);
         this.campaign = com.vttcaseiro.model.Campaign.load(mesa.getRoot());
+        com.vttcaseiro.view.ConditionsPickerView.setOnImported(() -> {
+            shareStatusIcons(); // importou com a mesa aberta: os jogadores recebem na hora
+            mapView.rebuildTokens();
+        });
         wireCampaign(); // a campanha vai pra mesa assim que o mestre hospedar, mesmo sem abrir a janela
         syncOfficialClasses();
         this.table = new TableService(sceneService, characterService, tablePort);
@@ -403,6 +407,7 @@ public class Main extends Application {
                 view.close();
             }
             networkService.disconnect();
+            routerPort.closeLater();
         });
 
         // Historico da sessao anterior volta pro chat; dai em diante toda
@@ -548,6 +553,10 @@ public class Main extends Application {
                 return;
             }
             CharacterSheet sheet = maybeSheet.get();
+            if (!table.canEditSheet(sheet)) {
+                showError("Essa ficha é de outro jogador.");
+                return;
+            }
             TokenModel token = com.vttcaseiro.service.TokenLink.tokenFromSheet(sheet);
             token.setX(x);
             token.setY(y);
@@ -836,8 +845,8 @@ public class Main extends Application {
         @Override
         public void openSheet(TokenModel token) {
             if (token.getCharacterSheetId() == null && token.getMobSheetId() != null) {
-                // Ficha de monstro: so o mestre (jogador nao ve o bloco do monstro).
-                if (!networkService.isGm()) return;
+                // Ficha de monstro: o mestre, ou quem controla o token (um companheiro, uma invocacao)
+                if (!networkService.isGm() && !table.canControl(token)) return;
                 mobService.findById(token.getMobSheetId()).ifPresentOrElse(
                         mob -> openMobView(mob, token),
                         () -> showError("A ficha deste monstro não esta nesta mesa."));
@@ -859,6 +868,9 @@ public class Main extends Application {
         }
         @Override public void setConditions(TokenModel token, List<String> c) {
             recorded("Condições de " + token.getName(), token, () -> table.setConditions(token, c));
+        }
+        @Override public void setMarkers(TokenModel token, List<String> markers) {
+            recorded("Marcadores de " + token.getName(), token, () -> table.editToken(token, t -> t.setMarkers(markers)));
         }
         @Override public void editAuras(TokenModel token) {
             showAurasDialog(token);
@@ -959,6 +971,11 @@ public class Main extends Application {
     /** Ficha de monstro com rolagens. {@code token} (pode ser null, aberta
      * pela lista) da o nome e as condicoes que mudam as rolagens. */
     private void openMobView(MobSheet mob, TokenModel token) {
+        if (networkService.isConnected() && !networkService.isGm() && mob.isHiddenFromPlayers()
+                && (token == null || !table.canControl(token))) {
+            masterOnly("abre a ficha desse monstro");
+            return;
+        }
         if (mob.usesTemplate()) {
             openTemplateMob(mob, token);
             return;
@@ -1169,8 +1186,20 @@ public class Main extends Application {
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(paintStatus));
         paintStatus.run();
 
+        connectionButton = new Button("Conectar", com.vttcaseiro.view.Icons.icon("network", 14));
+        connectionButton.getStyleClass().add("button-flat");
+        connectionButton.setOnAction(e -> onConnectionButton());
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(this::refreshConnectionButton));
+        refreshConnectionButton();
+        // janela estreita: quem encolhe e o texto do status (a dica mostra inteiro), nunca este botao nem a engrenagem
+        connectionButton.setMinWidth(Region.USE_PREF_SIZE);
+        netStatusLabel.setMinWidth(70);
+        netStatusLabel.setMaxWidth(190);
+
         netStatusLabel.setCursor(javafx.scene.Cursor.HAND);
-        netStatusLabel.setTooltip(new Tooltip("Hospedar, conectar e backup"));
+        Tooltip statusTip = new Tooltip();
+        statusTip.textProperty().bind(networkService.statusProperty().concat(". Clique: hospedar, senhas e quem está conectado"));
+        netStatusLabel.setTooltip(statusTip);
         netStatusLabel.setOnMouseClicked(e -> openPanel("Rede"));
         hint.setText("?");
         hint.setTooltip(new Tooltip("Atalhos (F1)"));
@@ -1187,6 +1216,7 @@ public class Main extends Application {
         Button gear = new Button("⚙");
         gear.getStyleClass().add("button-flat");
         gear.setStyle("-fx-font-size: 15px;");
+        gear.setMinWidth(Region.USE_PREF_SIZE);
         gear.setTooltip(new Tooltip("Configurações: tema, backup e cópias automáticas"));
         gear.setOnAction(e -> showMesaSettings());
         Button campaignButton = new Button("Campanha", com.vttcaseiro.view.Icons.icon("journal", 14));
@@ -1232,7 +1262,7 @@ public class Main extends Application {
                 + "compêndio (Ctrl+K)"));
         searchButton.setOnAction(e -> showGlobalSearch());
         bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, returnSceneButton, cameraLockButton, tvButton,
-                playersStrip, hint, campaignButton, gear, netStatusLabel);
+                playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel);
         return bar;
     }
 
@@ -1344,6 +1374,23 @@ public class Main extends Application {
     }
 
     /** Poe um objeto com essa imagem no centro da tela (lado maior = 2 casas) e liga o modo de edicao. */
+    /** Outra imagem num objeto ou efeito: o lugar, o tamanho e o giro continuam. */
+    void onChangeObjectImage(com.vttcaseiro.model.MapObject o) {
+        chooseImage("Nova imagem" + (o.getName().isBlank() ? "" : " de " + o.getName()), id -> {
+            String old = o.getAssetId();
+            setObjectImage(o.getId(), id);
+            pushUndo(new UndoAction("Trocar a imagem", () -> setObjectImage(o.getId(), old)));
+        });
+    }
+
+    private void setObjectImage(String objectId, String assetId) {
+        // pelo id: a lista pode ter sido trocada (pela rede) enquanto a pessoa escolhia
+        sceneService.getScene().findObject(objectId).ifPresent(live -> {
+            live.setAssetId(assetId);
+            table.updateObject(live);
+        });
+    }
+
     private void addObjectFromAsset(String assetId) {
         double cell = Math.max(10, sceneService.getScene().getGrid().getCellSize());
         double w = 2 * cell, h = 2 * cell;
@@ -1369,6 +1416,237 @@ public class Main extends Application {
                         + "tamanho, Shift+roda gira. Desligue em Objetos > Editar objetos quando terminar."));
             }
         }
+    }
+
+    // ---------------- conectar e desconectar
+
+    /** Botao sempre a vista, no alto: conectar, cancelar ou desconectar. */
+    private Button connectionButton;
+    private Button hostTableButton;
+    private Button joinTableButton;
+
+    void refreshConnectionButton() {
+        if (connectionButton == null) return;
+        boolean online = networkService.isConnected() && !connecting;
+        boolean trying = connecting || networkService.isReconnecting();
+        boolean hosting = networkService.getHostPort() > 0;
+        connectionButton.setText(trying ? "Cancelar" : !online ? "Conectar" : hosting ? "Fechar mesa" : "Desconectar");
+        connectionButton.setTooltip(new Tooltip(trying ? "Para de tentar conectar"
+                : !online ? "Entrar numa mesa online ou abrir a sua pros jogadores"
+                : hosting ? "Fecha a mesa online: todos saem. O que está nela continua salvo aqui." : "Sai desta mesa online"));
+    }
+
+    private void onConnectionButton() {
+        if (connecting || networkService.isReconnecting()) {
+            connecting = false;
+            connectAttempt++; // o resultado da tentativa cancelada nao interessa mais
+            networkService.disconnect();
+            reconnectBanner.setVisible(false);
+            logEntries.add(LogEntry.system("Parei de tentar conectar."));
+        } else if (networkService.isConnected()) {
+            boolean hosting = networkService.getHostPort() > 0;
+            long others = networkService.getPlayers().stream().filter(p -> !networkService.getPlayerId().equals(p.playerId)).count();
+            if (hosting && others > 0) {
+                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, others == 1 ? "Tem 1 pessoa na mesa. Fechar mesmo assim?"
+                        : "Tem " + others + " pessoas na mesa. Fechar mesmo assim?");
+                ask.initOwner(stage);
+                ask.setHeaderText(null);
+                if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+            }
+            leaveTable();
+            logEntries.add(LogEntry.system(hosting ? "Mesa online fechada." : "Você saiu da mesa online."));
+        } else {
+            javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+            javafx.scene.control.MenuItem join = new javafx.scene.control.MenuItem("Entrar numa mesa online...");
+            join.setOnAction(e -> joinTableButton.fire());
+            javafx.scene.control.MenuItem host = new javafx.scene.control.MenuItem("Abrir esta mesa pros jogadores");
+            host.setOnAction(e -> hostTableButton.fire());
+            javafx.scene.control.MenuItem options = new javafx.scene.control.MenuItem("Senhas e outras opções...");
+            options.setOnAction(e -> openPanel("Rede"));
+            menu.getItems().addAll(join, host, new javafx.scene.control.SeparatorMenuItem(), options);
+            menu.show(connectionButton, javafx.geometry.Side.BOTTOM, 0, 4);
+        }
+        refreshConnectionButton();
+    }
+
+    /** Sai da mesa (ou fecha a que esta hospedada), salvando o que faltava. */
+    private void leaveTable() {
+        flushSceneAutosave();
+        networkService.disconnect();
+        routerPort.closeLater();
+        com.vttcaseiro.view.StatusIcons.setTable(null, null);
+        mapView.rebuildTokens();
+    }
+
+    /** Porta aberta no roteador (so quando o mestre marca a opcao). */
+    private final com.vttcaseiro.net.PortMapper routerPort = new com.vttcaseiro.net.PortMapper();
+
+    private void openRouterPort(Label info) {
+        int port = networkService.getHostPort();
+        info.setText("Falando com o roteador...");
+        showNode(info, true);
+        Thread t = new Thread(() -> {
+            String text;
+            try {
+                text = routerPort.open(port).message();
+            } catch (IOException ex) {
+                ErrorLog.problem("Roteador: " + ex.getMessage());
+                text = "Não deu pra abrir a porta " + port + ": " + ex.getMessage() + ".";
+            } catch (RuntimeException ex) {
+                ErrorLog.problem("Abrir a porta no roteador", ex);
+                text = "Não deu pra abrir a porta " + port + " no roteador. Os detalhes ficaram no registro de erros.";
+            }
+            String message = text;
+            boolean stillOpen = networkService.getHostPort() == port;
+            if (!stillOpen) routerPort.close(); // fechou a mesa enquanto o roteador respondia
+            Platform.runLater(() -> {
+                info.setText(message);
+                showNode(info, stillOpen);
+                if (stillOpen) logEntries.add(LogEntry.system(message));
+            });
+        }, "roteador-abre");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** O que e deste jogador (ou desta mesa, se eu hospedo) e os outros ainda nao tem. Chamar depois que tudo chegou. */
+    private void shareOnJoin(java.util.Set<String> alreadyThere) {
+        if (networkService.isSpectator()) return;
+        String me = networkService.getPlayerId();
+        if (networkService.getHostPort() > 0) {
+            // o servidor acabou de abrir e esta vazio: as fichas dos jogadores e as do grupo vao pra ele
+            List<String> party = partyService.getParty().getCharacterIds();
+            for (CharacterSheet s : characterService.all()) {
+                boolean fromPlayer = s.getOwnerPlayerId() != null && !s.getOwnerPlayerId().equals(me);
+                if (fromPlayer || party.contains(s.getId())) networkService.sendCharacterSync(s);
+            }
+            networkService.sendPartySync(partyService.getParty());
+            shareStatusIcons();
+        } else if (!networkService.isGm() && inOnlineFolder()) {
+            // fichas que criei nesta mesa enquanto estava fora do ar
+            for (CharacterSheet s : characterService.all()) {
+                if (me.equals(s.getOwnerPlayerId()) && !alreadyThere.contains(s.getId())) networkService.sendCharacterSync(s);
+            }
+        }
+    }
+
+    /** Esta pasta e a copia de uma mesa online? (entrar a partir de uma campanha minha nao pode mandar as fichas dela) */
+    private boolean inOnlineFolder() {
+        java.nio.file.Path parent = mesaRepository.getRoot().toAbsolutePath().getParent();
+        return parent != null && parent.getFileName() != null
+                && MesaSelectorView.ONLINE_DIR.equals(parent.getFileName().toString());
+    }
+
+    /** Imagens das condicoes deste computador, pra mesa inteira ver iguais (so quem hospeda). */
+    private void shareStatusIcons() {
+        if (networkService.getHostPort() <= 0) return;
+        java.util.Map<String, String> icons = com.vttcaseiro.view.StatusIcons.publish(mesaRepository.getImageAssetStore());
+        com.vttcaseiro.view.StatusIcons.setTable(icons, mesaRepository.getImageAssetStore());
+        networkService.sendStatusIcons(icons);
+    }
+
+    /** Ficha nova (criada, importada ou duplicada): na mesa online, vai na hora pro mestre. */
+    private void shareNewSheet(CharacterSheet sheet) {
+        if (networkService.isConnected() && !networkService.isSpectator()) networkService.sendCharacterSync(sheet);
+    }
+
+    /** Monstros sao do mestre. Na mesa online, jogador so abre os que o mestre mostrou (ou do token que controla). */
+    private boolean masterOnly(String what) {
+        if (!networkService.isConnected() || networkService.isGm()) return true;
+        showError("Só o mestre " + what + ".");
+        return false;
+    }
+
+    /** Muda a grade ou o tamanho do mapa: o que esta nele acompanha, e ninguem perde o zoom nem a posicao. */
+    void changeGrid(Runnable change) {
+        double w = mapView.mapWidth(), h = mapView.mapHeight();
+        change.run();
+        SceneModel scene = sceneService.getScene();
+        if (w != mapView.mapWidth() || h != mapView.mapHeight()) {
+            com.vttcaseiro.service.SceneScaler.scale(scene, w, h, mapView.mapWidth(), mapView.mapHeight());
+        }
+        showSameScene(scene, w, h);
+        scheduleSceneAutosave();
+        if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
+    }
+
+    /** Mostra de novo a mesma cena (mudou a imagem ou o tamanho) no mesmo pedaco do mapa e com o mesmo zoom. */
+    private void showSameScene(SceneModel scene, double oldW, double oldH) {
+        double[] center = mapView.viewCenter();
+        double zoom = mapView.getZoom();
+        double fx = oldW > 0 ? center[0] / oldW : 0.5, fy = oldH > 0 ? center[1] / oldH : 0.5;
+        boolean locked = mapView.isCameraLocked();
+        keepViewOnce = true;
+        sceneService.replaceScene(scene);
+        MapView shown = mapView;
+        Runnable restore = () -> {
+            if (mapView != shown) return;
+            shown.setCameraLocked(false);
+            shown.applyView(fx * shown.mapWidth(), fy * shown.mapHeight(), zoom);
+            shown.setCameraLocked(locked);
+        };
+        // o mapa novo so tem tamanho depois de entrar na tela
+        Platform.runLater(() -> Platform.runLater(restore));
+        javafx.animation.PauseTransition again = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
+        again.setOnFinished(e -> restore.run());
+        again.play();
+    }
+
+    /** O proximo mapa montado nao se ajusta sozinho na tela (a vista de antes vai ser devolvida). */
+    private boolean keepViewOnce;
+
+    /** Escolhe uma imagem (arquivo, link ou galeria da mesa) e entrega o id dela. */
+    private void chooseImage(String title, java.util.function.Consumer<String> chosen) {
+        ChoiceDialog<String> from = new ChoiceDialog<>("Arquivo do computador", "Arquivo do computador", "Galeria da mesa");
+        from.initOwner(stage);
+        from.setTitle(title);
+        from.setHeaderText(null);
+        from.setContentText("De onde vem a imagem?");
+        Optional<String> choice = from.showAndWait();
+        if (choice.isEmpty()) return;
+        if (choice.get().startsWith("Galeria")) {
+            new ImageGalleryView(imageAssetService, chosen::accept).show();
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(title);
+        chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
+        File file = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
+        if (file != null) importIntoAssetStoreOrWarn(file).ifPresent(chosen);
+    }
+
+    /** Troca a imagem do mapa desta cena; tokens, paredes, pins e o resto continuam no mesmo lugar do desenho. */
+    void onChangeMapImage() {
+        if (!masterOnly("troca a imagem do mapa")) return;
+        SceneModel target = sceneService.getScene();
+        chooseImage("Nova imagem do mapa", id -> {
+            if (sceneService.getScene() != target) {
+                showError("A cena mudou enquanto você escolhia. Abra a cena de novo e troque a imagem dela.");
+                return;
+            }
+            changeMapImage(id);
+        });
+    }
+
+    void changeMapImage(String assetId) {
+        SceneModel scene = sceneService.getScene();
+        String old = scene.getBackgroundImageAssetId();
+        double w = mapView.mapWidth(), h = mapView.mapHeight();
+        scene.setBackgroundImageAssetId(assetId);
+        scene.setBackgroundImageData(null);
+        scene.setBackgroundImagePath(null);
+        showSameScene(scene, w, h); // le a imagem nova pra saber o tamanho dela
+        double newW = mapView.mapWidth(), newH = mapView.mapHeight();
+        if (w != newW || h != newH) {
+            com.vttcaseiro.service.SceneScaler.scale(scene, w, h, newW, newH);
+            showSameScene(scene, newW, newH);
+        }
+        scheduleSceneAutosave();
+        if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
+        logEntries.add(LogEntry.system("Imagem do mapa trocada (Ctrl+Z desfaz)."));
+        if (old != null) pushUndo(new UndoAction("Trocar a imagem do mapa", () -> {
+            if (sceneService.getScene() == scene) changeMapImage(old);
+        }));
     }
 
     // ---------------- aviso de versao nova
@@ -1933,6 +2211,14 @@ public class Main extends Application {
         hint.setMaxWidth(260);
         VBox box = new VBox(8, sectionLabel("Tamanho"), sizes, names, sectionLabel("Quais aparecem"), kinds,
                 new HBox(6, all, none), hint);
+        if (networkService.isGm()) {
+            Button lockAll = new Button("Travar todos");
+            lockAll.setTooltip(new Tooltip("Nenhum pin desta cena arrasta nem é apagado sem querer"));
+            lockAll.setOnAction(e -> table.lockPins(sceneService.getScene().getPins(), true));
+            Button unlockAll = new Button("Destravar todos");
+            unlockAll.setOnAction(e -> table.lockPins(sceneService.getScene().getPins(), false));
+            box.getChildren().addAll(sectionLabel("Mover os pins desta cena"), new HBox(6, lockAll, unlockAll));
+        }
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: -c-surface; -fx-background-radius: 8; -fx-border-color: -c-border;"
                 + " -fx-border-radius: 8; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.5), 14, 0.2, 0, 4);");
@@ -2042,42 +2328,101 @@ public class Main extends Application {
                 .toLowerCase(java.util.Locale.ROOT).strip();
     }
 
-    /** Mestre libera um jogador que trocou de computador (a chave antiga deixa de valer pra aquele id). */
-    private void onReleasePlayer() {
-        List<com.vttcaseiro.net.PlayerKeys.Entry> known = networkService.isConnected() && networkService.isGm()
-                ? networkService.rememberedPlayers()
-                : new com.vttcaseiro.net.PlayerKeys(mesaRepository.getRoot().resolve("jogadores-chaves.json")).list();
-        if (known.isEmpty()) {
-            showError("Nenhum jogador guardado nesta mesa ainda (eles ficam guardados quando entram).");
+    /** Atualiza a lista "Conectados agora" (montada na aba Rede). */
+    private Runnable refreshOnlinePlayers = () -> { };
+    private Runnable refreshPartyName = () -> { };
+
+    /** Mestre tira um jogador da mesa. */
+    void onKick(com.vttcaseiro.net.NetMessage.PlayerInfo player) {
+        if (player == null || player.gm || !networkService.isGm()) return;
+        Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "Tirar " + player.name + " da mesa?");
+        ask.initOwner(stage);
+        ask.setHeaderText(null);
+        if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isPresent()) {
+            networkService.sendKick(player.playerId);
+        }
+    }
+
+    /** Devolve as fichas e os tokens de um jogador que trocou de computador (ele entrou com outra identificacao). */
+    private void onRecognizePlayer() {
+        java.util.Set<String> online = new java.util.HashSet<>();
+        java.util.Map<String, String> now = new java.util.LinkedHashMap<>();
+        for (var p : networkService.getPlayers()) {
+            online.add(p.playerId);
+            if (!p.gm && !p.spectator) now.put(p.name + (now.containsKey(p.name) ? " (" + (now.size() + 1) + ")" : ""), p.playerId);
+        }
+        // quem tem ficha aqui e nao esta conectado agora
+        java.util.Map<String, String> before = new java.util.LinkedHashMap<>();
+        for (CharacterSheet s : characterService.all()) {
+            String id = s.getOwnerPlayerId();
+            if (id == null || online.contains(id) || before.containsValue(id)) continue;
+            String who = s.getPlayerName() == null || s.getPlayerName().isBlank() ? "Jogador" : s.getPlayerName();
+            before.put(who + ", de " + s.getName(), id);
+        }
+        if (now.isEmpty() || before.isEmpty()) {
+            showError(now.isEmpty() ? "O jogador precisa estar conectado." : "Nenhuma ficha aqui é de alguém que esteja fora da mesa.");
             return;
         }
-        ListView<com.vttcaseiro.net.PlayerKeys.Entry> list = new ListView<>(FXCollections.observableArrayList(known));
-        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
-        list.setCellFactory(lv -> new ListCell<>() {
-            @Override protected void updateItem(com.vttcaseiro.net.PlayerKeys.Entry en, boolean empty) {
-                super.updateItem(en, empty);
-                setText(empty || en == null ? null : (en.name == null ? "(sem nome)" : en.name) + "  ·  última vez "
-                        + fmt.format(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(en.lastSeen),
-                        java.time.ZoneId.systemDefault())));
-            }
-        });
-        list.setPrefSize(380, 240);
+        ComboBox<String> who = new ComboBox<>(FXCollections.observableArrayList(now.keySet()));
+        ComboBox<String> was = new ComboBox<>(FXCollections.observableArrayList(before.keySet()));
+        who.getSelectionModel().select(0);
+        was.getSelectionModel().select(0);
+        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
+        g.setHgap(8);
+        g.setVgap(8);
+        g.addRow(0, new Label("Quem entrou agora"), who);
+        g.addRow(1, new Label("É a mesma pessoa de antes"), was);
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
         d.initOwner(stage);
-        d.setTitle("Liberar jogador");
-        d.setHeaderText("Escolha quem trocou de computador. Na próxima vez, quem entrar com o id dele vira o dono de novo.");
-        d.getDialogPane().setContent(list);
-        javafx.scene.control.ButtonType release = new javafx.scene.control.ButtonType("Liberar",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(release, javafx.scene.control.ButtonType.CANCEL);
-        if (!known.isEmpty()) list.getSelectionModel().select(0);
-        if (d.showAndWait().filter(b -> b == release).isEmpty()) return;
-        com.vttcaseiro.net.PlayerKeys.Entry chosen = list.getSelectionModel().getSelectedItem();
-        if (chosen == null) return;
-        if (networkService.forgetPlayer(chosen.id)) {
-            logEntries.add(LogEntry.system("Jogador liberado: " + (chosen.name == null ? chosen.id : chosen.name)
-                    + ". Ele já pode entrar do computador novo."));
+        d.setTitle("Reconhecer jogador");
+        d.setHeaderText("Todas as fichas e tokens de antes passam pra quem entrou agora.");
+        d.getDialogPane().setContent(g);
+        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        int n = moveOwnership(before.get(was.getValue()), now.get(who.getValue()));
+        announce(who.getValue() + " recebeu de volta " + (n == 1 ? "1 ficha ou token." : n + " fichas e tokens."));
+    }
+
+    /** Fichas e tokens (da cena aberta e das salvas) de um dono passam pra outro. Devolve quantos. */
+    int moveOwnership(String from, String to) {
+        if (from == null || to == null || from.equals(to) || !networkService.isGm()) return 0;
+        int n = 0;
+        for (CharacterSheet s : characterService.all()) {
+            if (!from.equals(s.getOwnerPlayerId())) continue;
+            s.setOwnerPlayerId(to);
+            try {
+                characterService.save(s);
+                networkService.sendCharacterSync(s);
+                CharacterSheetView view = openSheetViews.get(s.getId());
+                if (view != null) view.reload(s);
+                n++;
+            } catch (IOException ex) {
+                logEntries.add(LogEntry.error("Não deu pra passar a ficha " + s.getName() + ": " + ex.getMessage()));
+            }
         }
+        for (TokenModel t : new ArrayList<>(sceneService.getScene().getTokens())) {
+            if (!from.equals(t.getOwnerId())) continue;
+            t.setOwnerId(to);
+            table.publishTokenUpdate(t);
+            n++;
+        }
+        for (String name : mesaService.listMaps()) {
+            if (name.equals(currentMapName)) continue;
+            try {
+                SceneModel scene = mesaService.loadMap(name);
+                int before = n;
+                for (TokenModel t : scene.getTokens()) {
+                    if (!from.equals(t.getOwnerId())) continue;
+                    t.setOwnerId(to);
+                    n++;
+                }
+                if (n > before) mesaService.saveMap(scene, name);
+            } catch (IOException | RuntimeException ex) {
+                logEntries.add(LogEntry.error("Cena " + name + ": " + ex.getMessage()));
+            }
+        }
+        refreshCharacterList();
+        return n;
     }
 
     private void onCreatePin(double x, double y) {
@@ -2344,7 +2689,15 @@ public class Main extends Application {
                 }
             });
             actions.getChildren().add(ed);
+            Button lock = new Button(pin.isLocked() ? "Destravar" : "Travar");
+            lock.setTooltip(new Tooltip("Travado, o pin não arrasta nem é apagado sem querer"));
+            lock.setOnAction(e -> {
+                table.lockPins(List.of(pin), !pin.isLocked());
+                showPinCard(pin);
+            });
+            actions.getChildren().add(lock);
             Button del = new Button("Apagar", com.vttcaseiro.view.Icons.icon("trash", 13));
+            del.setDisable(pin.isLocked());
             del.setTooltip(new Tooltip("Apaga este pin (dá pra desfazer com Ctrl+Z). Pra mover, arraste o pin no mapa."));
             del.setOnAction(e -> {
                 mapStack.getChildren().remove(pinCard);
@@ -3001,6 +3354,7 @@ public class Main extends Application {
                 }
             }
             @Override public void reorder(com.vttcaseiro.model.MapObject o, boolean toFront) { table.reorderObject(o, toFront); }
+            @Override public void changeImage(com.vttcaseiro.model.MapObject o) { onChangeObjectImage(o); }
             @Override public void duplicate(com.vttcaseiro.model.MapObject o) {
                 double c = sceneService.getScene().getGrid().getCellSize();
                 com.vttcaseiro.model.MapObject copy = o.duplicate(c / 2, c / 2);
@@ -3013,6 +3367,7 @@ public class Main extends Application {
             @Override public void open(com.vttcaseiro.model.MapPin pin) { showPinCard(pin); }
             @Override public void moved(com.vttcaseiro.model.MapPin pin, double x, double y) { table.movePin(pin, x, y); }
             @Override public void edit(com.vttcaseiro.model.MapPin pin) { if (editPinDialog(pin, false)) table.updatePin(pin); }
+            @Override public void lock(com.vttcaseiro.model.MapPin pin, boolean locked) { table.lockPins(List.of(pin), locked); }
             @Override public void remove(com.vttcaseiro.model.MapPin pin) {
                 table.removePin(pin);
                 if (sceneService.getScene().findPin(pin.getId()).isEmpty()) {
@@ -3050,9 +3405,12 @@ public class Main extends Application {
             StackPane.setAlignment(back, Pos.BOTTOM_LEFT);
             StackPane.setMargin(back, new Insets(0, 0, 18, 18));
         }
+        boolean keepView = keepViewOnce;
+        keepViewOnce = false;
         javafx.animation.PauseTransition fitLater = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
         fitLater.setOnFinished(ev -> {
             // mapa maior que a tela (mapa-mundo): comeca mostrando ele inteiro
+            if (keepView) return; // a mesma cena de antes: fica onde estava
             javafx.scene.image.Image bg = mapView.backgroundImage();
             if (bg != null && (mapView.mapWidth() > mapView.getWidth() * 1.3 || mapView.mapHeight() > mapView.getHeight() * 1.3)) {
                 mapView.fitToView();
@@ -3912,6 +4270,10 @@ public class Main extends Application {
         config.setPadding(new Insets(14));
         sceneConfigBox = config;
         box = config;
+        Button swapMap = new Button("Trocar a imagem do mapa...", com.vttcaseiro.view.Icons.icon("image", 14));
+        swapMap.setTooltip(new Tooltip("Tokens, paredes, pins e o resto continuam no mesmo lugar do desenho"));
+        swapMap.setOnAction(e -> onChangeMapImage());
+        box.getChildren().add(swapMap);
         box.getChildren().add(sectionLabel("Grade da cena atual"));
         ComboBox<String> gridType = new ComboBox<>(FXCollections.observableArrayList(
                 "Quadrada", "Hexagonal", "Sem grade"));
@@ -3926,8 +4288,8 @@ public class Main extends Application {
                 case "Sem grade" -> com.vttcaseiro.model.GridSettings.NONE;
                 default -> com.vttcaseiro.model.GridSettings.SQUARE;
             };
-            sceneService.setGridType(t);
-            if (networkService.isGm()) networkService.sendSceneSwitch(sceneService.getScene()); // jogadores recebem a grade nova
+            if (!masterOnly("muda a grade")) return;
+            changeGrid(() -> sceneService.setGridType(t));
             logEntries.add(LogEntry.system("Grade: " + gridType.getValue() + "."));
         });
         box.getChildren().add(gridType);
@@ -4025,9 +4387,8 @@ public class Main extends Application {
             }
             width.increment(0);
             height.increment(0);
-            if (auto.isSelected()) sceneService.setMapSizeCells(0, 0);
-            else sceneService.setMapSizeCells(width.getValue(), height.getValue());
-            if (networkService.isConnected()) networkService.sendSceneSwitch(sceneService.getScene()); // jogadores recebem
+            int newW = auto.isSelected() ? 0 : width.getValue(), newH = auto.isSelected() ? 0 : height.getValue();
+            changeGrid(() -> sceneService.setMapSizeCells(newW, newH));
             fromScene.run();
             logEntries.add(LogEntry.system(auto.isSelected() ? "Mapa no tamanho da imagem."
                     : "Mapa ajustado para " + width.getValue() + " × " + height.getValue() + " casas."));
@@ -4432,6 +4793,7 @@ public class Main extends Application {
             com.vttcaseiro.service.TemplateSync.toCharacter(sheet);
             characterService.save(sheet);
             refreshCharacterList();
+            shareNewSheet(sheet);
             openSheetView(sheet);
             logEntries.add(LogEntry.system("Ficha criada com o modelo " + t.getName() + ": " + sheet.getName()));
         } catch (IllegalArgumentException | IOException ex) {
@@ -5117,7 +5479,7 @@ public class Main extends Application {
             Button logsButton = new Button("Abrir pasta de registros", com.vttcaseiro.view.Icons.icon("open", 14));
             logsButton.setOnAction(e -> openLogsFolder());
             Label logsHint = new Label("Se algo der errado, o programa anota aqui o que aconteceu. Mande o arquivo "
-                    + "customizr-0.log pra quem cuida do programa. " + ErrorLog.versionText() + ".");
+                    + "erro-... (ou sessao-...) mais novo pra quem cuida do programa. " + ErrorLog.versionText() + ".");
             logsHint.getStyleClass().add("label-muted");
             logsHint.setWrapText(true);
             settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint);
@@ -5178,6 +5540,7 @@ public class Main extends Application {
         hostMasterPasswordField.setPromptText("Senha de mestre (opcional)");
         Button hostButton = new Button("Hospedar aqui");
         hostButton.getStyleClass().add("button-primary");
+        hostTableButton = hostButton;
         CheckBox hostTls = new CheckBox("Criptografar (TLS)");
         hostTls.setTooltip(new Tooltip("Conexão criptografada (jogo e navegador). Pra jogar pela internet sem Tailscale. "
                 + "Todos precisam marcar TLS ao conectar e conferir o código da mesa."));
@@ -5247,6 +5610,28 @@ public class Main extends Application {
         Label relayHint = new Label("Ponte (opcional): pra jogar pela internet sem abrir porta no roteador nem Tailscale.");
         relayHint.getStyleClass().add("label-muted");
         relayHint.setWrapText(true);
+        CheckBox routerBox = new CheckBox("Abrir a porta no roteador (jogar pela internet)");
+        routerBox.setSelected(AppSettings.getBool("rede.roteador", false));
+        routerBox.setTooltip(new Tooltip("Pede ao seu roteador (por UPnP) pra deixar os jogadores entrarem pela internet, sem "
+                + "Radmin nem outra VPN. Enquanto a mesa estiver aberta, qualquer pessoa na internet pode tentar entrar: "
+                + "use uma senha. A porta fecha junto com a mesa."));
+        Label routerInfo = new Label();
+        routerInfo.setWrapText(true);
+        routerInfo.setStyle("-fx-text-fill: #8FE0AE;");
+        showNode(routerInfo, false);
+        routerBox.setOnAction(e -> {
+            AppSettings.setBool("rede.roteador", routerBox.isSelected());
+            if (!routerBox.isSelected()) {
+                routerPort.closeLater();
+                showNode(routerInfo, false);
+            } else if (networkService.getHostPort() > 0) {
+                openRouterPort(routerInfo);
+            }
+        });
+        Label firewallHint = new Label("Ninguém consegue entrar nem na mesma rede? Confira no Windows: Segurança do Windows > "
+                + "Firewall > Permitir um aplicativo > Customizr.");
+        firewallHint.getStyleClass().add("label-muted");
+        firewallHint.setWrapText(true);
         VBox hostMore = new VBox(8, hostTls, hostTablePasswordField, hostMasterPasswordField, relayHint, relayRow);
         hostMore.setVisible(false);
         hostMore.setManaged(false);
@@ -5260,7 +5645,7 @@ public class Main extends Application {
             hostMoreToggle.setText((show ? "▾" : "▸") + "  Senhas, criptografia e ponte");
         });
         javafx.scene.Node playit = buildPlayitSection();
-        box.getChildren().addAll(hostRow, hostMoreToggle, hostMore, playit, tlsCode, webBox, relayInfo, divider());
+        box.getChildren().addAll(hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, playit, tlsCode, webBox, relayInfo, divider());
 
         box.getChildren().add(sectionLabel("Conectar"));
         Button joinButton = new Button("Entrar numa mesa online...", com.vttcaseiro.view.Icons.icon("network", 14));
@@ -5272,21 +5657,59 @@ public class Main extends Application {
             onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
         }));
         box.getChildren().add(joinButton);
+        joinTableButton = joinButton;
 
-        hostButton.setOnAction(e -> onHost(nameField.getText(), hostPortField.getText(),
-                hostTablePasswordField.getText(), hostMasterPasswordField.getText(), hostTls.isSelected()));
+        hostButton.setOnAction(e -> {
+            if (routerBox.isSelected() && hostTablePasswordField.getText().isBlank() && !networkService.isConnected()) {
+                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "A mesa vai ficar aberta pra internet sem senha: qualquer "
+                        + "pessoa que achar o endereço entra. Abrir assim mesmo?\n\nA senha fica em \"Senhas, criptografia e ponte\".");
+                ask.initOwner(stage);
+                ask.setHeaderText(null);
+                if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+            }
+            onHost(nameField.getText(), hostPortField.getText(),
+                    hostTablePasswordField.getText(), hostMasterPasswordField.getText(), hostTls.isSelected());
+            if (routerBox.isSelected() && networkService.getHostPort() > 0) openRouterPort(routerInfo);
+        });
 
         box.getChildren().add(divider());
         box.getChildren().add(sectionLabel("Conectados agora"));
-        ListView<String> onlineListView = new ListView<>(networkService.getOnlinePlayers());
+        ListView<com.vttcaseiro.net.NetMessage.PlayerInfo> onlineListView = new ListView<>();
         onlineListView.setPrefHeight(120);
         onlineListView.setPlaceholder(emptyHint("Ninguém conectado."));
-        box.getChildren().add(onlineListView);
-        Button releaseButton = new Button("Liberar jogador...");
-        releaseButton.setTooltip(new Tooltip("Cada jogador entra com uma chave guardada no computador dele (assim ninguém "
-                + "entra no lugar de outro). Trocou de computador ou reinstalou? Libere aqui e ele entra de novo."));
-        releaseButton.setOnAction(e -> onReleasePlayer());
-        box.getChildren().add(releaseButton);
+        onlineListView.setCellFactory(lv -> new ListCell<>() {
+            @Override protected void updateItem(com.vttcaseiro.net.NetMessage.PlayerInfo p, boolean empty) {
+                super.updateItem(p, empty);
+                setText(empty || p == null ? null : p.name + (p.gm ? " (mestre)" : p.spectator ? " (espectador)" : ""));
+            }
+        });
+        Button kickButton = new Button("Tirar da mesa");
+        kickButton.setTooltip(new Tooltip("Desconecta o jogador escolhido. O programa dele não volta sozinho; se você usa "
+                + "senha e não quer que ele volte, troque a senha."));
+        kickButton.setOnAction(e -> onKick(onlineListView.getSelectionModel().getSelectedItem()));
+        Button recognizeButton = new Button("Reconhecer jogador...");
+        recognizeButton.setTooltip(new Tooltip("Alguém trocou de computador e entrou como uma pessoa nova? Devolve a ele as "
+                + "fichas e os tokens que eram dele. Ninguém precisa disso pra entrar."));
+        recognizeButton.setOnAction(e -> onRecognizePlayer());
+        Runnable kickState = () -> {
+            var p = onlineListView.getSelectionModel().getSelectedItem();
+            kickButton.setDisable(p == null || p.gm);
+        };
+        onlineListView.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> kickState.run());
+        HBox playerRow = new HBox(6, kickButton, recognizeButton);
+        refreshOnlinePlayers = () -> {
+            var chosen = onlineListView.getSelectionModel().getSelectedItem();
+            onlineListView.getItems().setAll(networkService.isConnected() ? networkService.getPlayers() : List.of());
+            if (chosen != null) {
+                onlineListView.getItems().stream().filter(p -> java.util.Objects.equals(p.playerId, chosen.playerId))
+                        .findFirst().ifPresent(p -> onlineListView.getSelectionModel().select(p));
+            }
+            showNode(playerRow, networkService.isConnected() && networkService.isGm());
+            kickState.run();
+        };
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> refreshOnlinePlayers.run()));
+        refreshOnlinePlayers.run();
+        box.getChildren().addAll(onlineListView, playerRow);
 
         return new Tab("Rede", wrapInScroll(box));
     }
@@ -5329,7 +5752,7 @@ public class Main extends Application {
         box.getChildren().add(nameRow);
 
         partyMemberListView = new ListView<>();
-        partyMemberListView.setPlaceholder(emptyHint("Ninguém no grupo ainda.\nAbra uma ficha e use + aqui."));
+        partyMemberListView.setPlaceholder(emptyHint("Ninguém no grupo ainda.\nO mestre escolhe com o + aqui."));
         partyMemberListView.setPrefHeight(120);
         partyMemberListView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -5342,14 +5765,17 @@ public class Main extends Application {
                 Optional<CharacterSheet> open = characterService.findOpen(characterId);
                 if (open.isEmpty()) open = characterService.findById(characterId);
                 setText(open.map(Main::partySummary)
-                        .orElse("(ficha não encontrada nesta mesa -- id " + characterId + ")"));
+                        .orElse("(ficha que ainda não chegou ou que você não pode ver)"));
             }
         });
         refreshPartyMemberList();
-        Button addMemberButton = new Button("Pôr no grupo a ficha aberta", com.vttcaseiro.view.Icons.icon("add", 14));
+        Button addMemberButton = new Button("Escolher quem está no grupo...", com.vttcaseiro.view.Icons.icon("add", 14));
         Button removeMemberButton = new Button("Tirar do grupo o escolhido", com.vttcaseiro.view.Icons.icon("trash", 14));
         removeMemberButton.setOnAction(e -> onRemovePartyMember());
-        addMemberButton.setOnAction(e -> onAddLastOpenedCharacterToParty());
+        addMemberButton.setOnAction(e -> onChoosePartyMembers());
+        refreshPartyName = () -> {
+            if (!partyNameField.isFocused()) partyNameField.setText(partyService.getParty().getName());
+        };
         box.getChildren().addAll(sectionHeader("Membros", iconize(addMemberButton), iconize(removeMemberButton)),
                 partyMemberListView);
 
@@ -5388,13 +5814,14 @@ public class Main extends Application {
         partyXpControls = List.of(xpRow, splitCoinsButton);
         refreshPartyInventoryList();
 
-        Label hint = new Label("Membros: + põe no grupo a última ficha que você abriu (o nome aparece quando a ficha "
-                + "está nesta mesa). Baú: o loot de todo mundo; a seta passa 1 unidade do item escolhido pra última "
+        Label hint = new Label("Membros: o mestre escolhe com + quais fichas da mesa (as dele e as dos jogadores) estão no "
+                + "grupo, e todos veem. Baú: o loot de todo mundo; a seta passa 1 unidade do item escolhido pra última "
                 + "ficha aberta.");
         hint.getStyleClass().add("label-muted");
         hint.setWrapText(true);
         box.getChildren().add(hint);
-        box.getChildren().addAll(sectionLabel("Experiência (mestre)"), xpRow, xpHint);
+        Label xpTitle = sectionLabel("Experiência (mestre)");
+        box.getChildren().addAll(xpTitle, xpRow, xpHint);
         Runnable xpByRole = () -> {
             boolean gm = networkService.isGm();
             for (javafx.scene.Node n : List.of(xpRow, xpHint, splitCoinsButton)) showNode(n, gm);
@@ -5404,8 +5831,8 @@ public class Main extends Application {
                 b.setTooltip(new Tooltip(gm ? b.getText() : b.getText() + " (só o mestre)"));
             }
             partyNameField.setEditable(gm);
-            javafx.scene.Node label = box.getChildren().get(box.getChildren().indexOf(xpRow) - 1);
-            showNode(label, gm);
+            // (a referencia, e nao "o de cima": os cartoes do painel mudam as coisas de lugar)
+            showNode(xpTitle, gm);
         };
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(xpByRole));
         xpByRole.run();
@@ -8134,6 +8561,7 @@ public class Main extends Application {
     // ---------------- NPC rapido ----------------
 
     private void onQuickNpc() {
+        if (!masterOnly("cria NPCs")) return;
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle("NPC rápido");
         dialog.setHeaderText("Vira uma ficha de monstro simples + token no mapa");
@@ -8336,8 +8764,8 @@ public class Main extends Application {
     private void onApplyGridSize(String text) {
         try {
             double size = Double.parseDouble(text.trim());
-            sceneService.setGridCellSize(size);
-            if (networkService.isGm() && networkService.isConnected()) networkService.sendSceneSwitch(sceneService.getScene());
+            if (!masterOnly("muda a grade")) return;
+            changeGrid(() -> sceneService.setGridCellSize(size));
             logEntries.add(LogEntry.system("Grade ajustada para " + (int) size + "px por célula."));
         } catch (NumberFormatException ex) {
             showError("Digite um número válido para o tamanho da célula.");
@@ -8349,7 +8777,8 @@ public class Main extends Application {
     private void onApplyFeetPerCell(String text) {
         try {
             double feet = Double.parseDouble(text.trim());
-            sceneService.setGridFeetPerCell(feet);
+            if (!masterOnly("muda a grade")) return;
+            changeGrid(() -> sceneService.setGridFeetPerCell(feet));
             logEntries.add(LogEntry.system("Régua ajustada: cada célula agora vale " + formatFeet(feet) + " pés."));
         } catch (NumberFormatException ex) {
             showError("Digite um número válido para pés por célula.");
@@ -9011,6 +9440,7 @@ public class Main extends Application {
             sheet.setOwnerPlayerId(networkService.getPlayerId());
             characterService.save(sheet);
             refreshCharacterList();
+            shareNewSheet(sheet);
             openSheetView(sheet);
             logEntries.add(LogEntry.system("Ficha criada: " + sheet.getName()));
         } catch (IllegalArgumentException | IOException ex) {
@@ -9056,6 +9486,7 @@ public class Main extends Application {
             sheet.setOwnerPlayerId(networkService.getPlayerId());
             characterService.save(sheet);
             refreshCharacterList();
+            shareNewSheet(sheet);
             openSheetView(sheet);
             logEntries.add(LogEntry.system("Ficha importada (" + result.format() + "): " + sheet.getName()));
         } catch (IOException ex) {
@@ -9328,6 +9759,12 @@ public class Main extends Application {
         askNewName("Duplicar ficha", freeName(sheetLabel(name), characterService.list())).ifPresent(n -> {
             try {
                 CharacterSheet copy = characterService.duplicate(name, n);
+                if (networkService.isConnected() && !networkService.isGm()) {
+                    copy.setOwnerPlayerId(networkService.getPlayerId()); // na mesa dos outros, a copia e sua
+                    copy.setPlayerName(networkService.getPlayerName());
+                    characterService.save(copy);
+                }
+                shareNewSheet(copy);
                 refreshCharacterList();
                 logEntries.add(LogEntry.system("Ficha duplicada: " + copy.getName()));
             } catch (IllegalArgumentException | IOException ex) {
@@ -9527,6 +9964,7 @@ public class Main extends Application {
     }
 
     private void onNewMob() {
+        if (!masterOnly("cria monstros")) return;
         Object model = chooseModel(com.vttcaseiro.character.SheetTemplate.MOB, List.of(MOB_EDITOR), "Novo monstro / PdM");
         if (model == null) return;
         if (model instanceof com.vttcaseiro.character.SheetTemplate t) {
@@ -9551,6 +9989,7 @@ public class Main extends Application {
     }
 
     private void onEditMob(String name) {
+        if (!masterOnly("edita monstros")) return;
         try {
             MobSheet mob = mobService.open(name);
             String before = mob.getName();
@@ -9571,6 +10010,7 @@ public class Main extends Application {
     }
 
     private void onDuplicateMob(String name) {
+        if (!masterOnly("duplica monstros")) return;
         askNewName("Duplicar monstro", mobService.freeCopyName(mobLabel(name))).ifPresent(n -> {
             try {
                 MobSheet copy = mobService.duplicate(name, n);
@@ -9585,6 +10025,7 @@ public class Main extends Application {
     }
 
     private void onRenameMob(String name) {
+        if (!masterOnly("renomeia monstros")) return;
         String current = mobLabel(name);
         askNewName("Renomear monstro", current).ifPresent(n -> {
             try {
@@ -9902,14 +10343,55 @@ public class Main extends Application {
         savePartyAndSync("Party renomeada para: " + newName.trim());
     }
 
-    private void onAddLastOpenedCharacterToParty() {
-        if (lastOpenedCharacter == null) {
-            showError("Abra uma ficha primeiro (clique duplo na lista da aba Fichas).");
+    /** Lista de todas as fichas da mesa (com o jogador de cada uma) pra marcar quem esta no grupo. */
+    private void onChoosePartyMembers() {
+        if (!masterOnly("escolhe quem está no grupo")) return;
+        List<CharacterSheet> sheets = new ArrayList<>(characterService.all());
+        if (sheets.isEmpty()) {
+            showError("Esta mesa ainda não tem fichas. As dos jogadores aparecem aqui quando eles entram ou criam uma.");
             return;
         }
-        partyService.addMember(lastOpenedCharacter.getId());
+        sheets.sort(java.util.Comparator.comparing(s -> s.getName().toLowerCase()));
+        List<String> members = partyService.getParty().getCharacterIds();
+        VBox list = new VBox(6);
+        java.util.Map<CharacterSheet, CheckBox> boxes = new java.util.LinkedHashMap<>();
+        for (CharacterSheet s : sheets) {
+            CheckBox box = new CheckBox(s.getName() + (s.getPlayerName() == null || s.getPlayerName().isBlank() ? ""
+                    : "  (" + s.getPlayerName() + ")"));
+            box.setSelected(members.contains(s.getId()));
+            boxes.put(s, box);
+            list.getChildren().add(box);
+        }
+        ScrollPane scroll = new ScrollPane(list);
+        scroll.setFitToWidth(true);
+        scroll.setPrefSize(380, Math.min(360, 60 + 30 * sheets.size()));
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(stage);
+        d.setTitle("Grupo");
+        d.setHeaderText("Quem está no grupo?");
+        d.getDialogPane().setContent(scroll);
+        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        java.util.Set<String> chosen = new java.util.LinkedHashSet<>();
+        boxes.forEach((s, box) -> { if (box.isSelected()) chosen.add(s.getId()); });
+        setPartyMembers(chosen);
+    }
+
+    void setPartyMembers(java.util.Set<String> chosen) {
+        // quem ja estava e nao apareceu na lista (a ficha nao esta neste computador) continua no grupo
+        java.util.Set<String> here = new java.util.HashSet<>();
+        for (CharacterSheet s : characterService.all()) {
+            here.add(s.getId());
+            boolean in = partyService.getParty().getCharacterIds().contains(s.getId());
+            if (chosen.contains(s.getId()) && !in) {
+                partyService.addMember(s.getId());
+                networkService.sendCharacterSync(s); // os outros precisam da ficha pra ver o nome
+            } else if (!chosen.contains(s.getId()) && in) {
+                partyService.removeMember(s.getId());
+            }
+        }
         refreshPartyMemberList();
-        savePartyAndSync(lastOpenedCharacter.getName() + " entrou na party.");
+        savePartyAndSync("Grupo atualizado: " + partyService.getParty().getCharacterIds().size() + " no grupo.");
     }
 
     private void onRemovePartyMember() {
@@ -10047,9 +10529,11 @@ public class Main extends Application {
             toggle.setOnAction(a -> setSceneHidden(!hidden));
             javafx.scene.control.MenuItem config = new javafx.scene.control.MenuItem("Configurar cena (grade, tamanho)...");
             config.setOnAction(a -> showSceneConfig());
+            javafx.scene.control.MenuItem swap = new javafx.scene.control.MenuItem("Trocar a imagem do mapa...");
+            swap.setOnAction(a -> onChangeMapImage());
             javafx.scene.control.MenuItem list = new javafx.scene.control.MenuItem("Ver em Mundo > Cenas");
             list.setOnAction(a -> openPanel("Mapa"));
-            m.getItems().addAll(toggle, config, weatherMenu(), list);
+            m.getItems().addAll(toggle, config, swap, weatherMenu(), list);
             m.show(current, javafx.geometry.Side.BOTTOM, 0, 4);
         });
         sceneStrip.getChildren().add(current);
@@ -11381,6 +11865,7 @@ public class Main extends Application {
      * iniciativa pelo mod. de DES, tamanho em celulas pelo tamanho, PV
      * escondido dos jogadores. Repetidos ganham numero ("Goblin 2"). */
     private void onPlaceSelectedMob() {
+        if (!masterOnly("coloca monstros no mapa")) return;
         String name = mobListView.getSelectionModel().getSelectedItem();
         if (name == null) {
             showError("Selecione um monstro na lista primeiro.");
@@ -12127,29 +12612,37 @@ public class Main extends Application {
             return;
         }
         connecting = true;
+        int attempt = ++connectAttempt;
+        refreshConnectionButton();
         logEntries.add(LogEntry.system("Conectando em " + host.trim() + ":" + port + "..."));
         // Fora da thread da tela: endereco errado, firewall ou espera da ponte nao congelam mais o programa.
         Thread t = new Thread(() -> {
-            String error = null;
+            Exception error = null;
             try {
                 networkService.connect(host.trim(), port, resolvedName,
                         mesaRepository.getImageAssetStore(), asGm, blankToNull(tablePassword),
                         asGm ? blankToNull(masterPassword) : null, tls, this::confirmTableCodeFromAnyThread,
                         new AppGameListener());
-            } catch (IllegalStateException | IOException ex) {
-                error = ex.getMessage();
-            } catch (RuntimeException ex) {
-                error = "erro inesperado: " + ex;
+            } catch (IOException | RuntimeException ex) {
+                error = ex;
+                if (attempt == connectAttempt) ErrorLog.problem("Não conectou em " + host.trim() + ":" + port, ex);
             }
-            String failure = error;
+            String failure = error == null ? null : error instanceof IOException || error instanceof IllegalStateException
+                    ? error.getMessage() : "erro inesperado: " + error;
+            boolean failed = error != null;
             Platform.runLater(() -> {
+                if (attempt != connectAttempt) return; // cancelada
                 connecting = false;
-                if (failure == null) logEntries.add(LogEntry.system("Conectado ao servidor."));
-                if (failure == null && networkService.isSpectator()) {
+                refreshConnectionButton();
+                if (failed) {
+                    showError("Não foi possível conectar: " + failure);
+                    return;
+                }
+                logEntries.add(LogEntry.system("Conectado ao servidor."));
+                if (networkService.isSpectator()) {
                     logEntries.add(LogEntry.system("Você entrou como espectador: vê o que os jogadores veem e conversa "
                             + "no chat, mas não mexe em tokens, fichas nem no mapa."));
                 }
-                else showError("Não foi possível conectar: " + failure);
             });
         }, "conectar-mesa");
         t.setDaemon(true);
@@ -12157,6 +12650,7 @@ public class Main extends Application {
     }
 
     private volatile boolean connecting;
+    private volatile int connectAttempt;
 
     /** A pergunta do codigo da mesa (TLS) e uma janela: roda na thread da tela e a conexao espera a resposta. */
     private boolean confirmTableCodeFromAnyThread(String hostPort, String fingerprint, String previous) {
@@ -12185,6 +12679,36 @@ public class Main extends Application {
                 if (mapView.hasPerspective()) endViewAs();
                 sceneService.replaceScene(scene);
                 logEntries.add(LogEntry.system("Mapa sincronizado com o servidor."));
+            });
+        }
+
+        @Override
+        public void onSceneUpdated(SceneModel scene) {
+            Platform.runLater(() -> {
+                if (mapView.hasPerspective()) endViewAs();
+                showSameScene(scene, mapView.mapWidth(), mapView.mapHeight());
+                logEntries.add(LogEntry.system("O mestre mudou o tamanho, a grade ou a imagem do mapa."));
+            });
+        }
+
+        /** Fichas que a mesa mandou nesta entrada (as minhas que faltarem eu mando no fim). */
+        private final java.util.Set<String> received = new java.util.HashSet<>();
+        private boolean justJoined;
+
+        @Override
+        public void onWelcome() {
+            Platform.runLater(() -> {
+                received.clear();
+                justJoined = true;
+                com.vttcaseiro.view.StatusIcons.setTable(null, null);
+            });
+        }
+
+        @Override
+        public void onStatusIcons(java.util.Map<String, String> icons) {
+            Platform.runLater(() -> {
+                com.vttcaseiro.view.StatusIcons.setTable(icons, mesaRepository.getImageAssetStore());
+                mapView.rebuildTokens();
             });
         }
 
@@ -12270,6 +12794,12 @@ public class Main extends Application {
         @Override
         public void onPlayersChanged() {
             Platform.runLater(() -> {
+                if (justJoined) { // a lista de jogadores chega por ultimo: a mesa ja mandou tudo que tinha
+                    justJoined = false;
+                    shareOnJoin(received);
+                }
+                refreshConnectionButton();
+                refreshOnlinePlayers.run();
                 refreshPlayersStrip();
                 refreshSceneStrip();
             });
@@ -12385,7 +12915,8 @@ public class Main extends Application {
                 // a imagem do mapa e as dos tokens chegam DEPOIS da cena (quem entra na mesa recebe a cena primeiro):
                 // sem redesenhar aqui, o jogador ficava com o mapa vazio
                 if (assetId.equals(sc.getBackgroundImageAssetId())) mapView.backgroundArrived(assetId);
-                if (sc.getTokens().stream().anyMatch(t -> assetId.equals(t.getImageAssetId()))) mapView.rebuildTokens();
+                if (com.vttcaseiro.view.StatusIcons.arrived(assetId)
+                        || sc.getTokens().stream().anyMatch(t -> assetId.equals(t.getImageAssetId()))) mapView.rebuildTokens();
             });
         }
 
@@ -12539,6 +13070,7 @@ public class Main extends Application {
         public void onCharacterSync(CharacterSheet character) {
             if (character == null) return;
             Platform.runLater(() -> {
+                received.add(character.getId());
                 try {
                     // Guarda a ficha recebida na biblioteca da mesa (igual
                     // salvar localmente) e no cache de "fichas abertas" do
@@ -12554,6 +13086,7 @@ public class Main extends Application {
                         tview.reload(character.getTemplate(), character.getTemplateValues());
                     }
                     refreshCharacterList();
+                    refreshPartyMemberList(); // pode ser alguem do grupo que ainda nao tinha nome
                     if (networkService.isGm()) table.pushSheetToTokens(character);
                     logEntries.add(LogEntry.system("Ficha sincronizada: " + character.getName()));
                 } catch (IOException ex) {
@@ -12584,7 +13117,14 @@ public class Main extends Application {
                 partyService.replaceParty(party);
                 refreshPartyMemberList();
                 refreshPartyInventoryList();
-                logEntries.add(LogEntry.system("Inventário da party sincronizado."));
+                refreshPartyName.run();
+                if (networkService.getHostPort() > 0) {
+                    try {
+                        partyService.save(); // um jogador mexeu no bau: fica gravado na mesa do mestre
+                    } catch (IOException ex) {
+                        logEntries.add(LogEntry.error("Não foi possível salvar o grupo: " + ex.getMessage()));
+                    }
+                }
             });
         }
 
@@ -12595,6 +13135,10 @@ public class Main extends Application {
             // so falta avisar no chat.
             Platform.runLater(() -> {
                 reconnectBanner.setVisible(false);
+                routerPort.closeLater();
+                com.vttcaseiro.view.StatusIcons.setTable(null, null);
+                refreshConnectionButton();
+                refreshOnlinePlayers.run();
                 logEntries.add(LogEntry.error("Desconectado: " + reason));
             });
         }
@@ -12604,6 +13148,7 @@ public class Main extends Application {
             Platform.runLater(() -> {
                 reconnectBanner.setText("Conexão caiu. Reconectando... (tentativa " + attempt + " de " + max + ")");
                 reconnectBanner.setVisible(true);
+                refreshConnectionButton();
                 if (attempt == 1) logEntries.add(LogEntry.system("A conexão caiu. Tentando voltar sozinho..."));
             });
         }
@@ -13069,7 +13614,13 @@ public class Main extends Application {
         String action = Keybindings.actionFor(e.getCode());
         if (action != null && e.getCode() != javafx.scene.input.KeyCode.ESCAPE) {
             switch (action) {
-                case "target" -> sel.forEach(mapView::toggleTarget);
+                case "target" -> { // a selecao inteira vira o alvo (no lugar dos de antes); de novo, tira
+                    if (!sel.isEmpty() && mapView.getTargets().size() == sel.size() && sel.stream().allMatch(mapView::isTargeted)) {
+                        mapView.clearTargets();
+                    } else {
+                        mapView.setTargets(sel);
+                    }
+                }
                 case "rotate" -> {
                     double deg = e.isShiftDown() ? -45 : 45;
                     for (TokenModel t : sel) if (table.canControl(t)) tokenActions.rotate(t, deg, false);
@@ -13354,6 +13905,7 @@ public class Main extends Application {
     }
 
     private void showError(String message) {
+        ErrorLog.problem(message); // o que apareceu na tela tambem fica no registro
         Alert alert = new Alert(Alert.AlertType.ERROR, message);
         alert.setHeaderText(null);
         alert.showAndWait();

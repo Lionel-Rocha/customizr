@@ -1473,8 +1473,19 @@ public class TableService {
         publishPins();
     }
 
+    /** Trava ou destrava pins (todos os da lista) e avisa a mesa uma vez so. */
+    public void lockPins(java.util.Collection<com.vttcaseiro.model.MapPin> pins, boolean locked) {
+        if (pins.isEmpty() || !requireGm("trava pins")) return;
+        pins.forEach(p -> p.setLocked(locked));
+        publishPins();
+    }
+
     public void movePin(com.vttcaseiro.model.MapPin pin, double x, double y) {
         if (pin == null || !requireGm("move pins")) return;
+        if (pin.isLocked()) {
+            scenes.pinsChanged(); // volta pro lugar na tela
+            return;
+        }
         pin.setPosition(x, y);
         publishPins();
     }

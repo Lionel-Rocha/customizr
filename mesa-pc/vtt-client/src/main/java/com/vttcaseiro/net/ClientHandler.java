@@ -177,6 +177,7 @@ class ClientHandler implements Runnable {
                     if (msg == null || msg.type == null) {
                         continue;
                     }
+                    LocalPaths.strip(msg);
                     if ("ping".equals(msg.type)) {
                         send(NetMessage.pong());
                         continue;

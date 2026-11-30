@@ -1154,6 +1154,9 @@ public class MapView extends Pane {
         javafx.scene.shape.Shape bright = null;
         for (TokenModel t : viewers) {
             double[] c = centerOf(t);
+            // token fora do mapa (ele foi diminuido, ou o token foi arrastado pra fora): ve a partir da beira.
+            // De fora, o calculo nao acha area nenhuma e a tela do jogador ficava toda preta.
+            c = new double[]{Math.max(1, Math.min(mapW - 1, c[0])), Math.max(1, Math.min(mapH - 1, c[1]))};
             javafx.scene.shape.Shape sightPoly = new javafx.scene.shape.Polygon(com.vttcaseiro.vision.Visibility.polygon(
                     c[0], c[1], scene.getWalls(), mapW, mapH));
             javafx.scene.shape.Shape darkvision = t.getVisionFeet() > 0
@@ -1531,6 +1534,10 @@ public class MapView extends Pane {
         void reorder(com.vttcaseiro.model.MapObject o, boolean toFront);
 
         void duplicate(com.vttcaseiro.model.MapObject o);
+
+        /** Trocar a imagem (o lugar, o tamanho e o giro continuam). */
+        default void changeImage(com.vttcaseiro.model.MapObject o) {
+        }
     }
 
     private final Group objectLayer = new Group();
@@ -1701,6 +1708,7 @@ public class MapView extends Pane {
                 new javafx.scene.control.SeparatorMenuItem(),
                 menuItem(o.isHidden() ? "Mostrar aos jogadores" : "Esconder dos jogadores", () -> { o.setHidden(!o.isHidden()); apply.run(); }),
                 menuItem(o.isLocked() ? "Destravar" : "Travar (n\u00e3o arrasta sem querer)", () -> { o.setLocked(!o.isLocked()); apply.run(); }),
+                menuItem("Trocar imagem...", () -> objectHandler.changeImage(o)),
                 menuItem("Duplicar", () -> objectHandler.duplicate(o)),
                 new javafx.scene.control.SeparatorMenuItem(),
                 menuItem("Apagar objeto", () -> objectHandler.remove(o)));
@@ -1727,6 +1735,10 @@ public class MapView extends Pane {
 
         /** Botao direito (mestre): editar. */
         void edit(com.vttcaseiro.model.MapPin pin);
+
+        /** Travar ou destravar. */
+        default void lock(com.vttcaseiro.model.MapPin pin, boolean locked) {
+        }
 
         /** Botao direito (mestre): apagar. */
         void remove(com.vttcaseiro.model.MapPin pin);
@@ -1885,7 +1897,7 @@ public class MapView extends Pane {
         node.setLayoutY(pin.getY());
         node.setCursor(Cursor.HAND);
         String tip = pin.getTitle() + (pin.getLinkedScene() != null ? "\nAbre: " + pin.getLinkedScene() : "")
-                + (pin.isHidden() ? "\n(oculto: só você vê)" : "");
+                + (pin.isHidden() ? "\n(oculto: só você vê)" : "") + (gm && pin.isLocked() ? "\n(travado)" : "");
         javafx.scene.control.Tooltip.install(tipTarget, new javafx.scene.control.Tooltip(tip));
 
         double[] press = new double[4];
@@ -1909,15 +1921,23 @@ public class MapView extends Pane {
                 open.setOnAction(a -> pinHandler.open(pin));
                 javafx.scene.control.MenuItem ed = new javafx.scene.control.MenuItem("Editar pin...");
                 ed.setOnAction(a -> pinHandler.edit(pin));
+                javafx.scene.control.MenuItem lock = new javafx.scene.control.MenuItem(
+                        pin.isLocked() ? "Destravar pin" : "Travar pin (não arrasta nem apaga sem querer)");
+                lock.setOnAction(a -> pinHandler.lock(pin, !pin.isLocked()));
                 javafx.scene.control.MenuItem rm = new javafx.scene.control.MenuItem("Apagar pin (Delete)");
                 rm.setOnAction(a -> pinHandler.remove(pin));
-                menu.getItems().addAll(open, ed, rm);
+                rm.setDisable(pin.isLocked());
+                menu.getItems().addAll(open, ed, lock, rm);
                 menu.show(node, e.getScreenX(), e.getScreenY());
                 e.consume();
             }
         });
         node.setOnMouseDragged(e -> {
             if (e.getButton() != MouseButton.PRIMARY || !gm || !pinDraggable()) return;
+            if (pin.isLocked()) {
+                e.consume(); // travado: nem o pin nem o mapa se mexem
+                return;
+            }
             Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
             double dx = p.getX() - press[0], dy = p.getY() - press[1];
             if (!dragging[0] && Math.hypot(dx, dy) * zoom < 5) return;
@@ -1941,7 +1961,7 @@ public class MapView extends Pane {
         node.setOnKeyPressed(e -> {
             if (!gm || pinHandler == null) return;
             if (e.getCode() == javafx.scene.input.KeyCode.DELETE || e.getCode() == javafx.scene.input.KeyCode.BACK_SPACE) {
-                pinHandler.remove(pin);
+                if (!pin.isLocked()) pinHandler.remove(pin);
                 e.consume();
             }
         });
@@ -2453,6 +2473,10 @@ public class MapView extends Pane {
         default void setVision(TokenModel token, int visionFeet, int lightFeet) {
         }
 
+        /** Marcadores so visuais (voando, em chamas...). */
+        default void setMarkers(TokenModel token, java.util.List<String> markers) {
+        }
+
         /** Aviso curto pro usuario (ex.: parede no caminho). */
         default void notice(String text) {
         }
@@ -2521,7 +2545,8 @@ public class MapView extends Pane {
             items.add(new Object[]{"damage", "Dano", (Runnable) () -> askAmount(token, true)});
             items.add(new Object[]{"heal", "Cura", (Runnable) () -> askAmount(token, false)});
             items.add(new Object[]{"spark", "Condições", (Runnable) () -> new ConditionsPickerView(token,
-                    selected -> tokenActions.setConditions(token, selected)).show()});
+                    selected -> tokenActions.setConditions(token, selected))
+                    .withMarkers(m -> tokenActions.setMarkers(token, m)).show()});
         }
         items.add(new Object[]{"target", isTargeted(token) ? "Tirar a mira" : "Mirar", (Runnable) () -> toggleTarget(token)});
         if (token.getCharacterSheetId() != null || (token.getMobSheetId() != null && tokenActions.isGm())) {
@@ -2559,7 +2584,8 @@ public class MapView extends Pane {
                 } else {
                     javafx.scene.control.ContextMenu menu = buildTokenMenu(token, canControl);
                     javafx.geometry.Point2D s = localToScreen(c.getX(), c.getY());
-                    if (s != null) menu.show(this, s.getX(), s.getY());
+                    // dono = a janela: com o mapa como dono, o JavaFX nao fecha o menu quando se clica no mapa
+                    if (s != null && getScene() != null) menu.show(getScene().getWindow(), s.getX(), s.getY());
                 }
             });
             ringLayer.getChildren().add(btn);
@@ -2589,7 +2615,17 @@ public class MapView extends Pane {
         return token != null && targetIds.contains(token.getId());
     }
 
+    /** Mira neste token (o alvo anterior sai); de novo no mesmo, tira a mira. */
     public void toggleTarget(TokenModel token) {
+        if (token == null) return;
+        boolean was = targetIds.contains(token.getId());
+        targetIds.clear();
+        if (!was) targetIds.add(token.getId());
+        refreshTargetMarkers();
+    }
+
+    /** Poe ou tira mais um alvo, mantendo os outros (Ctrl+Shift+clique). */
+    public void toggleExtraTarget(TokenModel token) {
         if (token == null) return;
         if (!targetIds.remove(token.getId())) targetIds.add(token.getId());
         refreshTargetMarkers();
@@ -2649,7 +2685,8 @@ public class MapView extends Pane {
             });
             node.setOnMouseClicked(e -> {
                 if (e.getButton() == MouseButton.PRIMARY && e.isStillSincePress() && e.isControlDown()) {
-                    toggleTarget(token); // Ctrl+clique = mirar / tirar a mira
+                    if (e.isShiftDown()) toggleExtraTarget(token); // mais de um alvo
+                    else toggleTarget(token); // Ctrl+clique = mirar / tirar a mira
                     return;
                 }
                 if (e.getButton() == MouseButton.PRIMARY && e.isStillSincePress()) {
@@ -2696,7 +2733,7 @@ public class MapView extends Pane {
         if (token.getCharacterSheetId() != null || (token.getMobSheetId() != null && tokenActions.isGm())) {
             menu.getItems().add(menuItem("Abrir ficha", () -> tokenActions.openSheet(token)));
         }
-        menu.getItems().add(menuItem(isTargeted(token) ? "Tirar a mira" : "Mirar (alvo do ataque)  Ctrl+clique",
+        menu.getItems().add(menuItem(isTargeted(token) ? "Tirar a mira" : "Mirar (alvo do ataque)  Ctrl+clique (com Shift: mais um)",
                 () -> toggleTarget(token)));
         if (canControl) {
             menu.getItems().addAll(
@@ -2705,7 +2742,8 @@ public class MapView extends Pane {
                     menuItem("Definir PV...", () -> askHp(token)),
                     new javafx.scene.control.SeparatorMenuItem(),
                     menuItem("Condições...", () -> new ConditionsPickerView(token,
-                            selected -> tokenActions.setConditions(token, selected)).show()),
+                            selected -> tokenActions.setConditions(token, selected))
+                            .withMarkers(m -> tokenActions.setMarkers(token, m)).show()),
                     menuItem("Efeitos (Abençoado, Fúria...)...", () -> askEffects(token)),
                     menuItem("Auras (efeito pra quem estiver perto)...", () -> tokenActions.editAuras(token)),
                     menuItem("Efeito com duração (rodadas)...", () -> askTimedEffect(token)),
@@ -3266,7 +3304,7 @@ public class MapView extends Pane {
         m.getItems().add(menuItem("Dano em todos...", () -> askAmountGroup(group, true)));
         m.getItems().add(menuItem("Cura em todos...", () -> askAmountGroup(group, false)));
         m.getItems().add(menuItem("Mirar todos", () -> {
-            for (TokenModel t : group) if (!isTargeted(t)) toggleTarget(t);
+            setTargets(group);
         }));
         if (tokenActions.isGm()) {
             m.getItems().add(menuItem("Esconder todos dos jogadores", () -> group.forEach(t -> tokenActions.setHidden(t, true))));

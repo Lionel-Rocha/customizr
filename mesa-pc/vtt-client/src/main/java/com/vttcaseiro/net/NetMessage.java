@@ -45,6 +45,8 @@ public class NetMessage {
     public Boolean spectator;
     /** scene_sync: e a mesma cena (so mudou a grade ou o tamanho); ninguem perde o zoom nem a posicao. */
     public Boolean keepView;
+    /** status_icons: nome do icone de condicao -> id da imagem. */
+    public java.util.Map<String, String> statusIcons;
     public Integer protocolVersion;
     /** Senha da mesa (pra entrar) -- null/vazio e tratado como "mesa sem
      * senha" (ver GameServer.passwordMatches), nao como senha errada. */

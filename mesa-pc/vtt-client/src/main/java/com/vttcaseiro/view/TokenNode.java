@@ -354,6 +354,15 @@ public class TokenNode extends StackPane {
         setOpacity(baseOpacity * (sensedOnly ? 0.6 : 1));
     }
 
+    private static javafx.scene.Node statusIcon(javafx.scene.image.Image image) {
+        javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(image);
+        view.setFitWidth(21);
+        view.setFitHeight(21);
+        view.setPreserveRatio(true);
+        view.setSmooth(true);
+        return view;
+    }
+
     /** Selinhos coloridos (um circulo + 2 letras cada) pras condicoes
      * marcadas neste token (ver Condition e MapView.editConditions) --
      * mesma ideia do Roll20/Foundry, so que sem precisar de nenhum
@@ -362,16 +371,25 @@ public class TokenNode extends StackPane {
      * Devolve null se o token nao tiver nenhuma condicao marcada. */
     private javafx.scene.Node buildConditionBadges() {
         List<String> names = model.getConditions();
-        if (names == null || names.isEmpty()) {
+        List<String> markers = model.getMarkers();
+        if ((names == null || names.isEmpty()) && markers.isEmpty()) {
             return null;
         }
-        HBox row = new HBox(2);
-        for (String name : names) {
+        // quebra linha: varias condicoes num token pequeno nao viram uma fila que atravessa o mapa
+        javafx.scene.layout.FlowPane row = new javafx.scene.layout.FlowPane(2, 2);
+        row.setPrefWrapLength(92);
+        row.setMaxSize(javafx.scene.layout.Region.USE_PREF_SIZE, javafx.scene.layout.Region.USE_PREF_SIZE);
+        for (String name : names == null ? List.<String>of() : names) {
             Condition condition;
             try {
                 condition = Condition.valueOf(name);
             } catch (IllegalArgumentException ex) {
                 continue; // nome desconhecido (save de uma versao futura?) -- ignora
+            }
+            javafx.scene.image.Image icon = StatusIcons.get(StatusIcons.nameFor(condition));
+            if (icon != null) {
+                row.getChildren().add(statusIcon(icon));
+                continue;
             }
             StackPane badge = new StackPane();
             Circle circle = new Circle(8, Color.web(condition.colorHex()));
@@ -382,6 +400,17 @@ public class TokenNode extends StackPane {
             letters.setStyle("-fx-font-size: 8px; -fx-font-weight: bold;");
             badge.getChildren().addAll(circle, letters);
             row.getChildren().add(badge);
+        }
+        for (String name : markers) {
+            javafx.scene.image.Image icon = StatusIcons.get(name);
+            if (icon != null) {
+                row.getChildren().add(statusIcon(icon));
+            } else {
+                Label text = new Label(StatusIcons.label(name)); // sem a imagem: pelo menos o nome
+                text.setStyle("-fx-font-size: 8px; -fx-background-color: rgba(0,0,0,0.75); -fx-text-fill: white;"
+                        + " -fx-background-radius: 6; -fx-padding: 1 4 1 4;");
+                row.getChildren().add(text);
+            }
         }
         if (row.getChildren().isEmpty()) {
             return null;

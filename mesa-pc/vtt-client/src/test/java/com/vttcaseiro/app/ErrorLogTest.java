@@ -52,4 +52,41 @@ class ErrorLogTest {
             ErrorLog.setOnUnexpected(null);
         }
     }
+
+    @Test
+    void everySessionAndEveryErrorGetsItsOwnFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        for (int i = 1; i <= 3; i++) { // abriu o programa 3 vezes no mesmo segundo
+            java.util.logging.FileHandler h = ErrorLog.sessionFile(dir);
+            h.publish(new LogRecord(Level.INFO, "sessão " + i));
+            h.close();
+        }
+        java.nio.file.Path a = ErrorLog.errorFile(dir, "conectar", new IllegalStateException("primeiro"));
+        java.nio.file.Path b = ErrorLog.errorFile(dir, "conectar", new IllegalStateException("segundo"));
+        assertNotEquals(a, b);
+        assertTrue(java.nio.file.Files.readString(a).contains("primeiro"), "o primeiro erro continua la");
+        assertTrue(java.nio.file.Files.readString(b).contains("at com.vttcaseiro.app.ErrorLogTest"), "com o caminho do erro");
+        try (var files = java.nio.file.Files.list(dir)) {
+            List<String> sessions = new java.util.ArrayList<>();
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) files::iterator) {
+                if (p.getFileName().toString().startsWith("sessao-")) sessions.add(java.nio.file.Files.readString(p));
+            }
+            assertEquals(3, sessions.size(), "um arquivo por vez que abriu");
+            for (int i = 1; i <= 3; i++) {
+                String text = "sessão " + i;
+                assertTrue(sessions.stream().anyMatch(x -> x.contains(text)), text);
+            }
+        }
+    }
+
+    @Test
+    void theCleanUpOnlyTakesTheOldestAndKeepsTheOldLogs(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Files.writeString(dir.resolve("customizr-0.log"), "de antes");
+        for (int i = 0; i < ErrorLog.KEEP_ERRORS + 5; i++) {
+            java.nio.file.Files.writeString(dir.resolve(String.format("erro-2026-01-01_%06d.txt", i)), "x");
+        }
+        ErrorLog.cleanUp(dir);
+        assertTrue(java.nio.file.Files.exists(dir.resolve("customizr-0.log")));
+        assertFalse(java.nio.file.Files.exists(dir.resolve("erro-2026-01-01_000004.txt")));
+        assertTrue(java.nio.file.Files.exists(dir.resolve("erro-2026-01-01_000005.txt")));
+    }
 }
