@@ -22,7 +22,7 @@ public class CharacterService {
 
     private final MesaRepository repository;
     private final Map<String, CharacterSheet> openCharacters = new LinkedHashMap<>();
-    /** id da ficha -> nome com que o arquivo dela esta salvo agora. */
+    /** id da ficha -> nome do ARQUIVO dela agora (ja sem acentos, como {@link MesaRepository#fileNameOf}). */
     private final Map<String, String> savedNames = new LinkedHashMap<>();
 
     public CharacterService(MesaRepository repository) {
@@ -48,28 +48,78 @@ public class CharacterService {
         if (sheet.getName() == null || sheet.getName().isBlank()) {
             throw new IOException("O nome do personagem não pode ser vazio.");
         }
-        String currentFileName = savedNames.get(sheet.getId());
-        boolean renamed = currentFileName != null && !currentFileName.equals(sheet.getName());
-        if (renamed && repository.listCharacters().contains(sheet.getName())) {
-            // Nao sobrescreve a ficha de OUTRO personagem que ja usa esse nome.
+        String wanted = MesaRepository.fileNameOf(sheet.getName());
+        String current = currentFile(sheet.getId());
+        String target = keepsFile(current, wanted) ? current : wanted;
+        if (!target.equals(current) && takenByAnother(target, sheet.getId())) {
+            // Nao grava por cima da ficha de OUTRO personagem que ja usa esse nome.
             throw new IOException("Já existe uma ficha chamada \"" + sheet.getName() + "\" nesta mesa.");
         }
-        repository.saveCharacter(sheet, sheet.getName());
-        // O arquivo e nomeado pelo nome do personagem: se ele foi renomeado
-        // na ficha desde o ultimo save, apaga o arquivo com o nome antigo
-        // (senao a lista de fichas ficaria com as duas versoes).
-        String previousName = savedNames.put(sheet.getId(), sheet.getName());
-        if (previousName != null && !previousName.equals(sheet.getName())) {
-            repository.deleteCharacter(previousName);
-        }
-        openCharacters.put(sheet.getId(), sheet);
+        write(sheet, current, target);
         log.info("Ficha salva: " + sheet.getName());
+    }
+
+    /** Grava no arquivo {@code target} e, se ela mudou de nome, tira o arquivo antigo (so depois de gravar o novo). */
+    private void write(CharacterSheet sheet, String current, String target) throws IOException {
+        repository.saveCharacter(sheet, target);
+        savedNames.put(sheet.getId(), target);
+        openCharacters.put(sheet.getId(), sheet);
+        // no Windows "Lyra" e "LYRA" sao o mesmo arquivo: nao pode apagar o que acabou de gravar
+        if (current != null && !current.equalsIgnoreCase(target)) repository.deleteCharacter(current);
+    }
+
+    /** O arquivo atual ainda serve pra esse nome? ("Personagem" ou "Personagem 2", de quando o nome ja tinha dono) */
+    private static boolean keepsFile(String current, String wanted) {
+        return current != null && (current.equals(wanted)
+                || current.startsWith(wanted + " ") && current.substring(wanted.length() + 1).matches("\\d{1,4}"));
+    }
+
+    /** Arquivo desta ficha: o que ja se sabe ou, se ainda nao foi aberta agora, procurando pelo id no disco. */
+    private String currentFile(String id) {
+        String known = savedNames.get(id);
+        if (known != null) return known;
+        for (String file : list()) {
+            if (id.equals(idIn(file))) {
+                savedNames.put(id, file);
+                return file;
+            }
+        }
+        return null;
+    }
+
+    private String idIn(String file) {
+        for (Map.Entry<String, String> e : savedNames.entrySet()) if (e.getValue().equalsIgnoreCase(file)) return e.getKey();
+        try {
+            return repository.loadCharacter(file).getId();
+        } catch (IOException | RuntimeException ex) {
+            return null; // arquivo ilegivel
+        }
+    }
+
+    /** Esse arquivo existe e e de outra ficha? (ilegivel conta: pode ser uma ficha que ainda da pra recuperar) */
+    private boolean takenByAnother(String file, String id) {
+        return list().stream().anyMatch(file::equalsIgnoreCase) && !id.equals(idIn(file));
+    }
+
+    /** Todas as fichas da mesa (a copia em memoria, quando ela ja esta aberta). */
+    public List<CharacterSheet> all() {
+        List<CharacterSheet> out = new java.util.ArrayList<>();
+        for (String file : list()) {
+            try {
+                CharacterSheet sheet = repository.loadCharacter(file);
+                CharacterSheet open = openCharacters.get(sheet.getId());
+                out.add(open != null ? open : sheet);
+            } catch (IOException | RuntimeException ex) {
+                log.warn("Ficha ilegivel ignorada (" + file + "): " + ex.getMessage());
+            }
+        }
+        return out;
     }
 
     public CharacterSheet open(String name) throws IOException {
         CharacterSheet sheet = repository.loadCharacter(name);
         openCharacters.put(sheet.getId(), sheet);
-        savedNames.put(sheet.getId(), name);
+        savedNames.put(sheet.getId(), MesaRepository.fileNameOf(name));
         return sheet;
     }
 
@@ -107,13 +157,12 @@ public class CharacterService {
      * nome repetido -- quem manda nela e o dono, nao esta maquina.
      */
     public void storeFromNetwork(CharacterSheet sheet) throws IOException {
-        String previous = savedNames.get(sheet.getId());
-        repository.saveCharacter(sheet, sheet.getName());
-        if (previous != null && !previous.equals(sheet.getName())) {
-            repository.deleteCharacter(previous);
-        }
-        savedNames.put(sheet.getId(), sheet.getName());
-        openCharacters.put(sheet.getId(), sheet);
+        String wanted = MesaRepository.fileNameOf(sheet.getName() == null || sheet.getName().isBlank() ? "Personagem" : sheet.getName());
+        String current = currentFile(sheet.getId());
+        String target = keepsFile(current, wanted) ? current : wanted;
+        // outro personagem ja usa esse nome: as duas fichas convivem ("Personagem" e "Personagem 2")
+        for (int n = 2; !target.equals(current) && takenByAnother(target, sheet.getId()); n++) target = wanted + " " + n;
+        write(sheet, current, target);
     }
 
     /** Apaga a ficha da mesa (o arquivo). Tokens ligados a ela ficam no mapa, so sem ficha. */
@@ -138,7 +187,7 @@ public class CharacterService {
     public CharacterSheet rename(String name, String newName, CharacterSheet openInstance) throws IOException {
         if (newName == null || newName.isBlank()) throw new IllegalArgumentException("O nome do personagem não pode ser vazio.");
         CharacterSheet sheet = openInstance != null ? openInstance : open(name);
-        savedNames.putIfAbsent(sheet.getId(), name);
+        savedNames.putIfAbsent(sheet.getId(), MesaRepository.fileNameOf(name));
         String before = sheet.getName();
         sheet.setName(newName.trim());
         try {
@@ -167,7 +216,7 @@ public class CharacterService {
     public String removeById(String characterId) throws IOException {
         Optional<CharacterSheet> s = findById(characterId);
         if (s.isEmpty()) return null;
-        String saved = savedNames.get(characterId);
+        String saved = currentFile(characterId);
         String name = saved != null ? saved : s.get().getName();
         repository.deleteCharacter(name);
         savedNames.remove(characterId);
