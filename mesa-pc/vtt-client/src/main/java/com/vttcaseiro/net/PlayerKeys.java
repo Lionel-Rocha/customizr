@@ -39,7 +39,7 @@ public final class PlayerKeys {
         REGISTERED,
         /** Id novo sem chave (programa antigo): entra, mas o id fica sem protecao. */
         LEGACY,
-        /** Id protegido e chave diferente (ou nenhuma): nao entra. */
+        /** Id protegido e chave diferente (ou nenhuma): nao entra COM ESSE ID (ver alternativeId). */
         MISMATCH
     }
 
@@ -75,6 +75,15 @@ public final class PlayerKeys {
         trim();
         save();
         return e != null ? Result.OK : Result.REGISTERED;
+    }
+
+    /**
+     * Id novo pra quem chegou com o id de outra chave: entra na hora, sem esperar o mestre, mas como outra pessoa (nao
+     * leva os tokens nem as fichas). Com a mesma chave e sempre o mesmo, entao na proxima vez ele continua sendo ele.
+     */
+    public static String alternativeId(String playerId, String secret) {
+        if (secret == null || secret.length() < 16) return "novo-" + java.util.UUID.randomUUID();
+        return "novo-" + hash(playerId + ":" + secret).substring(0, 32);
     }
 
     /** Esquece um id (o proximo que entrar com ele vira o dono). Devolve se existia. */

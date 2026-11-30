@@ -215,13 +215,31 @@ public class GameServer {
                 .collect(Collectors.toList());
     }
 
+    /** Quem atende o navegador que chega NESTA porta (com o que ja foi lido do pedido). */
+    public interface HttpHandler {
+        void accept(Socket socket, java.io.InputStream input);
+    }
+
+    private volatile HttpHandler httpHandler;
+
+    /** Uma porta so: programa e navegador entram pela mesma (o servidor olha o comeco da conversa). */
+    public void setHttpHandler(HttpHandler handler) {
+        this.httpHandler = handler;
+    }
+
+    /** Programa antigo nao fala primeiro: depois desse tempo calado, e o programa (o navegador sempre fala). */
+    static final int SNIFF_MS = 1500;
+
     private void acceptLoop() {
         while (running) {
             try {
                 Socket socket = serverSocket.accept();
-                ClientHandler handler = new ClientHandler(socket, this);
-                clients.add(handler);
-                Thread t = new Thread(handler, "client-" + socket.getRemoteSocketAddress());
+                if (httpHandler == null) {
+                    startClient(socket, null);
+                    continue;
+                }
+                // fora desta thread: quem conecta e fica calado nao pode segurar a entrada dos outros
+                Thread t = new Thread(() -> sniff(socket), "entrada-" + socket.getRemoteSocketAddress());
                 t.setDaemon(true);
                 t.start();
             } catch (IOException ex) {
@@ -230,6 +248,48 @@ public class GameServer {
                 }
                 // se running==false, e o stop() fechando o socket de proposito -- nao e erro
             }
+        }
+    }
+
+    private void startClient(Socket socket, java.io.InputStream input) throws IOException {
+        ClientHandler handler = new ClientHandler(socket, this, input);
+        clients.add(handler);
+        if (!running) { // fechou a mesa enquanto este entrava
+            clients.remove(handler);
+            handler.abort();
+            return;
+        }
+        Thread t = new Thread(handler, "client-" + socket.getRemoteSocketAddress());
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Pedido de navegador comeca com letra maiuscula (GET...); o programa comeca com "{". */
+    private void sniff(Socket socket) {
+        try {
+            if (socket instanceof javax.net.ssl.SSLSocket ssl) {
+                socket.setSoTimeout(10_000);
+                ssl.startHandshake();
+            }
+            java.io.PushbackInputStream in = new java.io.PushbackInputStream(socket.getInputStream(), 1);
+            socket.setSoTimeout(SNIFF_MS);
+            int first = '{';
+            try {
+                first = in.read();
+                if (first < 0) {
+                    socket.close();
+                    return;
+                }
+                in.unread(first);
+            } catch (java.net.SocketTimeoutException quiet) {
+                // calado: programa antigo esperando o servidor falar
+            }
+            socket.setSoTimeout(0);
+            HttpHandler http = httpHandler;
+            if (first >= 'A' && first <= 'Z' && http != null && running) http.accept(socket, in);
+            else startClient(socket, in);
+        } catch (IOException ex) {
+            com.vttcaseiro.relay.RelayServer.closeQuietly(socket);
         }
     }
 
@@ -261,7 +321,7 @@ public class GameServer {
     }
 
     void removeClient(ClientHandler handler) {
-        clients.remove(handler);
+        if (!clients.remove(handler)) return; // ja tinha saido (tirado pelo mestre)
         if (handler.getSession() != null) {
             synchronized (lock) {
                 pruneSides(); // jogador que estava sozinho numa cena saiu: a cena volta pro mestre gravar
@@ -334,6 +394,7 @@ public class GameServer {
             // Antes do "hello" aceito (senha conferida), a conexao nao pode
             // fazer NADA -- senao bastava pular o hello pra mexer em token,
             // ficha ou cena de uma mesa com senha.
+            if (!clients.contains(from)) return; // tirado da mesa: o que ainda chegar dele nao vale
             if (from.getSession() == null && !"hello".equals(msg.type)) {
                 log.warn("Mensagem \"" + msg.type + "\" antes do hello -- ignorada.");
                 return;
@@ -383,6 +444,17 @@ public class GameServer {
                 case "add_token" -> {
                     if (msg.token != null) {
                         if (!from.isGm()) {
+                            if (msg.token.getMobSheetId() != null) {
+                                from.send(NetMessage.chat("servidor", "Só o mestre coloca monstros no mapa."));
+                                break;
+                            }
+                            String sheetId = msg.token.getCharacterSheetId();
+                            if (sheetId != null && sharedCharacters.containsKey(sheetId)
+                                    && !java.util.Objects.equals(characterOwners.get(sheetId), from.getSession().playerId())) {
+                                from.send(NetMessage.chat("servidor", "Essa ficha é de outro jogador."));
+                                break;
+                            }
+                            if (findToken(msg.token.getId()).isPresent()) break; // trocaria um token que ja existe
                             // token de jogador e sempre dele (nao cria token "de" outra pessoa)
                             msg.token.setOwnerId(from.getSession() != null ? from.getSession().playerId() : null);
                             msg.token.setHiddenFromPlayers(false);
@@ -806,7 +878,10 @@ public class GameServer {
                         sideScenes.put(from.sideScene, msg.scene);
                         enter(from.sideScene);
                         for (ClientHandler c : clients) {
-                            if (c != from && c.getSession() != null && inScene(c)) c.send(NetMessage.sceneSwitch(sceneFor(c)));
+                            if (c == from || c.getSession() == null || !inScene(c)) continue;
+                            NetMessage side = NetMessage.sceneSwitch(sceneFor(c));
+                            side.keepView = msg.keepView;
+                            c.send(side);
                         }
                         break;
                     }
@@ -826,6 +901,7 @@ public class GameServer {
                     for (ClientHandler c : clients) {
                         if (c.getSession() == null || c.sideScene != null) continue;
                         NetMessage m = NetMessage.sceneSwitch(sceneFor(c));
+                        m.keepView = merged ? null : msg.keepView;
                         if (c.isGm()) {
                             m.sceneKey = groupKey;
                             m.sideView = false;
@@ -874,17 +950,19 @@ public class GameServer {
                                 + "entrou como jogador comum.");
                     }
                     // o id e publico: so entra com ele quem tem a chave que entrou com ele da primeira vez
-                    PlayerKeys.Result who = playerKeys.check(msg.playerId, msg.playerSecret, msg.player, gmAccepted);
-                    if (who == PlayerKeys.Result.MISMATCH) {
-                        from.send(NetMessage.chat("servidor", "Esse jogador já entrou na mesa de outro computador. Se foi "
-                                + "você (trocou de computador ou reinstalou), peça ao mestre: Rede > \"Liberar jogador\"."));
-                        from.close();
-                        break;
+                    // Chave diferente: entra na hora, mas como outra pessoa (sem as fichas e os tokens de quem tem a chave)
+                    String playerId = msg.playerId;
+                    boolean newIdentity = playerKeys.check(playerId, msg.playerSecret, msg.player, gmAccepted)
+                            == PlayerKeys.Result.MISMATCH;
+                    if (newIdentity) {
+                        playerId = PlayerKeys.alternativeId(msg.playerId, msg.playerSecret);
+                        playerKeys.check(playerId, msg.playerSecret, msg.player, false);
                     }
                     // espectador: pediu pra so assistir (mestre que provou a senha continua mestre)
                     boolean spectator = !gmAccepted && Boolean.TRUE.equals(msg.spectator);
-                    PlayerSession session = new PlayerSession(msg.playerId, msg.player, gmAccepted, spectator);
+                    PlayerSession session = new PlayerSession(playerId, msg.player, gmAccepted, spectator);
                     from.setSession(session);
+                    from.send(NetMessage.welcome(session));
                     from.send(NetMessage.sceneSync(sceneFor(from)));
                     NetMessage lock = cameraLocks.get("");
                     if (lock != null && !gmAccepted && !curtain(from)) from.send(lock);
@@ -910,7 +988,34 @@ public class GameServer {
                     sendKnownImageAssets(from);
                     broadcast(NetMessage.chat("servidor", session.playerName() + " entrou na mesa"
                             + (session.gm() ? " como mestre." : session.spectator() ? " pra assistir (espectador)." : ".")));
+                    if (newIdentity && !spectator) {
+                        from.send(NetMessage.chat("servidor", "Você entrou com uma identificação nova neste computador. "
+                                + "Se já tinha ficha ou token aqui, o mestre pode te dar o controle deles."));
+                        for (ClientHandler c : clients) {
+                            if (c.isGm()) c.send(NetMessage.chat("servidor", session.playerName() + " entrou de outro "
+                                    + "computador, com uma identificação nova. Se for a mesma pessoa de antes: Rede > "
+                                    + "\"Reconhecer jogador\" devolve as fichas e os tokens dela."));
+                        }
+                    }
                     broadcastPresence();
+                }
+                case "kick" -> {
+                    if (!from.isGm()) {
+                        from.send(NetMessage.chat("servidor", "Só o mestre tira alguém da mesa."));
+                        break;
+                    }
+                    boolean found = false;
+                    for (ClientHandler c : clients) {
+                        if (c == from || c.isGm() || c.getSession() == null || msg.playerId == null
+                                || !msg.playerId.equals(c.getSession().playerId())) continue;
+                        found = true;
+                        String name = c.getSession().playerName();
+                        c.send(NetMessage.kicked("O mestre tirou você da mesa."));
+                        c.close();
+                        removeClient(c); // sai da lista na hora, sem esperar a conexao dele fechar
+                        broadcast(NetMessage.chat("servidor", name + " foi tirado da mesa pelo mestre."));
+                    }
+                    if (!found) from.send(NetMessage.chat("servidor", "Esse jogador não está conectado."));
                 }
                 case "split_scene" -> splitScene(msg, from);
                 case "poll" -> {

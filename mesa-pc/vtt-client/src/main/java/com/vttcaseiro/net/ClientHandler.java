@@ -29,6 +29,8 @@ class ClientHandler implements Runnable {
 
     /** Mensagens pendentes por jogador antes de considera-lo travado. */
     static final int MAX_QUEUED = 5000;
+    /** Sem receber NADA de um jogador por esse tempo, a conexao dele e encerrada. */
+    static final int DEAD_AFTER_MS = 90_000;
     private static final String POISON = "\u0000fim";
 
     private final Socket socket;
@@ -49,9 +51,21 @@ class ClientHandler implements Runnable {
         this.remoteOverride = remoteOverride;
     }
 
+    /** Entrada ja aberta (o servidor espiou o comeco pra saber se era o navegador). null = a do socket. */
+    private java.io.InputStream input;
+
+    ClientHandler(Socket socket, GameServer server, java.io.InputStream input) throws IOException {
+        this(socket, server);
+        this.input = input;
+    }
+
     ClientHandler(Socket socket, GameServer server) throws IOException {
         this.socket = socket;
         this.server = server;
+        socket.setTcpNoDelay(true);
+        // conexao morta (o PC do jogador desligou, a internet caiu): some da lista em vez de ficar pra sempre.
+        // O programa manda um sinal a cada poucos segundos; a ponte do navegador (conexao local) nao entra nisso.
+        if (socket.getInetAddress() != null && !socket.getInetAddress().isLoopbackAddress()) socket.setSoTimeout(DEAD_AFTER_MS);
         this.out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
         this.writerThread = new Thread(this::writeLoop, "client-writer-" + socket.getRemoteSocketAddress());
         this.writerThread.setDaemon(true);
@@ -152,7 +166,8 @@ class ClientHandler implements Runnable {
 
     @Override
     public void run() {
-        try (InputStreamReader reader = new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)) {
+        try (InputStreamReader reader = new InputStreamReader(input != null ? input : socket.getInputStream(),
+                StandardCharsets.UTF_8)) {
             BoundedLineReader in = new BoundedLineReader(reader);
             send(NetMessage.challenge(challenge)); // primeira coisa: o desafio da senha
             String line;

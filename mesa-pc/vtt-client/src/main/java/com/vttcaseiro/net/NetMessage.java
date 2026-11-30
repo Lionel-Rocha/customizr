@@ -43,6 +43,8 @@ public class NetMessage {
     public Boolean isGm;
     /** Hello: entrar so pra assistir (ve o que os jogadores veem, conversa, nao mexe em nada). */
     public Boolean spectator;
+    /** scene_sync: e a mesma cena (so mudou a grade ou o tamanho); ninguem perde o zoom nem a posicao. */
+    public Boolean keepView;
     public Integer protocolVersion;
     /** Senha da mesa (pra entrar) -- null/vazio e tratado como "mesa sem
      * senha" (ver GameServer.passwordMatches), nao como senha errada. */
@@ -263,6 +265,32 @@ public class NetMessage {
         m.type = "challenge";
         m.challenge = challenge;
         m.protocolVersion = PROTOCOL_VERSION;
+        return m;
+    }
+
+    /** Entrou: o id e o papel que o servidor deu (podem ser diferentes do que foi pedido). */
+    public static NetMessage welcome(PlayerSession s) {
+        NetMessage m = new NetMessage();
+        m.type = "welcome";
+        m.playerId = s.playerId();
+        m.isGm = s.gm();
+        m.spectator = s.spectator();
+        return m;
+    }
+
+    /** Mestre tira um jogador da mesa. */
+    public static NetMessage kick(String playerId) {
+        NetMessage m = new NetMessage();
+        m.type = "kick";
+        m.playerId = playerId;
+        return m;
+    }
+
+    /** Pra quem foi tirado: o programa dele nao tenta voltar sozinho. */
+    public static NetMessage kicked(String reason) {
+        NetMessage m = new NetMessage();
+        m.type = "kicked";
+        m.text = reason;
         return m;
     }
 

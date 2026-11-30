@@ -39,6 +39,11 @@ public class NetworkService {
     public interface GameListener {
         void onSceneSync(SceneModel scene);
 
+        /** A mesma cena, com a grade ou o tamanho mudado: manter o zoom e a posicao. */
+        default void onSceneUpdated(SceneModel scene) {
+            onSceneSync(scene);
+        }
+
         /** So pro mestre: nome da cena que chegou e se e uma cena separada do grupo. */
         default void onSceneView(String sceneKey, boolean side) {
         }
@@ -233,9 +238,14 @@ public class NetworkService {
         return relayAddress;
     }
 
-    /** Porta do cliente web (0 = desligado). */
+    /** Porta pro navegador: a mesma do jogo (0 = nao esta hospedando). */
     public int getWebPort() {
-        return webGateway == null ? 0 : webGateway.getPort();
+        return webGateway == null || server == null ? 0 : server.getPort();
+    }
+
+    /** Porta da mesa hospedada aqui (0 = nao esta hospedando). */
+    public int getHostPort() {
+        return server == null ? 0 : server.getPort();
     }
 
     private void stopWebGateway() {
@@ -246,17 +256,28 @@ public class NetworkService {
     }
     private String playerName = "Jogador";
 
-    /** A property e da tela: muda na thread do JavaFX (a conexao agora roda em segundo plano). */
-    private void setStatus(String text) {
+    /** O status e a lista de jogadores estao ligados na tela: so mudam na thread do JavaFX. */
+    private static void onFx(Runnable change) {
         if (javafx.application.Platform.isFxApplicationThread()) {
-            status.set(text);
+            change.run();
             return;
         }
         try {
-            javafx.application.Platform.runLater(() -> status.set(text));
+            javafx.application.Platform.runLater(change);
         } catch (IllegalStateException toolkitOff) {
-            status.set(text); // testes sem JavaFX
+            change.run(); // testes sem JavaFX
         }
+    }
+
+    private void setStatus(String text) {
+        onFx(() -> status.set(text));
+    }
+
+    /** Sobe a cada entrada confirmada (reconectar conta): a tela sabe que e uma conexao nova. */
+    private volatile int connectionCount;
+
+    public int getConnectionCount() {
+        return connectionCount;
     }
 
     public ReadOnlyStringProperty statusProperty() {
@@ -365,24 +386,30 @@ public class NetworkService {
         try {
             webGateway = new com.vttcaseiro.net.WebGateway(server.getPort() + 1, server.getPort(), imageAssetStore);
             if (tlsContext != null) webGateway.useTls(tlsContext, true);
+            // Uma porta so pra abrir no roteador: o navegador tambem entra pela porta do jogo.
+            server.setHttpHandler(webGateway::acceptShared);
             webGateway.start();
         } catch (IOException ex) {
-            // Navegador e opcional: sem a porta livre, a mesa funciona igual pelo programa.
-            log.warn("Cliente web desligado (porta " + (server.getPort() + 1) + " ocupada): " + ex.getMessage());
-            webGateway = null;
+            // A porta seguinte e so pros links antigos: o navegador continua entrando pela do jogo.
+            log.warn("Porta extra do navegador (" + (server.getPort() + 1) + ") ocupada, sem problema: " + ex.getMessage());
         }
         // Id ESTAVEL desta maquina (ver AppSettings.getOrCreatePlayerId) --
         // sem isso, cada vez que o programa fosse reaberto o mestre
         // perderia a propria "posse" dos tokens que ja controlava antes
         // (ownerId guarda esse id, nao o nome).
-        client = new GameClient(adapt(listener), imageAssetStore, AppSettings.getOrCreatePlayerId());
+        Link link = new Link();
+        client = link.client = new GameClient(adapt(listener, link), imageAssetStore, AppSettings.getOrCreatePlayerId());
         client.setPlayerSecret(AppSettings.getOrCreatePlayerKey());
         client.setSpectator(false); // quem cria a mesa e sempre o mestre
         if (tlsOn) client.useTls((hp, fp, prev) -> true); // a propria mesa: confia no proprio certificado
         try {
             client.connect("localhost", server.getPort(), playerName, true, tablePassword, masterPassword);
+            link.client.awaitJoined(GameClient.JOIN_TIMEOUT_MS);
+            link.joined = true;
+            connectionCount++;
         } catch (IOException | RuntimeException ex) {
             // Nao deixa um servidor orfao segurando a porta.
+            link.client.disconnect();
             client = null;
             stopWebGateway();
             server.stop();
@@ -446,7 +473,8 @@ public class NetworkService {
             com.vttcaseiro.net.TlsSupport.TrustPrompt prompt, GameListener listener) throws IOException {
         requireNotConnected();
         this.playerName = playerName;
-        client = new GameClient(adapt(listener), imageAssetStore, AppSettings.getOrCreatePlayerId());
+        Link link = new Link();
+        client = link.client = new GameClient(adapt(listener, link), imageAssetStore, AppSettings.getOrCreatePlayerId());
         client.setPlayerSecret(AppSettings.getOrCreatePlayerKey());
         client.setSpectator(joinAsSpectator);
         if (tlsOn) client.useTls(prompt);
@@ -456,11 +484,18 @@ public class NetworkService {
         this.tls = tlsOn;
         this.hostFingerprint = null;
         try {
-            client.connect(host, port, playerName, isGm, tablePassword, masterPassword);
+            link.client.connect(host, port, playerName, isGm, tablePassword, masterPassword);
+            // Conectar na porta nao e entrar: so vale quando o servidor aceita (senha certa, e uma mesa mesmo...)
+            link.client.awaitJoined(GameClient.JOIN_TIMEOUT_MS);
+            if (client != link.client) throw new IOException("a entrada foi cancelada");
+            link.joined = true;
+            connectionCount++;
         } catch (IOException | RuntimeException ex) {
             // Sem isso, um "conexao recusada" deixava client != null e toda
             // tentativa seguinte dava "Ja esta conectado".
-            client = null;
+            log.warn("Não entrou em " + host + ":" + port + (relayCodeUsed != null ? " (ponte)" : "") + ": " + ex.getMessage());
+            link.client.disconnect();
+            if (client == link.client) client = null;
             throw ex;
         }
         this.connectedHost = host;
@@ -508,10 +543,18 @@ public class NetworkService {
                         reconnectThread = null;
                         a.listener().onReconnected();
                         return;
+                    } catch (GameClient.RefusedException ex) {
+                        // senha trocada, versao diferente...: insistir igual so repetiria a recusa
+                        lastConnect = null;
+                        reconnectThread = null;
+                        setStatus("Offline (conexão perdida)");
+                        a.listener().onDisconnected(ex.getMessage());
+                        return;
                     } catch (IOException | RuntimeException ex) {
                         log.info("Tentativa " + i + " de reconectar falhou: " + ex.getMessage());
                     }
                 }
+                if (lastConnect != a) return;
                 lastConnect = null;
                 reconnectThread = null;
                 setStatus("Offline (conexão perdida)");
@@ -534,11 +577,22 @@ public class NetworkService {
         }
     }
 
-    private GameClient.Listener adapt(GameListener listener) {
+    /** De qual conexao e um aviso (o de uma conexao antiga nao pode derrubar a nova) e se ela chegou a entrar. */
+    private static final class Link {
+        volatile GameClient client;
+        volatile boolean joined;
+    }
+
+    private GameClient.Listener adapt(GameListener listener, Link link) {
         return new GameClient.Listener() {
             @Override
             public void onSceneSync(SceneModel scene) {
                 listener.onSceneSync(scene);
+            }
+
+            @Override
+            public void onSceneUpdated(SceneModel scene) {
+                listener.onSceneUpdated(scene);
             }
 
             @Override
@@ -748,6 +802,7 @@ public class NetworkService {
                 }
                 playerIdsByName = ids;
                 playerSceneByName = where;
+                onlineInfo = java.util.List.copyOf(players);
                 listener.onPlayersChanged();
             }
 
@@ -778,19 +833,24 @@ public class NetworkService {
 
             @Override
             public void onDisconnected(String reason) {
+                if (!link.joined) return; // nem entrou: quem chamou connect() recebe o motivo
+                if (client != link.client) return; // aviso atrasado de uma conexao que ja foi trocada
                 client = null;
                 stopWebGateway();
-                ConnectArgs again = server == null ? lastConnect : null; // quem hospeda nao tem pra onde voltar
+                boolean kicked = link.client.getKickedReason() != null;
+                // quem hospeda nao tem pra onde voltar; quem foi tirado pelo mestre nao volta sozinho
+                ConnectArgs again = server == null && !kicked ? lastConnect : null;
+                if (kicked) lastConnect = null;
                 if (server != null) {
                     server.stop();
                     server = null;
                 }
-                onlinePlayers.clear();
+                clearPlayers();
                 if (again != null && RECONNECT_ATTEMPTS > 0) {
                     startReconnect(again, reason);
                     return;
                 }
-                setStatus("Offline (conexão perdida)");
+                setStatus(kicked ? "Offline (fora da mesa)" : "Offline (conexão perdida)");
                 listener.onDisconnected(reason);
             }
 
@@ -799,7 +859,10 @@ public class NetworkService {
                 // tratado aqui dentro -- quem usa este servico so precisa
                 // de getOnlinePlayers(), nao precisa de mais um metodo pra
                 // implementar no proprio GameListener.
-                onlinePlayers.setAll(names);
+                List<String> copy = List.copyOf(names);
+                onFx(() -> {
+                    if (client == link.client) onlinePlayers.setAll(copy);
+                });
             }
         };
     }
@@ -853,7 +916,7 @@ public class NetworkService {
         if (server != null || client == null || connectedHost == null) return null;
         // pela ponte: o som vem pela propria ponte (mesma porta, com o codigo da mesa no cookie)
         if (connectedRelayCode != null) return "http://" + connectedHost + ":" + connectedPort;
-        return (tls ? "https://" : "http://") + connectedHost + ":" + (connectedPort + 1);
+        return (tls ? "https://" : "http://") + connectedHost + ":" + connectedPort; // a mesma porta do jogo
     }
 
     /** Codigo da mesa na ponte desta conexao (null = conexao direta). */
@@ -1027,6 +1090,30 @@ public class NetworkService {
         if (client != null) client.sendSceneSwitch(scene);
     }
 
+    /** A mesma cena com a grade ou o tamanho mudado: os outros nao perdem o zoom nem a posicao. */
+    public void sendSceneUpdate(SceneModel scene) {
+        if (client != null) client.sendSceneUpdate(scene);
+    }
+
+    private volatile List<com.vttcaseiro.net.NetMessage.PlayerInfo> onlineInfo = List.of();
+
+    /** Quem esta conectado agora, com o id de cada um. */
+    public List<com.vttcaseiro.net.NetMessage.PlayerInfo> getPlayers() {
+        return onlineInfo;
+    }
+
+    /** Mestre tira um jogador da mesa (ele pode entrar de novo, se quiser, com a senha). */
+    public void sendKick(String playerId) {
+        if (client != null) client.sendKick(playerId);
+    }
+
+    private void clearPlayers() {
+        onlineInfo = List.of();
+        playerIdsByName = java.util.Map.of();
+        playerSceneByName = java.util.Map.of();
+        onFx(onlinePlayers::clear);
+    }
+
     /** Mestre abre a cena {@code name} pro grupo. */
     public void sendSceneOpen(SceneModel scene, String name) {
         if (client != null) client.sendSceneOpen(scene, name);
@@ -1112,6 +1199,6 @@ public class NetworkService {
         hostFingerprint = null;
         connectedRelayCode = null;
         setStatus("Offline (tudo local)");
-        onlinePlayers.clear();
+        clearPlayers();
     }
 }

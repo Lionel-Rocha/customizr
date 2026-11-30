@@ -390,6 +390,10 @@ function connect() {
   ws.onclose = () => {
     if (S.ws !== ws) return;
     if (!S.joined) { if (!$('loginError').textContent) $('loginError').textContent = 'Não foi possível entrar (servidor fechado ou senha errada).'; return; }
+    if (S.kicked) { // tirado pelo mestre: nao volta sozinho
+      $('reconnectBanner').textContent = S.kicked + ' Recarregue a página se quiser entrar de novo.';
+      $('reconnectBanner').classList.remove('hidden'); setStatus('fora da mesa', 'bad'); return;
+    }
     // caiu no meio da sessao: tenta voltar sozinho (uns 2 minutos)
     S.retry = (S.retry || 0) + 1;
     if (S.retry > 40) {
@@ -413,11 +417,14 @@ function handle(m) {
              protocolVersion: m.protocolVersion || 3, passwordProof: prove(S.password, m.challenge),
              masterProof: S.wantGm ? prove(S.master, m.challenge) : null });
       break;
+    case 'welcome': if (m.playerId) S.me.id = m.playerId; S.gm = !!m.isGm; break;
+    case 'kicked': S.kicked = m.text || 'O mestre tirou você da mesa.'; break;
+    case 'pong': break;
     case 'scene_sync':
       if (!S.joined) { S.joined = true; $('login').classList.add('hidden'); $('app').classList.remove('hidden'); setStatus('na mesa como ' + S.me.name + (S.spectator ? ' (espectador)' : ''), 'ok'); resize();
         if (S.spectator) addLog({ kind: 'system', text: 'Você está assistindo: vê o que os jogadores veem e conversa no chat, sem mexer na mesa.' }); }
       if (S.retry) { S.retry = 0; $('reconnectBanner').classList.add('hidden'); setStatus('na mesa como ' + S.me.name + (S.gm ? ' (mestre)' : ''), 'ok'); addLog({ kind: 'system', text: 'Reconectado! A mesa voltou.' }); }
-      S.scene = m.scene; if (!S.camLock) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
+      S.scene = m.scene; if (!S.camLock && !m.keepView) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
       renderEncounter(); markDirty(); break;
     case 'move_token': { const t = token(m.tokenId); if (t) { t.x = m.x; t.y = m.y; markDirty(); } break; }
     case 'add_token': case 'update_token': upsertToken(m.token); renderEncounter(); break;

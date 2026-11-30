@@ -10,7 +10,6 @@ import com.vttcaseiro.party.Party;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -219,6 +218,11 @@ public class GameClient {
          * crie um GameClient novo. */
         void onDisconnected(String reason);
 
+        /** A MESMA cena mudou de tamanho ou de grade: quem mostra o mapa mantem o zoom e a posicao. */
+        default void onSceneUpdated(SceneModel scene) {
+            onSceneSync(scene);
+        }
+
         /** Chamado toda vez que algum jogador entra ou sai da mesa --
          * onlinePlayers e a lista inteira de quem esta conectado agora
          * (ja formatada, com "(mestre)" no nome de quem for), nao so a
@@ -237,7 +241,8 @@ public class GameClient {
      * guardado em disco e reaproveitado entre uma conexao e outra); sem
      * passar nenhum (construtores de 1 argumento, usados por quem so
      * quer testar o socket em si), continua gerando um UUID novo. */
-    private final String playerId;
+    /** O servidor pode dar outro id ao entrar (ver "welcome"). */
+    private volatile String playerId;
     private final AtomicBoolean disconnectReported = new AtomicBoolean(false);
     /** Asset store da mesa DESTE jogador -- null se nao tiver mesa por
      * tras (mesmo motivo de GameServer.imageAssetStore ser null em
@@ -250,11 +255,22 @@ public class GameClient {
      * o que e aceitavel: o pior caso e mandar de novo algo que o outro
      * lado ja tem, nunca deixar de mandar algo que falta. */
     private final Set<String> pushedAssetIds = ConcurrentHashMap.newKeySet();
-    private PlayerSession mySession;
+    private volatile PlayerSession mySession;
+    /** Abre quando o servidor aceitou (chegou a cena) ou quando a conexao acabou antes disso. */
+    private final java.util.concurrent.CountDownLatch joinDone = new java.util.concurrent.CountDownLatch(1);
+    private volatile boolean joined;
+    private volatile boolean challenged;
+    private volatile String refusal;
+    private volatile String endReason;
+    private volatile String kickedReason;
+    /** Fila de saida: quem manda (a tela) nao espera a rede. */
+    private final java.util.concurrent.LinkedBlockingQueue<String> outbox = new java.util.concurrent.LinkedBlockingQueue<>();
+    private static final String END = "\u0000fim";
+    private Thread writerThread;
     private String tablePassword;
     private String masterPassword;
     private Socket socket;
-    private PrintWriter out;
+    private java.io.Writer out;
     private Thread listenThread;
     private Timer heartbeatTimer;
     private volatile boolean running = false;
@@ -353,14 +369,75 @@ public class GameClient {
         } else {
             socket = openSocket(host, port);
         }
-        out = new PrintWriter(
-                new java.io.OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
+        socket.setTcpNoDelay(true);
+        socket.setKeepAlive(true);
+        out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
         running = true;
         lastPongTime = System.currentTimeMillis();
+        send(NetMessage.ping()); // fala primeiro: numa porta so, o servidor sabe na hora que nao e um navegador
+        writerThread = new Thread(this::writeLoop, "game-client-write");
+        writerThread.setDaemon(true);
+        writerThread.start();
         listenThread = new Thread(() -> listenLoop(playerName, isGm), "game-client-listen");
         listenThread.setDaemon(true);
         listenThread.start();
         startHeartbeat();
+    }
+
+    private void writeLoop() {
+        try {
+            while (true) {
+                String line = outbox.take();
+                if (line == END) {
+                    out.flush();
+                    return;
+                }
+                out.write(line);
+                out.write('\n');
+                if (outbox.isEmpty()) out.flush();
+            }
+        } catch (IOException ex) {
+            if (running) fail("Conexão perdida: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** O servidor recusou de proposito (senha, versao, muitas tentativas): tentar de novo igual nao adianta. */
+    public static final class RefusedException extends IOException {
+        public RefusedException(String message) {
+            super(message);
+        }
+    }
+
+    /** Quanto espera o servidor aceitar depois de conectar. */
+    public static final int JOIN_TIMEOUT_MS = 15_000;
+
+    /**
+     * Espera o servidor aceitar de verdade (conectar na porta nao quer dizer que entrou). Quem recusou ou nao e uma
+     * mesa vira um erro com o motivo.
+     */
+    public void awaitJoined(long timeoutMs) throws IOException {
+        boolean done;
+        try {
+            done = joinDone.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("a entrada foi interrompida");
+        }
+        if (joined) return;
+        if (refusal != null) throw new RefusedException(refusal);
+        if (!challenged) {
+            throw new IOException("o endereço respondeu, mas não é uma mesa do Customizr. Confira a porta (a do mestre, "
+                    + "normalmente 55055) e se os dois usam a mesma opção de criptografia (TLS) e a mesma versão do programa");
+        }
+        throw new IOException(done && endReason != null ? "a mesa fechou a conexão antes de você entrar (" + endReason + ")"
+                : "a mesa não respondeu a tempo. A conexão pode estar lenta ou o programa do mestre travado");
+    }
+
+    /** Motivo, se o mestre tirou este jogador da mesa (null = nao foi isso). */
+    public String getKickedReason() {
+        return kickedReason;
     }
 
     /** Quanto espera o outro lado atender antes de desistir (IP errado, firewall, porta fechada). */
@@ -411,7 +488,30 @@ public class GameClient {
         // caso "challenge") -- a senha vai como prova HMAC, nunca em texto.
         this.pendingName = playerName;
         this.pendingGm = isGm;
-        try (InputStreamReader reader = new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)) {
+        // Qualquer byte que chega prova que a conexao esta viva. So o "pong" nao serve: numa internet lenta ele fica
+        // na fila atras das imagens do mapa, e o programa achava que a conexao tinha caido no meio do download.
+        java.io.InputStream alive;
+        try {
+            alive = new java.io.FilterInputStream(socket.getInputStream()) {
+                @Override
+                public int read() throws IOException {
+                    int b = super.read();
+                    lastPongTime = System.currentTimeMillis();
+                    return b;
+                }
+
+                @Override
+                public int read(byte[] buf, int off, int len) throws IOException {
+                    int n = super.read(buf, off, len);
+                    lastPongTime = System.currentTimeMillis();
+                    return n;
+                }
+            };
+        } catch (IOException ex) {
+            if (running) fail("Conexão perdida: " + ex.getMessage());
+            return;
+        }
+        try (InputStreamReader reader = new InputStreamReader(alive, StandardCharsets.UTF_8)) {
             BoundedLineReader in = new BoundedLineReader(reader);
             String line;
             while (running && (line = in.readLine()) != null) {
@@ -443,10 +543,13 @@ public class GameClient {
         if (heartbeatTimer != null) {
             heartbeatTimer.cancel();
         }
+        outbox.offer(END);
         closeSocketQuietly();
+        endReason = kickedReason != null ? kickedReason : reason;
+        joinDone.countDown();
         if (disconnectReported.compareAndSet(false, true)) {
             log.warn("Cliente desconectado: " + reason);
-            listener.onDisconnected(reason);
+            listener.onDisconnected(endReason);
         }
     }
 
@@ -466,7 +569,10 @@ public class GameClient {
                     sideViewKey = Boolean.TRUE.equals(msg.sideView) ? msg.sceneKey : null;
                     listener.onSceneView(msg.sceneKey, Boolean.TRUE.equals(msg.sideView));
                 }
-                listener.onSceneSync(msg.scene);
+                if (Boolean.TRUE.equals(msg.keepView)) listener.onSceneUpdated(msg.scene);
+                else listener.onSceneSync(msg.scene);
+                joined = true;
+                joinDone.countDown();
                 if (msg.scene != null) {
                     requestImageIfMissing(msg.scene.getBackgroundImageAssetId());
                     for (TokenModel token : msg.scene.getTokens()) {
@@ -504,7 +610,14 @@ public class GameClient {
             case "roll_result" -> listener.onRollResultFull(msg.player, msg.label, msg.detail,
                     msg.total == null ? 0 : msg.total, msg.naturalD20, Boolean.TRUE.equals(msg.hidden));
             case "update_token" -> listener.onTokenUpdated(msg.token);
+            case "welcome" -> {
+                if (msg.playerId != null) playerId = msg.playerId;
+                mySession = new PlayerSession(playerId, mySession.playerName(), Boolean.TRUE.equals(msg.isGm),
+                        Boolean.TRUE.equals(msg.spectator));
+            }
+            case "kicked" -> kickedReason = msg.text == null ? "O mestre tirou você da mesa." : msg.text;
             case "chat" -> {
+                if (!joined && "servidor".equals(msg.player) && msg.text != null) refusal = msg.text;
                 if (msg.assetId != null) {
                     requestImageIfMissing(msg.assetId);
                     listener.onChatImage(msg.player, msg.assetId, msg.text, msg.whisperTo);
@@ -589,6 +702,7 @@ public class GameClient {
             }
             case "pong" -> lastPongTime = System.currentTimeMillis();
             case "challenge" -> {
+                challenged = true;
                 NetMessage hello = NetMessage.hello(pendingName, playerId, pendingGm, tablePassword, masterPassword, msg.challenge);
                 hello.playerSecret = playerSecret;
                 if (spectator) {
@@ -601,10 +715,9 @@ public class GameClient {
         }
     }
 
-    private synchronized void send(NetMessage message) {
-        if (out != null) {
-            out.println(NetCodec.encode(message));
-        }
+    /** Codifica agora (a tela pode mudar o objeto depois) e poe na fila: nao espera a rede. */
+    private void send(NetMessage message) {
+        if (running) outbox.offer(NetCodec.encode(message));
     }
 
     public void sendMoveToken(String tokenId, double x, double y) {
@@ -899,10 +1012,25 @@ public class GameClient {
         send(NetMessage.gmView(sceneKey));
     }
 
+    /** Mestre tira um jogador da mesa. */
+    public void sendKick(String targetPlayerId) {
+        send(NetMessage.kick(targetPlayerId));
+    }
+
+    /** A mesma cena com a grade ou o tamanho mudado (ninguem perde o zoom nem a posicao). */
+    public void sendSceneUpdate(SceneModel scene) {
+        sendScene(scene, true);
+    }
+
     public void sendSceneSwitch(SceneModel scene) {
+        sendScene(scene, false);
+    }
+
+    private void sendScene(SceneModel scene, boolean keepView) {
         NetMessage sw = NetMessage.sceneSwitch(withoutInlineImages(scene));
         sw.sceneKey = currentSceneKey;
         sw.sideView = sideViewKey != null ? Boolean.TRUE : null;
+        if (keepView) sw.keepView = true;
         send(sw);
         if (scene != null) {
             pushImageAssetIfNew(scene.getBackgroundImageAssetId());
@@ -971,6 +1099,17 @@ public class GameClient {
         if (heartbeatTimer != null) {
             heartbeatTimer.cancel();
         }
+        outbox.offer(END); // o que ja estava na fila (a ultima ficha salva...) ainda sai, se a rede deixar
+        Thread w = writerThread;
+        if (w != null && w != Thread.currentThread()) {
+            try {
+                w.join(400); // se a rede estiver lenta demais, fecha mesmo assim
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        endReason = "desconectado";
+        joinDone.countDown();
         closeSocketQuietly();
     }
 }

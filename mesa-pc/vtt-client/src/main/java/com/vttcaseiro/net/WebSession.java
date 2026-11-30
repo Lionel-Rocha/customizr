@@ -124,6 +124,10 @@ final class WebSession implements TableService.Port {
                 }
             }
             case "mob_sync" -> { if (m.mob != null && m.mob.getId() != null) mobs.put(m.mob.getId(), m.mob); }
+            case "welcome" -> {
+                if (m.playerId != null) playerId = m.playerId; // o servidor pode ter dado outro id
+                gm = Boolean.TRUE.equals(m.isGm);
+            }
             case "presence" -> {
                 if (m.players != null && playerId != null) {
                     for (NetMessage.PlayerInfo p : m.players) if (playerId.equals(p.playerId)) gm = p.gm;

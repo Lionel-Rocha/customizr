@@ -68,9 +68,12 @@ class PlayerKeysTest {
             waitFor(() -> ana.tokensAdded.size() == 1, "token da Ana");
 
             betoC.connect("localhost", server.getPort(), "Beto", false, "senha", null);
-            waitFor(() -> beto.chats.stream().anyMatch(c -> c.contains("já entrou na mesa de outro computador")), "recusa do Beto");
-            assertNull(beto.scene, "o Beto nem recebe a cena");
-            assertEquals(2, server.getConnectedSessions().size(), "so o mestre e a Ana");
+            // entra sem precisar do mestre, mas com outro id: nao vira a Ana nem controla o token dela
+            waitFor(() -> beto.scene != null, "o Beto entra na hora");
+            assertNotEquals("ana-id", betoC.getPlayerId());
+            assertFalse(betoC.getSession().owns("ana-id"));
+            betoC.disconnect();
+            waitFor(() -> server.getConnectedSessions().size() == 2, "so o mestre e a Ana");
 
             // a Ana de verdade volta (mesma chave): entra normal
             anaC.disconnect();

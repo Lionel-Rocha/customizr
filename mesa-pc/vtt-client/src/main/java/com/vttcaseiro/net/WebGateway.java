@@ -196,13 +196,33 @@ public class WebGateway {
         t.start();
     }
 
+    /** Navegador que chegou pela porta do jogo (o servidor ja espiou o comeco do pedido). */
+    public void acceptShared(Socket s, InputStream input) {
+        openSockets.add(s);
+        Thread t = new Thread(() -> {
+            try {
+                handle(s, null, input);
+            } catch (IOException | RuntimeException ex) {
+                // caiu
+            } finally {
+                openSockets.remove(s);
+                closeQuietly(s);
+            }
+        }, "web-client");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void handle(Socket s) throws IOException {
         handle(s, null);
     }
 
     private void handle(Socket s, String ipOverride) throws IOException {
+        handle(s, ipOverride, s.getInputStream());
+    }
+
+    private void handle(Socket s, String ipOverride, InputStream in) throws IOException {
         s.setSoTimeout(30_000);
-        InputStream in = s.getInputStream();
         OutputStream out = new BufferedOutputStream(s.getOutputStream());
         Request req = readRequest(in);
         String ip = ipOverride != null ? ipOverride : s.getInetAddress() == null ? "?" : s.getInetAddress().getHostAddress();
@@ -414,6 +434,7 @@ public class WebGateway {
                 : new Socket("127.0.0.1", gamePort)) {
             openSockets.add(game);
             PrintWriter gameOut = new PrintWriter(new OutputStreamWriter(game.getOutputStream(), StandardCharsets.UTF_8), true);
+            gameOut.println(NetCodec.encode(NetMessage.ping())); // fala primeiro: o servidor sabe que nao e um navegador
             Map<String, CharacterSheet> sheets = new ConcurrentHashMap<>();
             WebSession session = new WebSession(line -> {
                 synchronized (gameOut) {
@@ -432,7 +453,12 @@ public class WebGateway {
                     BoundedLineReader gameIn = new BoundedLineReader(
                             new java.io.InputStreamReader(game.getInputStream(), StandardCharsets.UTF_8));
                     String line;
+                    boolean first = true;
                     while ((line = gameIn.readLine()) != null) {
+                        if (first && line.contains("\"pong\"")) {
+                            first = false; // resposta do nosso primeiro sinal: o navegador nao precisa dela
+                            continue;
+                        }
                         try {
                             session.fromServer(NetCodec.decode(line));
                         } catch (RuntimeException ex) {
