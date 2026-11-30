@@ -1018,13 +1018,32 @@ um erro inesperado acontece, aparece um aviso ("Algo deu errado"), a mesa contin
 registros"** leva até o arquivo pra mandar. O mesmo botão fica nas configurações da mesa (engrenagem), em "Registros
 de erro".
 
-## Aviso de versão nova
+## Atualizar por dentro do programa
 
-O `criar-launcher.cmd` grava ao lado do programa qual versão ele é (`versao.txt`: o commit e a data). Ao abrir, o
-programa pergunta ao GitHub, no máximo a cada 6 horas, qual é a última versão do programa; é só leitura, e nada seu
-vai junto. Se houver uma mais nova, aparece o botão **"Versão nova"** no alto, com a última mudança, o link pro que
-mudou e como atualizar (`git pull` e `criar-launcher.cmd`; jogador pede o programa novo ao mestre). Dá pra desligar o
-aviso na própria janela. Sem internet, ou rodando direto do código, não aparece nada.
+O programa sabe a própria versão (`versao.txt`, gravado ao montar: commit, data e número 1.0.N). Ao abrir, pergunta
+ao GitHub, no máximo a cada 6 horas, qual é o último instalador publicado; é só leitura, e nada seu vai junto. Se
+houver um mais novo, aparece o botão **"Atualizar"** no alto, com o que mudou. **"Baixar e instalar"**:
+
+1. baixa o instalador (com a porcentagem; dá pra cancelar), só das Releases do repositório do Customizr, por https;
+2. confere o tamanho e o **SHA-256** publicados; se algo não bater, o arquivo é apagado e nada muda;
+3. salva tudo como ao fechar (cena, fichas, Campanha), fecha, instala e **abre o programa novo**. Se a instalação
+   falhar ou for cancelada, abre o de antes.
+
+Mesas, fichas e preferências continuam. Numa mesa online, ele avisa antes que atualizar desconecta. O SHA-256 garante
+que o arquivo é o publicado no repositório; não é assinatura digital. O Customizr montado em pasta
+(`criar-launcher.cmd`) também atualiza, mas o novo é instalado à parte, e os atalhos da pasta continuam abrindo a
+cópia antiga. O aviso pode ser desligado na própria janela. Rodando direto do código, não aparece nada. O botão só
+existe pra quem já tem uma versão com atualizador: a primeira ainda precisa ser instalada à mão.
+
+**Publicar uma versão** (quem cuida do programa): envie o código pra `seccond-branch` e rode `publicar-versao.cmd`.
+Ele cria a etiqueta `mesa-v1.0.N`, e o GitHub (`.github/workflows/instalador.yml`) testa, monta e publica o
+instalador, que é **público**. Um envio comum de código não publica nada. Enquanto não houver nenhum instalador
+publicado, vale o aviso antigo: botão **"Versão nova"** quando há mudança no código.
+
+**Conteúdo dos livros**: o instalador publicado nunca leva `resources/seed` (a pasta fica fora do repositório, e o
+fluxo para se encontrar qualquer coisa dela). Quem tem um programa montado em casa não perde o conteúdo ao atualizar:
+ao abrir, ele guarda uma cópia em `<pasta do usuário>\.vttcaseiro\conteudo`, só naquele computador, e o programa
+atualizado usa essa cópia. Nunca mande pra internet o instalador montado em casa.
 
 ## Rede: mestre, jogador ou espectador
 

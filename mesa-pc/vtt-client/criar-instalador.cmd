@@ -67,7 +67,8 @@ if exist "target\dist" rmdir /s /q "target\dist"
 mkdir "target\dist\lib"
 copy /y "target\customizr.jar" "target\dist\" >nul
 copy /y "target\lib\*.jar" "target\dist\lib\" >nul
-git -C "%~dp0." log -1 --format="%%H %%cI" -- . > "target\dist\versao.txt" 2>nul
+rem versao: o commit, a data e o numero (o atualizador compara o numero com o instalador publicado)
+git -C "%~dp0." log -1 --format="%%H %%cI %VERSION%" -- . > "target\dist\versao.txt" 2>nul
 
 echo [3/3] Criando o instalador ^(leva alguns minutos^)...
 if not exist "%OUT%" mkdir "%OUT%"

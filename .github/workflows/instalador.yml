@@ -1,0 +1,75 @@
+# Publica o instalador do programa da mesa como release. So roda quando alguem manda uma etiqueta "mesa-v1.0.N"
+# (o publicar-versao.cmd faz isso); um envio comum de codigo nao publica nada.
+# O conteudo dos livros (resources/seed) nao esta no repositorio e NAO pode ir no instalador publico: ha duas travas.
+name: Instalador
+
+on:
+  push:
+    tags: ['mesa-v1.0.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instalador-${{ github.ref }}
+
+jobs:
+  instalador:
+    name: Monta e publica
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mesa-pc/vtt-client
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # o numero da versao e a quantidade de commits
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: mesa-pc/vtt-client/pom.xml
+      - name: Confere a etiqueta e o conteudo
+        run: |
+          VERSION="1.0.$(git rev-list --count HEAD -- .)"
+          if [ "$GITHUB_REF_NAME" != "mesa-v$VERSION" ]; then
+            echo "A etiqueta $GITHUB_REF_NAME nao bate com a versao $VERSION deste commit."
+            exit 1
+          fi
+          git fetch -q origin seccond-branch
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "Este commit nao esta na seccond-branch."
+            exit 1
+          fi
+          if [ -e src/main/resources/seed ]; then
+            echo "Conteudo dos livros encontrado: nada foi publicado."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Testes
+        run: sh ./mvnw -B -ntp test
+      - name: Monta o instalador
+        shell: cmd
+        run: call criar-instalador.cmd /semparar
+      - name: Confere o que vai dentro
+        run: |
+          test -s "../instalador/Customizr-$VERSION.exe"
+          # lista num arquivo: se o "jar" falhar, para tudo aqui (nao pode passar sem conferir)
+          jar tf target/dist/customizr.jar > lista.txt
+          grep -q '^com/vttcaseiro/app/Main.class$' lista.txt
+          if grep -E '^seed/|compendio\.json|bestiary' lista.txt; then
+            echo "Conteudo dos livros dentro do programa: nada foi publicado."
+            exit 1
+          fi
+      - name: Publica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREV="$(git tag --list 'mesa-v1.0.*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -1 || true)"
+          if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-15"; fi
+          git log --no-merges --format='- %s' $RANGE -- . | head -40 > notas.txt
+          gh release create "$GITHUB_REF_NAME" "../instalador/Customizr-$VERSION.exe" \
+            --verify-tag --title "Customizr $VERSION" --notes-file notas.txt
