@@ -1467,14 +1467,14 @@ public class Main extends Application {
         notes.setWrapText(true);
         notes.setPrefRowCount(8);
         boolean online = networkService.isConnected();
-        boolean loose = exe.isPresent() && Updater.looseCopy(exe.get(), System.getenv("LOCALAPPDATA"));
+        boolean loose = exe.isPresent() && Updater.looseCopy();
         Label how = new Label("São " + Math.round(release.size() / 1048576.0) + " MB. Depois de baixar, o programa salva tudo, "
                 + "fecha, instala e abre de novo. Suas mesas, fichas e preferências continuam."
                 + (online ? "\n\nVocê está numa mesa online: atualizar agora desconecta você"
                 + (networkService.isGm() ? " (se a mesa está aberta neste computador, ela fecha pra todos)" : "")
                 + ". Todos precisam ficar na mesma versão." : "")
-                + (loose ? "\n\nEste Customizr é uma cópia numa pasta, não o instalado: o novo vai ser instalado à parte e "
-                + "passa a abrir pelo menu Iniciar. Os atalhos desta pasta continuam abrindo a cópia antiga." : "")
+                + (loose ? "\n\nEste Customizr é uma cópia montada numa pasta e não se atualiza sozinho. Monte de novo "
+                + "(\"git pull\" e \"criar-launcher.cmd\") ou use o Customizr instalado." : "")
                 + (exe.isEmpty() ? "\n\nEste programa não está rodando pelo Customizr.exe: use \"Ver no GitHub\"." : ""));
         how.setWrapText(true);
         how.setMinHeight(Region.USE_PREF_SIZE);
@@ -1499,7 +1499,7 @@ public class Main extends Application {
                 javafx.scene.control.ButtonBar.ButtonData.LEFT);
         d.getDialogPane().getButtonTypes().addAll(page, install, javafx.scene.control.ButtonType.CANCEL);
         javafx.scene.Node installButton = d.getDialogPane().lookupButton(install);
-        installButton.setDisable(exe.isEmpty());
+        installButton.setDisable(exe.isEmpty() || loose);
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         java.nio.file.Path[] ready = {null};
         installButton.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
@@ -1561,7 +1561,7 @@ public class Main extends Application {
             Updater.installAfterExit(installer, version, exe);
         } catch (IOException | RuntimeException ex) {
             showError("Não deu pra começar a instalação: " + ex.getMessage()
-                    + ".\nO instalador baixado está em " + installer + ": feche o Customizr e abra ele com dois cliques.");
+                    + ".\nNada foi mudado. Dá pra baixar o instalador à mão no GitHub (Releases).");
             return;
         }
         // se alguma janela ou conexao segurar o programa aberto, fecha mesmo assim (ja esta tudo salvo)

@@ -32,8 +32,8 @@ class UpdaterTest {
 
     private static String good(int build) throws Exception {
         String v = "1.0." + build;
-        return release("mesa-v" + v, "Customizr-" + v + ".exe",
-                "https://github.com/Lionel-Rocha/customizr/releases/download/mesa-v" + v + "/Customizr-" + v + ".exe",
+        return release("mesa-v" + v, "Customizr-" + v + ".msi",
+                "https://github.com/Lionel-Rocha/customizr/releases/download/mesa-v" + v + "/Customizr-" + v + ".msi",
                 "\"sha256:" + sha(FILE) + "\"", "\"draft\":false,\"prerelease\":false");
     }
 
@@ -50,15 +50,15 @@ class UpdaterTest {
     @Test
     void ignoresAnythingOutOfThePattern() throws Exception {
         String ok = "\"draft\":false,\"prerelease\":false", digest = "\"sha256:" + sha(FILE) + "\"";
-        String url = "https://github.com/Lionel-Rocha/customizr/releases/download/mesa-v1.0.5/Customizr-1.0.5.exe";
+        String url = "https://github.com/Lionel-Rocha/customizr/releases/download/mesa-v1.0.5/Customizr-1.0.5.msi";
         String[] bad = {
-                release("v2.0", "Customizr-1.0.5.exe", url, digest, ok),
-                release("mesa-v1.0.5", "Customizr-1.0.5.exe", "https://exemplo.com/Customizr-1.0.5.exe", digest, ok),
-                release("mesa-v1.0.5", "Customizr-1.0.5.exe", url.replace("Lionel-Rocha", "outra"), digest, ok),
-                release("mesa-v1.0.5", "Customizr-1.0.5.exe", url, "null", ok),
+                release("v2.0", "Customizr-1.0.5.msi", url, digest, ok),
+                release("mesa-v1.0.5", "Customizr-1.0.5.msi", "https://exemplo.com/Customizr-1.0.5.msi", digest, ok),
+                release("mesa-v1.0.5", "Customizr-1.0.5.msi", url.replace("Lionel-Rocha", "outra"), digest, ok),
+                release("mesa-v1.0.5", "Customizr-1.0.5.msi", url, "null", ok),
                 release("mesa-v1.0.5", "virus.exe", url, digest, ok),
-                release("mesa-v1.0.5", "Customizr-1.0.5.exe", url, digest, "\"draft\":true,\"prerelease\":false"),
-                release("mesa-v1.0.5", "Customizr-1.0.5.exe", url, digest, "\"draft\":false,\"prerelease\":true"),
+                release("mesa-v1.0.5", "Customizr-1.0.5.msi", url, digest, "\"draft\":true,\"prerelease\":false"),
+                release("mesa-v1.0.5", "Customizr-1.0.5.msi", url, digest, "\"draft\":false,\"prerelease\":true"),
                 "{}", "1"};
         for (String b : bad) assertFalse(Updater.parse("[" + b + "]").orElseThrow().published(), b);
         assertTrue(Updater.parse("{\"message\":\"API rate limit exceeded\"}").isEmpty());
@@ -104,8 +104,12 @@ class UpdaterTest {
         assertTrue(UpdateCheck.parseLocal(f).isPresent(), "o aviso antigo le o mesmo arquivo");
         Files.writeString(f, "a".repeat(40) + " 2026-11-26T14:14:18-03:00\r\n");
         assertTrue(Updater.parseLocalVersion(f).isEmpty(), "programa montado antes do atualizador");
-        assertTrue(Updater.looseCopy(Path.of("D:/mesa/Customizr/Customizr.exe"), "C:/Users/a/AppData/Local"));
-        assertFalse(Updater.looseCopy(Path.of("C:/Users/a/AppData/Local/Customizr/Customizr.exe"), "C:/Users/a/AppData/Local"));
+        assertFalse(Updater.parseLoose(f), "instalado, em qualquer pasta");
+        Files.writeString(f, "a".repeat(40) + " 2026-11-26T14:14:18-03:00 1.0.72 pasta\r\n");
+        assertTrue(Updater.parseLoose(f), "montado pelo criar-launcher: nao mexe na instalada");
+        assertEquals("1.0.72", Updater.parseLocalVersion(f).orElseThrow());
+        assertTrue(Updater.script("1.0.9").contains("Customizr-1.0.9.msi\" /passive /norestart INSTALLDIR=\"%CZ_PASTA%\""),
+                "atualiza na pasta onde ele ja esta");
         assertTrue(Updater.script("1.0.9").chars().allMatch(c -> c < 128), "o .cmd nao pode ter acento");
     }
 

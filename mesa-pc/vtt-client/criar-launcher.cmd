@@ -53,7 +53,8 @@ copy /y "target\lib\*.jar" "target\dist\lib\" >nul
 rem versao: o commit e a data deste programa (o aviso de "versao nova" compara com o GitHub)
 set "BUILD=0"
 for /f %%C in ('git -C "%~dp0." rev-list --count HEAD -- . 2^>nul') do set "BUILD=%%C"
-git -C "%~dp0." log -1 --format="%%H %%cI 1.0.!BUILD!" -- . > "target\dist\versao.txt" 2>nul
+rem ("pasta" = copia solta: o atualizador nao mexe nela)
+git -C "%~dp0." log -1 --format="%%H %%cI 1.0.!BUILD! pasta" -- . > "target\dist\versao.txt" 2>nul
 
 echo [3/4] Criando o Customizr.exe ^(leva um minutinho^)...
 if exist "%OUT%\Customizr\Customizr.exe" rmdir /s /q "%OUT%\Customizr"

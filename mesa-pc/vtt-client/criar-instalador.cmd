@@ -72,9 +72,30 @@ git -C "%~dp0." log -1 --format="%%H %%cI %VERSION%" -- . > "target\dist\versao.
 
 echo [3/3] Criando o instalador ^(leva alguns minutos^)...
 if not exist "%OUT%" mkdir "%OUT%"
-if exist "%OUT%\Customizr-%VERSION%.exe" del /q "%OUT%\Customizr-%VERSION%.exe"
+rem o .exe e pra quem instala na mao; o .msi (so com /msi) e o que o atualizador do programa usa
+call :build exe
+if errorlevel 1 goto failed
+if /i not "%~2"=="/msi" goto built
+call :build msi
+if errorlevel 1 goto failed
+:built
+
+echo.
+echo Pronto: %OUT%\Customizr-%VERSION%.exe
+echo Mande esse arquivo pra quem vai jogar. Dois cliques e "Avancar".
+if /i not "%~1"=="/semparar" pause
+exit /b 0
+
+:failed
+echo [ERRO] O jpackage falhou. Veja as mensagens acima.
+if /i not "%~1"=="/semparar" pause
+exit /b 1
+
+rem ---- :build <exe ou msi>
+:build
+if exist "%OUT%\Customizr-%VERSION%.%~1" del /q "%OUT%\Customizr-%VERSION%.%~1"
 rem upgrade-uuid FIXO: e por ele que o Windows sabe que a versao nova substitui a antiga (nunca troque)
-"%JAVA_HOME%\bin\jpackage.exe" --type exe --name Customizr --dest "%OUT%" ^
+"%JAVA_HOME%\bin\jpackage.exe" --type %~1 --name Customizr --dest "%OUT%" ^
     --input "target\dist" --main-jar customizr.jar --main-class com.vttcaseiro.app.Launcher ^
     --icon "src\main\resources\icons\customizr.ico" --app-version %VERSION% --vendor Customizr ^
     --description "Customizr - mesa virtual de RPG" ^
@@ -83,17 +104,7 @@ rem upgrade-uuid FIXO: e por ele que o Windows sabe que a versao nova substitui 
     --win-per-user-install --win-dir-chooser --win-menu --win-menu-group Customizr ^
     --win-shortcut --win-shortcut-prompt ^
     --win-upgrade-uuid 79ec7380-1563-454a-8504-48ad68f64ec5
-if errorlevel 1 (
-    echo [ERRO] O jpackage falhou. Veja as mensagens acima.
-    if /i not "%~1"=="/semparar" pause
-    exit /b 1
-)
-
-echo.
-echo Pronto: %OUT%\Customizr-%VERSION%.exe
-echo Mande esse arquivo pra quem vai jogar. Dois cliques e "Avancar".
-if /i not "%~1"=="/semparar" pause
-exit /b 0
+exit /b %ERRORLEVEL%
 
 rem ---- :check <pasta> -> define FOUND se for um JDK 25+
 :check

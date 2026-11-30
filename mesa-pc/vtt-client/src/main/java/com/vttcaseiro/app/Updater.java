@@ -115,7 +115,7 @@ public final class Updater {
             String tag = o.get("tag_name").getAsString();
             Matcher m = TAG.matcher(tag);
             if (!m.matches()) return null;
-            String version = m.group(1), file = "Customizr-" + version + ".exe";
+            String version = m.group(1), file = "Customizr-" + version + ".msi"; // o .exe e pra quem instala na mao
             for (JsonElement el : o.getAsJsonArray("assets")) {
                 JsonObject a = el.getAsJsonObject();
                 if (!file.equals(a.get("name").getAsString())) continue;
@@ -148,7 +148,7 @@ public final class Updater {
     public static void cleanUp(Path dir) {
         if (!Files.isDirectory(dir)) return;
         try (Stream<Path> files = Files.list(dir)) {
-            files.filter(p -> p.getFileName().toString().matches("Customizr-1\\.0\\.\\d+\\.exe(\\.parte)?")).forEach(p -> {
+            files.filter(p -> p.getFileName().toString().matches("Customizr-1\\.0\\.\\d+\\.msi(\\.parte)?")).forEach(p -> {
                 try {
                     Files.deleteIfExists(p);
                 } catch (IOException ex) {
@@ -198,8 +198,8 @@ public final class Updater {
     }
 
     static Path save(InputStream in, Release r, Path dir, DoubleConsumer progress, BooleanSupplier cancelled) throws IOException {
-        Path target = dir.resolve("Customizr-" + r.version + ".exe");
-        Path part = dir.resolve("Customizr-" + r.version + ".exe.parte");
+        Path target = dir.resolve("Customizr-" + r.version + ".msi");
+        Path part = dir.resolve("Customizr-" + r.version + ".msi.parte");
         boolean ok = false;
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
@@ -237,27 +237,37 @@ public final class Updater {
         return p == null || p.isBlank() ? Optional.empty() : Optional.of(Path.of(p));
     }
 
-    /** Este programa e uma copia solta (pasta montada pelo criar-launcher), e nao a instalada? */
-    public static boolean looseCopy(Path exe, String localAppData) {
-        return localAppData != null && !localAppData.isBlank()
-                && !exe.toAbsolutePath().startsWith(Path.of(localAppData).toAbsolutePath());
+    /**
+     * Este programa e uma copia solta (montada pelo criar-launcher, que marca "pasta" no versao.txt), e nao a
+     * instalada? Ela nao se atualiza sozinha: mexeria na instalada, que pode estar em outra pasta.
+     */
+    public static boolean looseCopy() {
+        try {
+            Path jar = Path.of(Updater.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return parseLoose(jar.resolveSibling("versao.txt"));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    static boolean parseLoose(Path file) throws IOException {
+        return Files.exists(file) && java.util.List.of(Files.readString(file, StandardCharsets.UTF_8).strip().split("\\s+"))
+                .contains("pasta");
     }
 
     /**
-     * O que roda depois que o programa fecha: espera ele sair, instala (com barra de progresso) e abre o novo. Se a
-     * instalacao falhar ou for cancelada, abre o de antes. Os caminhos chegam como parametros (nome de usuario com
-     * acento dentro de um .cmd daria errado).
+     * O que roda depois que o programa fecha: espera ele sair, instala NA MESMA PASTA (com barra de progresso) e abre
+     * de novo. Sem dizer a pasta, o Windows levaria o programa pra pasta padrao. E o .msi, e nao o .exe: o .exe nao
+     * repassa pasta com espaco no nome. Se a instalacao falhar ou for cancelada, abre o de antes. Os caminhos chegam por variaveis de ambiente (acento
+     * dentro de um .cmd, ou & num parametro, daria errado).
      */
     static String script(String version) {
         return String.join("\r\n",
                 "@echo off",
                 "setlocal",
-                "set \"ALVO=%~1\"",
-                "set \"ANTIGO=%~2\"",
-                "set \"NOVO=%LOCALAPPDATA%\\Customizr\\Customizr.exe\"",
                 "set /a N=0",
                 ":espera",
-                "\"%SystemRoot%\\System32\\tasklist.exe\" /nh /fi \"PID eq %ALVO%\" 2>nul | \"%SystemRoot%\\System32\\find.exe\" \" %ALVO% \" >nul",
+                "\"%SystemRoot%\\System32\\tasklist.exe\" /nh /fi \"PID eq %CZ_PID%\" 2>nul | \"%SystemRoot%\\System32\\find.exe\" \" %CZ_PID% \" >nul",
                 "if errorlevel 1 goto instala",
                 "set /a N+=1",
                 "if %N% GEQ 120 exit /b 1",
@@ -265,26 +275,28 @@ public final class Updater {
                 "goto espera",
                 ":instala",
                 "\"%SystemRoot%\\System32\\ping.exe\" -n 3 127.0.0.1 >nul",
-                "\"%~dp0Customizr-" + version + ".exe\" /passive /norestart",
+                "start \"\" /wait \"%SystemRoot%\\System32\\msiexec.exe\" /i \"%~dp0Customizr-" + version
+                        + ".msi\" /passive /norestart INSTALLDIR=\"%CZ_PASTA%\"",
                 "set \"RC=%ERRORLEVEL%\"",
                 "if \"%RC%\"==\"3010\" set \"RC=0\"",
-                "if \"%RC%\"==\"0\" if exist \"%NOVO%\" (",
-                "  start \"\" \"%NOVO%\"",
-                "  exit /b 0",
-                ")",
-                "if exist \"%ANTIGO%\" start \"\" \"%ANTIGO%\"",
+                "echo resultado %RC%",
+                "if exist \"%CZ_PROGRAMA%\" start \"\" \"%CZ_PROGRAMA%\"",
                 "exit /b %RC%",
                 "");
     }
 
     /** Deixa a troca esperando este programa fechar (chamar depois de salvar tudo e logo antes de sair). */
-    public static void installAfterExit(Path installer, String version, Path oldExe) throws IOException {
+    public static void installAfterExit(Path installer, String version, Path exe) throws IOException {
         Path script = installer.resolveSibling("atualizar.cmd");
         Files.writeString(script, script(version), StandardCharsets.US_ASCII);
-        new ProcessBuilder("cmd.exe", "/d", "/c", "atualizar.cmd", String.valueOf(ProcessHandle.current().pid()), oldExe.toString())
+        // com o ponto na frente: ha Windows configurado pra nao procurar programas na pasta atual
+        ProcessBuilder pb = new ProcessBuilder("cmd.exe", "/d", "/c", ".\\atualizar.cmd")
                 .directory(script.getParent().toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.to(script.resolveSibling("atualizar.log").toFile()))
-                .start();
+                .redirectOutput(ProcessBuilder.Redirect.to(script.resolveSibling("atualizar.log").toFile()));
+        pb.environment().put("CZ_PID", String.valueOf(ProcessHandle.current().pid()));
+        pb.environment().put("CZ_PROGRAMA", exe.toAbsolutePath().toString());
+        pb.environment().put("CZ_PASTA", exe.toAbsolutePath().getParent().toString());
+        pb.start();
     }
 }

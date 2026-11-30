@@ -1026,18 +1026,18 @@ houver um mais novo, aparece o botão **"Atualizar"** no alto, com o que mudou. 
 
 1. baixa o instalador (com a porcentagem; dá pra cancelar), só das Releases do repositório do Customizr, por https;
 2. confere o tamanho e o **SHA-256** publicados; se algo não bater, o arquivo é apagado e nada muda;
-3. salva tudo como ao fechar (cena, fichas, Campanha), fecha, instala e **abre o programa novo**. Se a instalação
+3. salva tudo como ao fechar (cena, fichas, Campanha), fecha, instala **na mesma pasta onde ele já está** e abre de
+   novo. Se a instalação
    falhar ou for cancelada, abre o de antes.
 
 Mesas, fichas e preferências continuam. Numa mesa online, ele avisa antes que atualizar desconecta. O SHA-256 garante
 que o arquivo é o publicado no repositório; não é assinatura digital. O Customizr montado em pasta
-(`criar-launcher.cmd`) também atualiza, mas o novo é instalado à parte, e os atalhos da pasta continuam abrindo a
-cópia antiga. O aviso pode ser desligado na própria janela. Rodando direto do código, não aparece nada. O botão só
+(`criar-launcher.cmd`) avisa, mas não se atualiza sozinho: monte de novo ou use o instalado. O aviso pode ser desligado na própria janela. Rodando direto do código, não aparece nada. O botão só
 existe pra quem já tem uma versão com atualizador: a primeira ainda precisa ser instalada à mão.
 
 **Publicar uma versão** (quem cuida do programa): envie o código pra `seccond-branch` e rode `publicar-versao.cmd`.
 Ele cria a etiqueta `mesa-v1.0.N`, e o GitHub (`.github/workflows/instalador.yml`) testa, monta e publica o
-instalador, que é **público**. Um envio comum de código não publica nada. Enquanto não houver nenhum instalador
+instalador, que é **público**: o `.exe` pra instalar à mão e o `.msi` que o botão "Atualizar" usa. Um envio comum de código não publica nada. Enquanto não houver nenhum instalador
 publicado, vale o aviso antigo: botão **"Versão nova"** quando há mudança no código.
 
 **Conteúdo dos livros**: o instalador publicado nunca leva `resources/seed` (a pasta fica fora do repositório, e o
