@@ -27,7 +27,7 @@ public final class AzgaarJson {
     public record Geometry(int[][] cellVertices, int[][] cellNeighbors, double[] cellX, double[] cellY, int[] height,
                            int[] biome, int[] state, double[] vertexX, double[] vertexY, String[] biomeColors,
                            String[] stateColors, List<double[]> statePoles, List<String> stateNames, List<Integer> stateIds,
-                           List<River> rivers, List<Route> routes) {
+                           List<River> rivers, List<Route> routes, AzgaarClimate.Data climate, List<Icon> icons) {
         public int cells() {
             return height.length;
         }
@@ -35,8 +35,12 @@ public final class AzgaarJson {
         /** A mesma geometria com outras cores (por numero do reino) e nomes dos reinos (na ordem de stateIds). */
         public Geometry withStates(String[] colors, List<String> names) {
             return new Geometry(cellVertices, cellNeighbors, cellX, cellY, height, biome, state, vertexX, vertexY, biomeColors,
-                    colors, statePoles, names, stateIds, rivers, routes);
+                    colors, statePoles, names, stateIds, rivers, routes, climate, icons);
         }
+    }
+
+    /** Simbolo de relevo posto no gerador ("mount", "conifer"...): canto (x, y) e lado, em pixels do mapa. So no .map. */
+    public record Icon(String type, double x, double y, double size) {
     }
 
     public record River(int[] cells, double discharge, String name) {
@@ -67,7 +71,9 @@ public final class AzgaarJson {
         JsonElement biomes = null;
         List<int[]> cellV = new ArrayList<>(), cellC = new ArrayList<>();
         List<double[]> cellP = new ArrayList<>();
-        List<Integer> cellH = new ArrayList<>(), cellB = new ArrayList<>(), cellS = new ArrayList<>();
+        List<Integer> cellH = new ArrayList<>(), cellB = new ArrayList<>(), cellS = new ArrayList<>(), cellG = new ArrayList<>();
+        List<Integer> gridTemp = new ArrayList<>(), gridPrec = new ArrayList<>();
+        JsonObject coords = null;
         List<double[]> vertP = new ArrayList<>();
         try (JsonReader r = new JsonReader(in)) {
             r.setStrictness(com.google.gson.Strictness.LENIENT);
@@ -78,6 +84,8 @@ public final class AzgaarJson {
                 switch (key) {
                     case "info" -> info = obj(JsonParser.parseReader(r));
                     case "settings" -> settings = obj(JsonParser.parseReader(r));
+                    case "mapCoordinates" -> coords = obj(JsonParser.parseReader(r));
+                    case "grid" -> readGrid(r, gridTemp, gridPrec);
                     case "notes" -> notes = arr(JsonParser.parseReader(r));
                     case "nameBases" -> nameBases = arr(JsonParser.parseReader(r));
                     case "pack" -> {
@@ -85,7 +93,7 @@ public final class AzgaarJson {
                         while (r.hasNext()) {
                             String pk = r.nextName();
                             switch (pk) {
-                                case "cells" -> readCells(r, cellV, cellC, cellP, cellH, cellB, cellS);
+                                case "cells" -> readCells(r, cellV, cellC, cellP, cellH, cellB, cellS, cellG);
                                 case "vertices" -> readVertices(r, vertP);
                                 case "states" -> states = arr(JsonParser.parseReader(r));
                                 case "burgs" -> burgs = arr(JsonParser.parseReader(r));
@@ -152,51 +160,130 @@ public final class AzgaarJson {
                 vx[i] = p == null ? 0 : p[0];
                 vy[i] = p == null ? 0 : p[1];
             }
-            List<double[]> poles = new ArrayList<>();
-            List<String> names = new ArrayList<>();
-            List<Integer> ids = new ArrayList<>();
-            int maxState = 0;
-            for (JsonElement el : states) if (el.isJsonObject()) maxState = Math.max(maxState, Json.intOr(el.getAsJsonObject(), "i", 0));
-            String[] stateColors = new String[maxState + 1];
-            for (JsonElement el : states) {
-                if (!el.isJsonObject()) continue;
-                JsonObject st = el.getAsJsonObject();
-                int i = Json.intOr(st, "i", 0);
-                if (i <= 0 || st.has("removed")) continue;
-                stateColors[i] = Json.str(st, "color");
-                JsonArray pole = Json.arr(st, "pole");
-                if (pole.size() == 2 && isNum(pole.get(0)) && isNum(pole.get(1)) && Json.str(st, "name") != null) {
-                    poles.add(new double[]{pole.get(0).getAsDouble(), pole.get(1).getAsDouble()});
-                    names.add(Json.str(st, "name"));
-                    ids.add(i);
+            int[] temp = null, prec = null;
+            if (!gridTemp.isEmpty()) {
+                temp = new int[n];
+                prec = new int[n];
+                for (int i = 0; i < n && temp != null; i++) {
+                    int cell = cellG.get(i);
+                    if (cell < 0 || cell >= gridTemp.size() || gridTemp.get(cell) == null) {
+                        temp = null; // sem temperatura em alguma celula: fica sem clima (melhor que inventar 0 grau)
+                    } else {
+                        temp[i] = gridTemp.get(cell);
+                        prec[i] = gridPrec.get(cell);
+                    }
                 }
             }
-            List<River> riverList = new ArrayList<>();
-            for (JsonElement el : rivers) {
-                if (!el.isJsonObject()) continue;
-                JsonArray cs = Json.arr(el.getAsJsonObject(), "cells");
-                int[] cells = new int[cs.size()];
-                for (int i = 0; i < cs.size(); i++) cells[i] = cs.get(i).isJsonPrimitive() ? cs.get(i).getAsInt() : -1;
-                Double dis = Json.num(el.getAsJsonObject(), "discharge");
-                riverList.add(new River(cells, dis == null ? 10 : dis, Json.str(el.getAsJsonObject(), "name")));
-            }
-            List<Route> routeList = new ArrayList<>();
-            for (JsonElement el : routes) {
-                if (!el.isJsonObject()) continue;
-                JsonArray pts = Json.arr(el.getAsJsonObject(), "points");
-                double[] xs = new double[pts.size()], ys = new double[pts.size()];
-                for (int i = 0; i < pts.size(); i++) {
-                    JsonArray pt = pts.get(i).isJsonArray() ? pts.get(i).getAsJsonArray() : null;
-                    if (pt == null || pt.size() < 2 || !isNum(pt.get(0)) || !isNum(pt.get(1))) continue; // ponto sem numero: pula
-                    xs[i] = pt.get(0).getAsDouble();
-                    ys[i] = pt.get(1).getAsDouble();
-                }
-                routeList.add(new Route(Json.str(el.getAsJsonObject(), "group"), xs, ys));
-            }
-            geo = new Geometry(cellV.toArray(new int[0][]), cellC.toArray(new int[0][]), cx, cy, h, b, s, vx, vy,
-                    biomeColors(biomes), stateColors, poles, names, ids, riverList, routeList);
+            Double exponent = settings == null ? null : Json.num(settings, "heightExponent");
+            if (exponent == null && settings != null) exponent = Json.num(settings, "options.map.units.height.exponent");
+            geo = geometry(cellV.toArray(new int[0][]), cellC.toArray(new int[0][]), cx, cy, h, b, s, vx, vy, biomes,
+                    states, rivers, routes, climate(temp, prec, biomes, exponent, coords), List.of());
         }
         return new Result(world, geo, AzgaarNames.read(nameBases, cultures));
+    }
+
+    /** Clima do mundo, ou null se o arquivo nao trouxe a temperatura. */
+    static AzgaarClimate.Data climate(int[] temp, int[] prec, JsonElement biomes, Double exponent, JsonObject coords) {
+        if (temp == null || prec == null) return null;
+        Double n = coords == null ? null : Json.num(coords, "latN"), s = coords == null ? null : Json.num(coords, "latS");
+        return new AzgaarClimate.Data(temp, prec, biomeNames(biomes), exponent == null ? 2 : exponent,
+                n == null ? 60 : n, s == null ? 20 : s);
+    }
+
+    static String[] biomeNames(JsonElement biomes) {
+        List<String> out = new ArrayList<>();
+        if (biomes != null && biomes.isJsonArray()) {
+            for (JsonElement el : biomes.getAsJsonArray()) out.add(el.isJsonObject() ? Json.str(el.getAsJsonObject(), "name") : null);
+        } else if (biomes != null && biomes.isJsonObject()) {
+            for (JsonElement el : Json.arr(biomes.getAsJsonObject(), "name")) out.add(el.isJsonPrimitive() ? el.getAsString() : null);
+        }
+        return out.isEmpty() ? AzgaarClimate.DEFAULT_BIOMES : out.toArray(new String[0]);
+    }
+
+    /** Junta as celulas com as cores e polos dos reinos, os rios e as estradas (as listas sao iguais no JSON e no .map). */
+    static Geometry geometry(int[][] cellV, int[][] cellC, double[] cx, double[] cy, int[] h, int[] b, int[] s,
+                             double[] vx, double[] vy, JsonElement biomes, JsonArray states, JsonArray rivers,
+                             JsonArray routes, AzgaarClimate.Data climate, List<Icon> icons) {
+        List<double[]> poles = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<Integer> ids = new ArrayList<>();
+        int maxState = 0;
+        for (JsonElement el : states) if (el.isJsonObject()) maxState = Math.max(maxState, Json.intOr(el.getAsJsonObject(), "i", 0));
+        String[] stateColors = new String[maxState + 1];
+        for (JsonElement el : states) {
+            if (!el.isJsonObject()) continue;
+            JsonObject st = el.getAsJsonObject();
+            int i = Json.intOr(st, "i", 0);
+            if (i <= 0 || st.has("removed")) continue;
+            stateColors[i] = Json.str(st, "color");
+            JsonArray pole = Json.arr(st, "pole");
+            if (pole.size() == 2 && isNum(pole.get(0)) && isNum(pole.get(1)) && Json.str(st, "name") != null) {
+                poles.add(new double[]{pole.get(0).getAsDouble(), pole.get(1).getAsDouble()});
+                names.add(Json.str(st, "name"));
+                ids.add(i);
+            }
+        }
+        List<River> riverList = new ArrayList<>();
+        for (JsonElement el : rivers) {
+            if (!el.isJsonObject()) continue;
+            JsonArray cs = Json.arr(el.getAsJsonObject(), "cells");
+            int[] cells = new int[cs.size()];
+            for (int i = 0; i < cs.size(); i++) cells[i] = cs.get(i).isJsonPrimitive() ? cs.get(i).getAsInt() : -1;
+            Double dis = Json.num(el.getAsJsonObject(), "discharge");
+            riverList.add(new River(cells, dis == null ? 10 : dis, Json.str(el.getAsJsonObject(), "name")));
+        }
+        List<Route> routeList = new ArrayList<>();
+        for (JsonElement el : routes) {
+            if (!el.isJsonObject()) continue;
+            JsonArray pts = Json.arr(el.getAsJsonObject(), "points");
+            double[] xs = new double[pts.size()], ys = new double[pts.size()];
+            for (int i = 0; i < pts.size(); i++) {
+                JsonArray pt = pts.get(i).isJsonArray() ? pts.get(i).getAsJsonArray() : null;
+                if (pt == null || pt.size() < 2 || !isNum(pt.get(0)) || !isNum(pt.get(1))) continue; // ponto sem numero: pula
+                xs[i] = pt.get(0).getAsDouble();
+                ys[i] = pt.get(1).getAsDouble();
+            }
+            routeList.add(new Route(Json.str(el.getAsJsonObject(), "group"), xs, ys));
+        }
+        return new Geometry(cellV, cellC, cx, cy, h, b, s, vx, vy,
+                biomeColors(biomes), stateColors, poles, names, ids, riverList, routeList, climate, icons);
+    }
+
+    /** So a temperatura e a chuva de cada celula da grade (o resto da grade e grande e nao e usado). */
+    private static void readGrid(JsonReader r, List<Integer> temp, List<Integer> prec) throws IOException {
+        if (r.peek() != JsonToken.BEGIN_OBJECT) {
+            r.skipValue();
+            return;
+        }
+        r.beginObject();
+        while (r.hasNext()) {
+            if (!"cells".equals(r.nextName()) || r.peek() != JsonToken.BEGIN_ARRAY) {
+                r.skipValue();
+                continue;
+            }
+            r.beginArray();
+            while (r.hasNext()) {
+                if (r.peek() != JsonToken.BEGIN_OBJECT) {
+                    r.skipValue();
+                    continue;
+                }
+                Integer t = null;
+                int p = 0;
+                r.beginObject();
+                while (r.hasNext()) {
+                    switch (r.nextName()) {
+                        case "temp" -> t = intValue(r);
+                        case "prec" -> p = intValue(r);
+                        default -> r.skipValue();
+                    }
+                }
+                r.endObject();
+                temp.add(t);
+                prec.add(p);
+            }
+            r.endArray();
+        }
+        r.endObject();
     }
 
     /** Cores dos biomas: lista de objetos {color} (versoes novas) ou {color: [...]} (antigas). */
@@ -217,12 +304,12 @@ public final class AzgaarJson {
     }
 
     private static void readCells(JsonReader r, List<int[]> cellV, List<int[]> cellC, List<double[]> cellP, List<Integer> cellH,
-                                  List<Integer> cellB, List<Integer> cellS) throws IOException {
+                                  List<Integer> cellB, List<Integer> cellS, List<Integer> cellG) throws IOException {
         r.beginArray();
         while (r.hasNext()) {
             int[] v = null, c = null;
             double[] p = null;
-            int h = 0, b = 0, s = 0;
+            int h = 0, b = 0, s = 0, g = -1;
             r.beginObject();
             while (r.hasNext()) {
                 switch (r.nextName()) {
@@ -232,6 +319,7 @@ public final class AzgaarJson {
                     case "h" -> h = intValue(r);
                     case "biome" -> b = intValue(r);
                     case "state" -> s = intValue(r);
+                    case "g" -> g = intValue(r);
                     default -> r.skipValue();
                 }
             }
@@ -242,6 +330,7 @@ public final class AzgaarJson {
             cellH.add(h);
             cellB.add(b);
             cellS.add(s);
+            cellG.add(g);
         }
         r.endArray();
     }
@@ -313,7 +402,7 @@ public final class AzgaarJson {
     }
 
     /** Numero de verdade (o JSON pode trazer null num ponto). */
-    private static boolean isNum(com.google.gson.JsonElement e) {
+    static boolean isNum(com.google.gson.JsonElement e) {
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber();
     }
 }

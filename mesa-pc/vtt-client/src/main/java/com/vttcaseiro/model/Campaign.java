@@ -260,6 +260,8 @@ public class Campaign {
         public int minuteOfDay = 8 * 60;
         /** A luz da cena acompanha a hora (dia claro, entardecer/amanhecer em penumbra, noite escura). */
         public boolean lightFollowsClock;
+        /** De que lugar do mundo veio o clima das estacoes ("" = o padrao ou posto na mao). */
+        public String climatePlace = "";
         public List<CalendarEvent> events = new ArrayList<>();
 
         public String timeText() {
@@ -375,9 +377,30 @@ public class Campaign {
             return phases[Math.min(7, pos * 8 / cycle)];
         }
 
+        /** O tempo de um dia: ceu ("chuva forte"), minima, maxima e vento. */
+        public record DayWeather(String sky, int low, int high, String wind) {
+            public String text() {
+                return sky + ", " + low + " a " + high + " °C, " + wind;
+            }
+
+            /** O efeito animado de mapa que combina com esse ceu (SceneModel.WEATHERS; "" = nenhum). */
+            public String mapEffect() {
+                if (sky.startsWith("neve") || sky.equals("nevasca")) return "neve";
+                if (sky.equals("tempestade")) return "tempestade";
+                if (sky.startsWith("chuva") || sky.equals("garoa")) return "chuva";
+                return sky.startsWith("neblina") ? "neblina" : "";
+            }
+        }
+
         /** Clima do dia, sempre o mesmo pra mesma data (semente da campanha). */
         public String weather() {
             Season s = season();
+            return (s == null ? "" : s.name + ": ") + weatherIn(s).text()
+                    + ". " + moonName + ": " + moonPhase().toLowerCase() + ".";
+        }
+
+        /** O tempo de hoje numa estacao (a do calendario, ou a mesma com o clima de outro lugar). */
+        public DayWeather weatherIn(Season s) {
             Random r = new Random(seed * 31 + day);
             int min = s == null ? 15 : s.tempMin;
             int max = s == null ? 28 : Math.max(s.tempMin, s.tempMax);
@@ -396,8 +419,7 @@ public class Campaign {
             String[] winds = {"sem vento", "brisa leve", "brisa leve", "vento moderado", "vento forte"};
             String wind = winds[r.nextInt(winds.length)];
             if (sky.equals("tempestade") && r.nextBoolean()) wind = "ventania";
-            return (s == null ? "" : s.name + ": ") + sky + ", " + low + " a " + high + " °C, " + wind
-                    + ". " + moonName + ": " + moonPhase().toLowerCase() + ".";
+            return new DayWeather(sky, low, high, wind);
         }
     }
 
@@ -545,6 +567,7 @@ public class Campaign {
             c.calendar = hidden;
         }
         c.getCalendar().notes = "";
+        c.getCalendar().climatePlace = ""; // pode ser um lugar que os jogadores ainda nao conhecem
         if (c.getCalendar().events != null) {
             c.getCalendar().events.removeIf(e -> !e.visible);
             c.getCalendar().events.forEach(e -> e.notes = "");

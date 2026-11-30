@@ -223,13 +223,24 @@ no mapa vazio):
   historia e as notas pro Diario.
 - **Watabou - cidades, vilas, cavernas etc.**: exporte como **PNG** e escolha a
   opcao de imagem.
-- **Azgaar - mundo** (o melhor jeito), de dois jeitos:
-  - **JSON "Full"** (no gerador: Export > JSON > Full): o Customizr **desenha o mapa sozinho** a partir dos dados
-    (relevo e biomas, ou político com a cor de cada reino), com costa, fronteiras, rios, estradas, cidades e nomes
-    dos reinos. Não precisa do PNG, e a região de perto é redesenhada, então fica nítida.
-  - **`.map`** (no gerador: Save): o `.map` não traz o desenho, então escolha também o **PNG** do mesmo mundo
-    (Export > PNG). Dá pra usar o PNG com o JSON também, se preferir o visual do gerador.
+- **Azgaar - mundo** (o melhor jeito): o **`.map`** (no gerador: Save) ou o **JSON "Full"** (Export > JSON > Full).
+  Dos dois o Customizr **desenha o mapa sozinho**, com costa, fronteiras, rios, estradas, cidades e nomes dos
+  reinos, sem precisar do PNG (dá pra usar o PNG, se preferir o visual do gerador). A região de perto é
+  redesenhada, então fica nítida. O `.map` traz também os **símbolos de relevo** que você pôs no gerador; sem eles
+  (JSON e versões antigas) os símbolos saem do bioma e da altura. Se um `.map` vier num formato que não dá pra
+  montar, ele pede o PNG, como antes. Desenhos (dá pra trocar depois em "Editar mundo"):
+  - **Relevo, com montanhas e florestas** (sombra dos morros e símbolos de montanha, colina, árvores, deserto e
+    pântano) ou **sem os símbolos**;
+  - **Político**, com a cor de cada reino;
+  - **Temperatura** e **Chuva**, com a escala de cores.
   Vem tudo que o gerador sabe do mundo:
+  - **clima de cada lugar**: no mapa do mundo (ou numa região dele), o botão **Clima** no cartão de um pin mostra
+    bioma, altitude, temperatura média, chuva, como é cada estação ali e o tempo de hoje. Dali dá pra **usar no
+    calendário** (as estações da Campanha ficam com a temperatura e a chuva do lugar; desfaz com Ctrl+Z), **pôr o
+    tempo de hoje no mapa** (chuva, neve, tempestade ou neblina, pra todos) ou **contar pra mesa**. Também em
+    Mundo > Cenas > menu do mundo > "Clima de um lugar" e em Campanha > Calendário. Ao importar, as estações
+    podem vir com o clima da maior capital (só vem marcado se você ainda não mexeu nelas). Bioma, altitude,
+    temperatura e chuva são do Azgaar; a diferença entre as estações é estimada pela latitude;
   - **reinos viram Facções** na Campanha (forma de governo, capital, anotação, e de quem são amigos e inimigos
     pela diplomacia: aliado, guerra, rival, desconfiança, vassalo/suserano), escondidas até você revelar;
   - **cidades viram pins** (as 60 maiores, capitais primeiro, com reino, população, anotação e o link do
@@ -246,11 +257,11 @@ no mapa vazio):
   - opção de pôr o **calendário da Campanha no ano do mundo** (ex.: 4001 After the Callendar), mantendo dia, mês
     e hora.
   O mundo fica guardado na mesa. **Mundo > Cenas > "Região de um mundo"**: escolha uma cidade (ou marcador) e o
-  tamanho, e a região em volta vira uma cena nova, com os pins de lá e a régua na escala certa (do JSON ela é
-  desenhada de perto; do `.map`, recortada do PNG). Ler e desenhar um mundo grande leva alguns segundos e não
+  tamanho, e a região em volta vira uma cena nova, com os pins de lá e a régua na escala certa (desenhada de perto;
+  só é recortada do PNG quando não dá pra montar o desenho). Ler e desenhar um mundo grande leva alguns segundos e não
   trava a mesa.
   Lê `.map` das versões novas e antigas do gerador (compactado ou não).
-  - **Nomes como rótulos da mesa** (JSON, ao importar ou abrir uma região): o desenho sai sem os nomes e cada nome
+  - **Nomes como rótulos da mesa** (ao importar ou abrir uma região): o desenho sai sem os nomes e cada nome
     de reino e de cidade vira um **rótulo** (pin do tipo "Rótulo": só o texto, do tamanho do mapa, cresce com o
     zoom). Arraste, renomeie, mude o tamanho da letra ou esconda dos jogadores; clicar no nome de uma cidade abre
     o cartão dela. Dá pra criar rótulos à mão também (ferramenta de pin, tipo "Rótulo").

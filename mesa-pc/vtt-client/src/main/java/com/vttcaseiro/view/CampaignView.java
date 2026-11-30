@@ -471,7 +471,8 @@ public final class CampaignView {
         weather.setWrapText(true);
         Runnable refresh = () -> {
             date.setText(c.dateText() + "  •  " + c.timeText());
-            weather.setText(c.weather() + "  Agora: " + c.lightPeriod() + ".");
+            weather.setText(c.weather() + "  Agora: " + c.lightPeriod() + "."
+                    + (gm && c.climatePlace != null && !c.climatePlace.isBlank() ? "\nClima de " + c.climatePlace + "." : ""));
         };
         refresh.run();
         box.getChildren().addAll(date, weather);
@@ -538,6 +539,17 @@ public final class CampaignView {
             reroll.setOnAction(e -> { c.seed = new java.util.Random().nextLong(); refresh.run(); changed(); });
             advance.getChildren().addAll(back, set, reroll);
             box.getChildren().add(advance);
+            if (actions != null) {
+                Button toMap = new Button("Pôr o tempo de hoje no mapa");
+                toMap.setTooltip(new javafx.scene.control.Tooltip("Chuva, neve, tempestade ou neblina de hoje caem no mapa aberto, "
+                        + "pra todos (céu limpo desliga)."));
+                toMap.setOnAction(e -> actions.weatherToMap(c.weatherIn(c.season())));
+                Button place = new Button("Clima de um lugar do mundo...");
+                place.setTooltip(new javafx.scene.control.Tooltip("Escolhe um lugar de um mundo do Azgaar e usa a temperatura "
+                        + "e a chuva de lá nas estações."));
+                place.setOnAction(e -> actions.pickClimate());
+                box.getChildren().add(new HBox(6, toMap, place));
+            }
             box.getChildren().add(visibleBox(c.visible, v -> c.visible = v, () -> { }));
             CheckBox light = new CheckBox("A luz do mapa acompanha a hora (dia claro, entardecer em penumbra, noite escura)");
             light.setSelected(c.lightFollowsClock);
@@ -574,7 +586,11 @@ public final class CampaignView {
                 refresh.run();
             }));
             box.getChildren().add(title("Estações (nome = dia do ano em que começa, mínima, máxima, % de chuva)"));
-            box.getChildren().add(area(seasonsText(c), "Verão = 1, 22, 34, 55", 4, v -> { parseSeasons(c, v); refresh.run(); }));
+            box.getChildren().add(area(seasonsText(c), "Verão = 1, 22, 34, 55", 4, v -> {
+                parseSeasons(c, v);
+                c.climatePlace = ""; // mexeu na mao: nao e mais so o clima daquele lugar
+                refresh.run();
+            }));
             box.getChildren().add(title("Notas do calendário (só você vê: festivais, prazos...)"));
             box.getChildren().add(area(c.notes, "ex.: dia 15 de Junho é o festival da colheita", 3, v -> c.notes = v));
         }
@@ -1043,6 +1059,14 @@ public final class CampaignView {
 
         /** O tempo do calendario andou (minutos absolutos): avisar eventos, ajustar a luz da cena. */
         default void timeAdvanced(long fromMinute, long toMinute) {
+        }
+
+        /** Liga no mapa o efeito que combina com esse tempo (ou desliga, com ceu limpo). */
+        default void weatherToMap(Campaign.Calendar.DayWeather weather) {
+        }
+
+        /** Escolher um lugar de um mundo do Azgaar pra usar o clima dele. */
+        default void pickClimate() {
         }
     }
 

@@ -225,9 +225,101 @@ public final class AzgaarMap {
     }
 
     public static World read(byte[] raw) throws IOException {
+        return world(sections(raw));
+    }
+
+    /**
+     * O mundo e, quando da pra refazer as celulas ({@link AzgaarGraph}), o desenho: dai o .map tambem e desenhado
+     * aqui, com relevo, clima e os simbolos postos no gerador. geometry = null se nao der (o mapa vem do PNG).
+     */
+    public static AzgaarJson.Result readFull(byte[] raw) throws IOException {
+        String[] d = sections(raw);
+        World world = world(d);
+        AzgaarJson.Geometry geo = null;
+        try {
+            geo = geometry(d);
+        } catch (RuntimeException ex) {
+            java.util.logging.Logger.getLogger(AzgaarMap.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Nao deu pra refazer as celulas do .map", ex);
+        }
+        return new AzgaarJson.Result(world, geo);
+    }
+
+    private static String[] sections(byte[] raw) throws IOException {
         String content = text(raw);
         if (content.startsWith("\uFEFF")) content = content.substring(1);
-        String[] d = content.split("\r\n", -1);
+        return content.split("\r\n", -1);
+    }
+
+    /** Secoes: 2 coordenadas, 3 biomas, 6 grade, 7 altura, 8 chuva, 9 corpo, 10 costa, 11 temperatura, 16 bioma, 25 reino... */
+    private static AzgaarJson.Geometry geometry(String[] d) {
+        if (d.length < 38) return null;
+        JsonObject general = parseObject(d[6]);
+        int[] biome = AzgaarGraph.numbers(d[16]), state = AzgaarGraph.numbers(d[25]);
+        if (general == null || biome.length != state.length) return null;
+        AzgaarGraph g = AzgaarGraph.rebuild(general, AzgaarGraph.numbers(d[7]), AzgaarGraph.numbers(d[9]),
+                AzgaarGraph.numbers(d[10]), biome.length);
+        if (g == null) return null;
+        JsonObject settings = d[1].startsWith("{") ? parseObject(d[1]) : null;
+        Double exponent = settings != null ? Json.num(settings, "units.height.exponent") : null;
+        JsonObject coords = parseObject(d[2]);
+        if (settings != null) {
+            JsonObject geography = settings.has("geography") && settings.get("geography").isJsonObject()
+                    ? settings.getAsJsonObject("geography") : null;
+            if (geography != null && geography.has("coordinates") && geography.get("coordinates").isJsonObject()) {
+                coords = geography.getAsJsonObject("coordinates");
+            }
+        } else {
+            String[] s = d[1].split("\\|", -1); // antigas: unidade|escala|area|unidade da altura|expoente
+            if (s.length > 4) exponent = parseDouble(s[4], 2);
+        }
+        int[] gridTemp = AzgaarGraph.numbers(d[11]), gridPrec = AzgaarGraph.numbers(d[8]);
+        int n = g.cells();
+        int[] temp = null, prec = null;
+        if (gridTemp.length == gridPrec.length && gridTemp.length == AzgaarGraph.numbers(d[7]).length) {
+            temp = new int[n];
+            prec = new int[n];
+            for (int i = 0; i < n; i++) {
+                temp[i] = gridTemp[g.grid[i]];
+                prec[i] = gridPrec[g.grid[i]];
+            }
+        }
+        JsonElement biomes = oldOrNewBiomes(d[3]);
+        return AzgaarJson.geometry(g.voronoi.cells, g.voronoi.neighbors, g.x, g.y, g.height, biome, state,
+                g.voronoi.vertexX, g.voronoi.vertexY, biomes, parseArray(d[14]), parseArray(d.length > 32 ? d[32] : ""),
+                parseArray(d[37]), AzgaarJson.climate(temp, prec, biomes, exponent, coords), icons(d));
+    }
+
+    /** Biomas: lista JSON (novas) ou "cores|habitabilidade|nomes" separados por virgula (antigas). */
+    private static JsonElement oldOrNewBiomes(String line) {
+        if (line.startsWith("[")) return parseArray(line);
+        String[] parts = line.split("\\|", -1);
+        JsonObject out = new JsonObject();
+        JsonArray colors = new JsonArray(), names = new JsonArray();
+        if (!parts[0].isBlank()) for (String c : parts[0].split(",", -1)) colors.add(c.strip());
+        if (parts.length > 2 && !parts[2].isBlank()) for (String s : parts[2].split(",", -1)) names.add(s.strip());
+        out.add("color", colors);
+        out.add("name", names);
+        return out;
+    }
+
+    /** Simbolos de relevo salvos (secao 49 nas versoes novas): {type: "mount"} ou {icon: "relief-mount-1"}. */
+    private static List<AzgaarJson.Icon> icons(String[] d) {
+        List<AzgaarJson.Icon> out = new ArrayList<>();
+        for (JsonElement el : parseArray(d.length > 49 ? d[49] : "")) {
+            if (!el.isJsonObject()) continue;
+            JsonObject o = el.getAsJsonObject();
+            String type = Json.str(o, "type");
+            if (type == null && Json.str(o, "icon") != null) {
+                type = Json.str(o, "icon").replaceAll("^#?relief-", "").replaceAll("-\\d+(-bw)?$", "");
+            }
+            Double x = Json.num(o, "x"), y = Json.num(o, "y"), s = Json.num(o, "s");
+            if (type != null && x != null && y != null && s != null && s > 0) out.add(new AzgaarJson.Icon(type, x, y, s));
+        }
+        return out;
+    }
+
+    private static World world(String[] d) throws IOException {
         if (d.length < 16 || !d[0].contains("|")) {
             throw new IOException("Esse arquivo não parece um mapa salvo do Azgaar (o \".map\" do Save).");
         }

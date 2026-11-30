@@ -2188,6 +2188,13 @@ public class Main extends Application {
                 reveal.setOnAction(e -> { pin.setHidden(false); table.updatePin(pin); showPinCard(pin); });
                 actions.getChildren().add(reveal);
             }
+            WorldSpot spot = worldSpot(pin);
+            if (spot != null) {
+                Button climate = new Button("Clima", com.vttcaseiro.view.Icons.icon("cloud", 13));
+                climate.setTooltip(new Tooltip("Bioma, altitude, temperatura, chuva e o tempo de hoje neste lugar"));
+                climate.setOnAction(e -> showPinClimate(pin, spot));
+                actions.getChildren().add(climate);
+            }
             String url = pin.getGeneratorUrl();
             if (url != null && pin.getLinkedScene() == null) {
                 Button gen = new Button("Gerar mapa no Watabou", com.vttcaseiro.view.Icons.icon("open", 13));
@@ -3697,8 +3704,11 @@ public class Main extends Application {
         javafx.scene.control.MenuItem worldEditItem = new javafx.scene.control.MenuItem(worldEditButton.getText(),
                 com.vttcaseiro.view.Icons.icon("edit", 14));
         worldEditItem.setOnAction(e -> onEditWorld());
+        javafx.scene.control.MenuItem climateItem = new javafx.scene.control.MenuItem("Clima de um lugar (Azgaar)...",
+                com.vttcaseiro.view.Icons.icon("cloud", 14));
+        climateItem.setOnAction(e -> onWorldClimate());
         javafx.scene.control.MenuButton worldMenu = new javafx.scene.control.MenuButton(null,
-                com.vttcaseiro.view.Icons.icon("map", 14), regionItem, worldEditItem);
+                com.vttcaseiro.view.Icons.icon("map", 14), regionItem, worldEditItem, climateItem);
         worldMenu.getStyleClass().add("panel-icon-button");
         worldMenu.setTooltip(new Tooltip("Mundos do Azgaar: abrir a região em volta de uma cidade, ou editar nomes, cores e "
                 + "populações (o mapa é redesenhado)."));
@@ -4714,6 +4724,16 @@ public class Main extends Application {
             pushCampaign();
             announce("Item identificado: \"" + secret.publicName + "\" é " + secret.trueName + "."
                     + (changed == 0 ? " (ninguém está com ele agora)" : ""));
+        }
+
+        @Override
+        public void weatherToMap(com.vttcaseiro.model.Campaign.Calendar.DayWeather weather) {
+            setSceneWeather(weather.mapEffect());
+        }
+
+        @Override
+        public void pickClimate() {
+            onWorldClimate();
         }
 
         @Override
@@ -6447,8 +6467,7 @@ public class Main extends Application {
                 ? com.vttcaseiro.importer.AzgaarJson.read(new java.io.InputStreamReader(isGz
                         ? new java.util.zip.GZIPInputStream(new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(file.toPath())))
                         : new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(file.toPath())), java.nio.charset.StandardCharsets.UTF_8))
-                : new com.vttcaseiro.importer.AzgaarJson.Result(
-                        com.vttcaseiro.importer.AzgaarMap.read(java.nio.file.Files.readAllBytes(file.toPath())), null),
+                : com.vttcaseiro.importer.AzgaarMap.readFull(java.nio.file.Files.readAllBytes(file.toPath())),
                 r -> continueAzgaarImport(file, isJson, isGz, r));
     }
 
@@ -6474,20 +6493,38 @@ public class Main extends Application {
         useYear.setVisible(hasYear);
         useYear.setManaged(hasYear);
         javafx.scene.control.ToggleGroup imgGroup = new javafx.scene.control.ToggleGroup();
-        javafx.scene.control.RadioButton drawRelief = new javafx.scene.control.RadioButton("Desenhar o mapa aqui (relevo e biomas)");
-        javafx.scene.control.RadioButton drawPolitical = new javafx.scene.control.RadioButton("Desenhar o mapa aqui (político: cor de cada reino)");
+        javafx.scene.control.RadioButton drawHere = new javafx.scene.control.RadioButton("Desenhar o mapa aqui:");
+        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> styleBox = new ComboBox<>(FXCollections.observableArrayList(
+                com.vttcaseiro.importer.AzgaarRender.Style.available(r.geometry())));
+        styleBox.getSelectionModel().select(0);
+        HBox drawRow = new HBox(8, drawHere, styleBox);
+        drawRow.setAlignment(Pos.CENTER_LEFT);
+        // clima da capital (ou da maior cidade) nas estacoes: so vem marcado se ninguem mexeu nas estacoes ainda
+        com.vttcaseiro.importer.AzgaarMap.Burg climateBurg = world.burgs().stream()
+                .max(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
+                        .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population)).orElse(null);
+        com.vttcaseiro.importer.AzgaarClimate.Place climate = climateBurg == null ? null
+                : com.vttcaseiro.importer.AzgaarClimate.ofBurg(world, r.geometry(), climateBurg);
+        boolean hasClimate = climate != null && editsCampaign();
+        CheckBox useClimate = new CheckBox(hasClimate ? "Estações do calendário com o clima de " + climateBurg.name()
+                + " (média de " + climate.temp() + " °C)" : "");
+        useClimate.setTooltip(new Tooltip("Troca a temperatura e a chance de chuva de cada estação da Campanha (os nomes e as "
+                + "datas continuam). Depois dá pra escolher outro lugar: Campanha > Calendário ou o botão Clima de um pin."));
+        useClimate.setSelected(hasClimate && defaultSeasons());
+        useClimate.setVisible(hasClimate);
+        useClimate.setManaged(hasClimate);
         javafx.scene.control.RadioButton usePng = new javafx.scene.control.RadioButton("Usar o PNG exportado do mesmo mundo");
-        for (javafx.scene.control.RadioButton rb : List.of(drawRelief, drawPolitical, usePng)) rb.setToggleGroup(imgGroup);
-        (canDraw ? drawRelief : usePng).setSelected(true);
-        drawRelief.setDisable(!canDraw);
-        drawPolitical.setDisable(!canDraw);
+        for (javafx.scene.control.RadioButton rb : List.of(drawHere, usePng)) rb.setToggleGroup(imgGroup);
+        (canDraw ? drawHere : usePng).setSelected(true);
+        drawHere.setDisable(!canDraw);
+        styleBox.disableProperty().bind(drawHere.selectedProperty().not());
         CheckBox namesAsLabels = new CheckBox("Nomes de reinos e cidades como rótulos da mesa (arrastar, renomear, esconder)");
         namesAsLabels.setTooltip(new Tooltip("O desenho sai sem os nomes; cada nome vira um rótulo que você move, edita ou "
                 + "esconde dos jogadores. Clicar no nome de uma cidade abre o cartão dela."));
         namesAsLabels.disableProperty().bind(usePng.selectedProperty());
-        Label imgHint = new Label(canDraw ? "O desenho vem dos dados do JSON: nítido até numa região de perto."
-                : "O .map não traz o desenho do mapa: escolha o PNG exportado do mesmo mundo (Export > PNG). "
-                + "Com o JSON \"Full\" o programa desenha sozinho.");
+        Label imgHint = new Label(canDraw ? "O desenho vem dos dados do arquivo: nítido até numa região de perto."
+                : "Não deu pra montar o desenho deste arquivo: escolha o PNG exportado do mesmo mundo (Export > PNG), "
+                + "ou use o JSON \"Full\" (Export > JSON > Full).");
         imgHint.getStyleClass().add("label-muted");
         imgHint.setWrapText(true);
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
@@ -6496,8 +6533,8 @@ public class Main extends Application {
         d.setHeaderText(world.mapName() + ": " + world.states().size() + " reinos, " + world.burgs().size() + " povoados, "
                 + world.markers().size() + " marcadores");
         burgs.disableProperty().bind(namesAsLabels.selectedProperty().and(usePng.selectedProperty().not()));
-        VBox content = new VBox(8, new Label("Nome da cena"), sceneName, new Label("Imagem"), drawRelief, drawPolitical, usePng,
-                imgHint, namesAsLabels, new Label("O que trazer"), factions, burgs, markers, journal, useYear);
+        VBox content = new VBox(8, new Label("Nome da cena"), sceneName, new Label("Imagem"), drawRow, usePng,
+                imgHint, namesAsLabels, new Label("O que trazer"), factions, burgs, markers, journal, useYear, useClimate);
         content.setPrefWidth(480);
         d.getDialogPane().setContent(content);
         d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
@@ -6514,8 +6551,8 @@ public class Main extends Application {
             if (png == null) return;
         }
         File pngFile = png;
-        com.vttcaseiro.importer.AzgaarRender.Style style = drawPolitical.isSelected()
-                ? com.vttcaseiro.importer.AzgaarRender.Style.POLITICO : com.vttcaseiro.importer.AzgaarRender.Style.RELEVO;
+        com.vttcaseiro.importer.AzgaarRender.Style style = styleBox.getValue();
+        boolean setClimate = useClimate.isVisible() && useClimate.isSelected();
         boolean bringFactions = factions.isSelected(), bringBurgs = burgs.isSelected(), bringMarkers = markers.isSelected(),
                 bringJournal = journal.isSelected();
         boolean labels = pngFile == null && canDraw && namesAsLabels.isSelected();
@@ -6575,6 +6612,7 @@ public class Main extends Application {
                 if (world.era() != null && !world.era().isBlank()) campaign.getCalendar().era = world.era().strip();
                 yearSet = true;
             }
+            if (setClimate) useClimate(climateBurg.name(), climate);
             int addedFactions = 0;
             if (bringFactions && editsCampaign()) {
                 java.util.Set<String> have = new java.util.HashSet<>();
@@ -6731,16 +6769,29 @@ public class Main extends Application {
         return com.vttcaseiro.importer.AzgaarEditor.apply(readSavedWorldRaw(sw), sw.getEdits());
     }
 
-    /** Le o mundo guardado como veio do Azgaar: o JSON compactado (com o desenho) ou o .map. */
-    private com.vttcaseiro.importer.AzgaarJson.Result readSavedWorldRaw(com.vttcaseiro.model.SavedWorld sw) throws IOException {
-        java.nio.file.Path p = mesaRepository.getRoot().resolve(sw.getMapFile());
+    /** O ultimo mundo lido (e grande: a memoria pode soltar quando precisar). O arquivo guardado nunca muda. */
+    private java.lang.ref.SoftReference<com.vttcaseiro.importer.AzgaarJson.Result> lastWorld = new java.lang.ref.SoftReference<>(null);
+    private java.nio.file.Path lastWorldFile;
+
+    /** Le o mundo guardado como veio do Azgaar (o JSON compactado ou o .map), com o desenho se der. */
+    private synchronized com.vttcaseiro.importer.AzgaarJson.Result readSavedWorldRaw(com.vttcaseiro.model.SavedWorld sw) throws IOException {
+        java.nio.file.Path p = mesaRepository.getRoot().resolve(sw.getMapFile()).toAbsolutePath();
+        com.vttcaseiro.importer.AzgaarJson.Result cached = lastWorld.get();
+        if (cached != null && p.equals(lastWorldFile)) return cached;
+        com.vttcaseiro.importer.AzgaarJson.Result r = parseWorld(sw, p);
+        lastWorldFile = p;
+        lastWorld = new java.lang.ref.SoftReference<>(r);
+        return r;
+    }
+
+    private static com.vttcaseiro.importer.AzgaarJson.Result parseWorld(com.vttcaseiro.model.SavedWorld sw, java.nio.file.Path p) throws IOException {
         if (sw.getMapFile().endsWith(".json.gz")) {
             try (java.io.Reader in = new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(
                     new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(p))), java.nio.charset.StandardCharsets.UTF_8)) {
                 return com.vttcaseiro.importer.AzgaarJson.read(in);
             }
         }
-        return new com.vttcaseiro.importer.AzgaarJson.Result(com.vttcaseiro.importer.AzgaarMap.read(java.nio.file.Files.readAllBytes(p)), null);
+        return com.vttcaseiro.importer.AzgaarMap.readFull(java.nio.file.Files.readAllBytes(p));
     }
 
     /** Abre a regiao em volta de um povoado de um mundo guardado como cena nova (com os pins de la e a regua certa). */
@@ -6983,11 +7034,182 @@ public class Main extends Application {
         d.setTitle("Editar mundo: " + sw.getName());
         d.setHeaderText("Mudanças ficam guardadas na mesa; o arquivo do Azgaar continua igual.");
         VBox content = new VBox(8, tabs, hint, resetAll);
+        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> drawStyle = new ComboBox<>(FXCollections.observableArrayList(
+                com.vttcaseiro.importer.AzgaarRender.Style.available(raw.geometry())));
+        drawStyle.setValue(com.vttcaseiro.importer.AzgaarRender.Style.of(sw.getStyle()));
+        if (sw.isDrawn() && raw.geometry() != null) {
+            HBox styleRow = new HBox(8, new Label("Desenho do mapa"), drawStyle);
+            styleRow.setAlignment(Pos.CENTER_LEFT);
+            styleRow.setPadding(new Insets(0, 0, 0, 10));
+            content.getChildren().add(0, styleRow);
+        }
         d.getDialogPane().setContent(content);
         d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
         ((Button) d.getDialogPane().lookupButton(javafx.scene.control.ButtonType.OK)).setText("Salvar");
         if (d.showAndWait().filter(bt -> bt == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        if (sw.isDrawn() && raw.geometry() != null) sw.setStyle(drawStyle.getValue().name());
         applyWorldEdits(sw, raw, edits);
+    }
+
+    // ---------------- clima dos mundos do Azgaar
+
+    /** As estacoes ainda sao as que vem prontas? (entao da pra trocar sem perder nada que alguem escreveu) */
+    private boolean defaultSeasons() {
+        com.google.gson.Gson gson = new com.google.gson.Gson();
+        return gson.toJson(campaign.getCalendar().seasons)
+                .equals(gson.toJson(new com.vttcaseiro.model.Campaign.Calendar().seasons));
+    }
+
+    /** Estacoes do calendario com a temperatura e a chuva de um lugar (da pra desfazer). */
+    private void useClimate(String placeName, com.vttcaseiro.importer.AzgaarClimate.Place place) {
+        if (!editsCampaign()) return;
+        var cal = campaign.getCalendar();
+        List<com.vttcaseiro.model.Campaign.Season> before = new ArrayList<>(cal.seasons);
+        String beforePlace = cal.climatePlace;
+        setSeasons(place.seasons(before), placeName);
+        logEntries.add(LogEntry.system("Calendário com o clima de " + placeName + ". Hoje: " + cal.weather()));
+        pushUndo(new UndoAction("Clima do calendário", () -> setSeasons(before, beforePlace)));
+    }
+
+    private void setSeasons(List<com.vttcaseiro.model.Campaign.Season> seasons, String placeName) {
+        var cal = campaign.getCalendar();
+        cal.seasons.clear();
+        cal.seasons.addAll(seasons);
+        cal.climatePlace = placeName == null ? "" : placeName;
+        pushCampaign();
+        if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
+    }
+
+    /** Onde um pin da cena aberta fica num mundo guardado: o mundo e o ponto (em pixels do mapa do Azgaar). */
+    private record WorldSpot(com.vttcaseiro.model.SavedWorld world, double fx, double fy,
+                             com.vttcaseiro.model.SavedWorld.Region region) {
+    }
+
+    /** O pin esta na cena de um mundo do Azgaar (ou numa regiao dele)? null se nao. */
+    private WorldSpot worldSpot(com.vttcaseiro.model.MapPin pin) {
+        if (currentMapName == null || mesaRepository == null || mapView.mapWidth() <= 0 || mapView.mapHeight() <= 0) return null;
+        double fx = pin.getX() / mapView.mapWidth(), fy = pin.getY() / mapView.mapHeight();
+        for (com.vttcaseiro.model.SavedWorld sw : worldStore().load()) {
+            if (sw.getMapFile() == null) continue;
+            if (currentMapName.equals(sw.getSceneName())) return new WorldSpot(sw, fx, fy, null);
+            for (var reg : sw.getRegions()) {
+                if (currentMapName.equals(reg.sceneName)) return new WorldSpot(sw, fx, fy, reg);
+            }
+        }
+        return null;
+    }
+
+    /** Clima do lugar de um pin. */
+    private void showPinClimate(com.vttcaseiro.model.MapPin pin, WorldSpot spot) {
+        inBackground("Vendo o clima de " + pin.getTitle(), () -> readSavedWorld(spot.world()), r -> {
+            var w = r.world();
+            com.vttcaseiro.importer.AzgaarClimate.Place place = null;
+            String ref = pin.getRef();
+            if (ref != null && ref.startsWith(com.vttcaseiro.importer.AzgaarMap.REF_BURG)) {
+                for (var b : w.burgs()) {
+                    if (ref.equals(com.vttcaseiro.importer.AzgaarMap.REF_BURG + b.id())) {
+                        place = com.vttcaseiro.importer.AzgaarClimate.ofBurg(w, r.geometry(), b);
+                    }
+                }
+            }
+            if (place == null) {
+                var reg = spot.region();
+                place = com.vttcaseiro.importer.AzgaarClimate.at(w, r.geometry(),
+                        reg == null ? spot.fx() * w.width() : reg.x + spot.fx() * reg.w,
+                        reg == null ? spot.fy() * w.height() : reg.y + spot.fy() * reg.h);
+            }
+            climateDialog(spot.world(), r, pin.getTitle(), place);
+        });
+    }
+
+    /** Escolhe um mundo e mostra o clima dos lugares dele. */
+    void onWorldClimate() {
+        com.vttcaseiro.model.SavedWorld world = pickSavedWorld("Clima de um lugar");
+        if (world == null) return;
+        inBackground("Lendo o mundo " + world.getName(), () -> readSavedWorld(world), r -> climateDialog(world, r, null, null));
+    }
+
+    /** O clima de um lugar: como e, cada estacao la e o tempo de hoje; usar no calendario, no mapa ou contar pra mesa. */
+    private void climateDialog(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarJson.Result r,
+                               String firstName, com.vttcaseiro.importer.AzgaarClimate.Place first) {
+        if (r.geometry() == null || r.geometry().climate() == null) {
+            showError("O arquivo deste mundo não trouxe o clima. Use o .map (Save) ou o JSON \"Full\" do Azgaar.");
+            return;
+        }
+        var w = r.world();
+        record Choice(String name, com.vttcaseiro.importer.AzgaarClimate.Place fixed, com.vttcaseiro.importer.AzgaarMap.Burg burg) {
+            @Override public String toString() { return name; }
+        }
+        ComboBox<Choice> places = new ComboBox<>();
+        if (first != null) places.getItems().add(new Choice(firstName, first, null));
+        List<com.vttcaseiro.importer.AzgaarMap.Burg> burgs = new ArrayList<>(w.burgs());
+        burgs.sort(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
+                .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population).reversed());
+        for (var b : burgs) places.getItems().add(new Choice(b.name(), null, b));
+        for (var m : w.markers()) {
+            var p = com.vttcaseiro.importer.AzgaarClimate.at(w, r.geometry(), m.x(), m.y());
+            if (p != null) places.getItems().add(new Choice(com.vttcaseiro.importer.AzgaarMap.markerTitle(m) + " (marcador)", p, null));
+        }
+        if (places.getItems().isEmpty()) {
+            showError("Este mundo não tem cidades nem marcadores.");
+            return;
+        }
+        places.setMaxWidth(Double.MAX_VALUE);
+        Label summary = new Label();
+        summary.setWrapText(true);
+        Label seasons = new Label();
+        Label today = new Label();
+        today.setWrapText(true);
+        var cal = campaign.getCalendar();
+        com.vttcaseiro.importer.AzgaarClimate.Place[] now = {null};
+        com.vttcaseiro.model.Campaign.Calendar.DayWeather[] weather = {null};
+        Runnable refresh = () -> {
+            Choice c = places.getValue();
+            if (c == null) return;
+            now[0] = c.burg() != null ? com.vttcaseiro.importer.AzgaarClimate.ofBurg(w, r.geometry(), c.burg()) : c.fixed();
+            if (now[0] == null) return;
+            summary.setText(now[0].summary());
+            List<com.vttcaseiro.model.Campaign.Season> there = now[0].seasons(cal.seasons);
+            StringBuilder sb = new StringBuilder();
+            for (var s : there) {
+                sb.append(sb.isEmpty() ? "" : "\n").append(s.name).append(": ").append(s.tempMin).append(" a ")
+                        .append(s.tempMax).append(" °C, ").append(s.rainChance).append("% de chance de chuva no dia");
+            }
+            seasons.setText(sb.toString());
+            int idx = cal.seasons.indexOf(cal.season());
+            weather[0] = cal.weatherIn(idx >= 0 ? there.get(idx) : null);
+            today.setText("Hoje (" + cal.dateText() + "): " + weather[0].text() + ".");
+        };
+        places.valueProperty().addListener((o, a, b) -> refresh.run());
+        places.getSelectionModel().select(0);
+        Button toCalendar = new Button("Usar no calendário");
+        toCalendar.getStyleClass().add("button-primary");
+        toCalendar.setTooltip(new Tooltip("As estações da Campanha ficam com a temperatura e a chuva daqui (dá pra desfazer com Ctrl+Z)."));
+        toCalendar.setDisable(!editsCampaign());
+        Button toMap = new Button("Pôr o tempo de hoje no mapa");
+        toMap.setTooltip(new Tooltip("Chuva, neve, tempestade ou neblina no mapa aberto, pra todos (céu limpo desliga)."));
+        Button tell = new Button("Contar pra mesa");
+        toCalendar.setOnAction(e -> {
+            useClimate(places.getValue().name(), now[0]);
+            refresh.run();
+        });
+        toMap.setOnAction(e -> setSceneWeather(weather[0].mapEffect()));
+        tell.setOnAction(e -> announce("Tempo em " + places.getValue().name() + ": " + weather[0].text() + "."));
+        javafx.scene.layout.FlowPane buttons = new javafx.scene.layout.FlowPane(6, 6, toCalendar, toMap, tell);
+        Label note = new Label("Bioma, altitude, temperatura média e chuva vêm do Azgaar. As estações são estimadas pela latitude.");
+        note.getStyleClass().add("label-muted");
+        note.setWrapText(true);
+        Label seasonsTitle = new Label("Estações de lá");
+        seasonsTitle.setStyle("-fx-font-weight: bold;");
+        VBox content = new VBox(10, places, summary, seasonsTitle, seasons, today, buttons, note);
+        content.setPrefWidth(460);
+        for (Label l : List.of(summary, today, note)) l.setMinHeight(Region.USE_PREF_SIZE);
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(campaignView != null && campaignView.isShowing() ? campaignView.getStage() : stage);
+        d.setTitle("Clima: " + sw.getName());
+        d.getDialogPane().setContent(content);
+        d.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
+        d.showAndWait();
     }
 
     /** Uma cena do mundo redesenhada (a imagem nova) ou so com os pins atualizados (img null). */
@@ -7008,12 +7230,12 @@ public class Main extends Application {
             if (redraw) {
                 int[] rs = com.vttcaseiro.importer.AzgaarRender.outSize(aw.width(), aw.height(), 4096);
                 byte[] png = com.vttcaseiro.importer.AzgaarRender.png(aw, after.geometry(), 0, 0, aw.width(), aw.height(), rs[0], rs[1],
-                        com.vttcaseiro.importer.AzgaarRender.Style.valueOf(sw.getStyle()), !sw.isLabelsAsPins());
+                        com.vttcaseiro.importer.AzgaarRender.Style.of(sw.getStyle()), !sw.isLabelsAsPins());
                 out.add(new WorldRedraw(sw.getSceneName(), com.vttcaseiro.importer.MapImageFit.fit(png, "mundo.png"), true));
                 for (var reg : sw.getRegions()) {
                     int[] size = com.vttcaseiro.importer.AzgaarRender.outSize(reg.w, reg.h, com.vttcaseiro.importer.AzgaarRegion.OUT_SIDE);
                     byte[] rp = com.vttcaseiro.importer.AzgaarRender.png(aw, after.geometry(), reg.x, reg.y, reg.w, reg.h, size[0], size[1],
-                            com.vttcaseiro.importer.AzgaarRender.Style.valueOf(reg.style == null ? "RELEVO" : reg.style), !reg.labelsAsPins);
+                            com.vttcaseiro.importer.AzgaarRender.Style.of(reg.style), !reg.labelsAsPins);
                     out.add(new WorldRedraw(reg.sceneName, com.vttcaseiro.importer.MapImageFit.fit(rp, "regiao.png"), false));
                 }
             } else {
@@ -7089,7 +7311,8 @@ public class Main extends Application {
         javafx.scene.control.Spinner<Integer> radius = new javafx.scene.control.Spinner<>(1, 5000, 25, 5);
         radius.setEditable(true);
         Label unit = new Label("de raio (" + w.distanceUnit() + ")");
-        ComboBox<String> styleBox = new ComboBox<>(FXCollections.observableArrayList("Relevo e biomas", "Político"));
+        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> styleBox = new ComboBox<>(FXCollections.observableArrayList(
+                com.vttcaseiro.importer.AzgaarRender.Style.available(r.geometry())));
         styleBox.getSelectionModel().select(0);
         boolean canDraw = r.geometry() != null;
         CheckBox regionLabels = new CheckBox("Nomes como rótulos da mesa");
@@ -7129,8 +7352,7 @@ public class Main extends Application {
         if (name.isEmpty()) return;
         double perPixel = w.distanceScale() > 0 ? w.distanceScale() : 3;
         double[] rect = com.vttcaseiro.importer.AzgaarRegion.square(cx, cy, radius.getValue() / perPixel, w.width(), w.height());
-        com.vttcaseiro.importer.AzgaarRender.Style style = styleBox.getSelectionModel().getSelectedIndex() == 1
-                ? com.vttcaseiro.importer.AzgaarRender.Style.POLITICO : com.vttcaseiro.importer.AzgaarRender.Style.RELEVO;
+        com.vttcaseiro.importer.AzgaarRender.Style style = styleBox.getValue();
         int r2 = radius.getValue();
         boolean labels = canDraw && regionLabels.isSelected();
         int[] size = com.vttcaseiro.importer.AzgaarRender.outSize(rect[2], rect[3], com.vttcaseiro.importer.AzgaarRegion.OUT_SIDE);

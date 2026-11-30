@@ -28,7 +28,40 @@ public final class AzgaarRender {
     private AzgaarRender() {
     }
 
-    public enum Style { RELEVO, POLITICO }
+    /** O que o desenho mostra (o nome fica gravado no mundo salvo: nao renomear). */
+    public enum Style {
+        RELEVO("Relevo, com montanhas e florestas"), RELEVO_LISO("Relevo sem os símbolos"),
+        POLITICO("Político (cor de cada reino)"), TEMPERATURA("Temperatura"), CHUVA("Chuva");
+
+        private final String label;
+
+        Style(String label) {
+            this.label = label;
+        }
+
+        /** Precisa dos dados de clima do arquivo. */
+        public boolean needsClimate() {
+            return this == TEMPERATURA || this == CHUVA;
+        }
+
+        /** Estilo gravado (desconhecido ou vazio = relevo). */
+        public static Style of(String name) {
+            for (Style s : values()) if (s.name().equals(name)) return s;
+            return RELEVO;
+        }
+
+        /** Os que dao pra desenhar com esses dados. */
+        public static List<Style> available(AzgaarJson.Geometry g) {
+            List<Style> out = new ArrayList<>(List.of(values()));
+            if (g == null || g.climate() == null) out.removeIf(Style::needsClimate);
+            return out;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
 
     /** Desenha o recorte (rx, ry, rw, rh em pixels do mapa) em outW x outH e devolve o PNG. */
     public static byte[] png(AzgaarMap.World world, AzgaarJson.Geometry g, double rx, double ry, double rw, double rh,
@@ -57,7 +90,8 @@ public final class AzgaarRender {
     }
 
     public static BufferedImage image(AzgaarMap.World world, AzgaarJson.Geometry g, double rx, double ry, double rw, double rh,
-                                      int outW, int outH, Style style, boolean names) {
+                                      int outW, int outH, Style wanted, boolean names) {
+        Style style = wanted.needsClimate() && g.climate() == null ? Style.RELEVO : wanted;
         BufferedImage img = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_RGB);
         Graphics2D gr = img.createGraphics();
         gr.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -109,6 +143,9 @@ public final class AzgaarRender {
             gr.setStroke(new BasicStroke(px * 0.8f)); // tampa a fresta entre poligonos vizinhos
             gr.draw(polys[i]);
         }
+
+        AzgaarRelief.shade(img, g, polys, map, style == Style.RELEVO || style == Style.RELEVO_LISO ? 1
+                : style == Style.POLITICO ? 0.45 : 0.3);
 
         // costa e fronteiras: a aresta (os 2 vertices em comum) entre vizinhos diferentes
         BasicStroke coast = new BasicStroke(px * 1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
@@ -175,6 +212,9 @@ public final class AzgaarRender {
         // a partir daqui, em pixels da imagem (letras e pontos com tamanho fixo)
         gr.setTransform(base);
         double sy = outH / rh;
+        if (style == Style.RELEVO) {
+            for (AzgaarRelief.Symbol sym : AzgaarRelief.symbols(world, g, rx, ry, rw, rh, outW, outH)) AzgaarRelief.draw(gr, sym);
+        }
         // povoados: o pontinho de cada um
         for (AzgaarMap.Burg b : world.burgs()) {
             if (b.x() < rx || b.y() < ry || b.x() > rx + rw || b.y() > ry + rh) continue;
@@ -192,8 +232,51 @@ public final class AzgaarRender {
                 else drawLabel(gr, p, new Color(0x1e, 0x18, 0x14), new Color(255, 250, 240, 200));
             }
         }
+        if (style.needsClimate()) legend(gr, style, outW, outH);
         gr.dispose();
         return img;
+    }
+
+    private static final int[] TEMPS = {-30, -20, -10, 0, 10, 20, 30};
+    private static final Color[] TEMP_COLORS = {new Color(0x6a, 0x51, 0xa3), new Color(0x4a, 0x7f, 0xc4), new Color(0x8f, 0xc7, 0xe8),
+            new Color(0xe4, 0xf1, 0xf2), new Color(0x9c, 0xcf, 0x7a), new Color(0xf2, 0xc8, 0x4b), new Color(0xd6, 0x4a, 0x32)};
+    /** Chuva em mm por ano. */
+    private static final int[] RAINS = {0, 250, 600, 1300, 2500, 5000};
+    private static final Color[] RAIN_COLORS = {new Color(0xe8, 0xd5, 0xa0), new Color(0xe3, 0xdf, 0xa8), new Color(0xa8, 0xd5, 0xa2),
+            new Color(0x5b, 0xb5, 0xb5), new Color(0x35, 0x7f, 0xbd), new Color(0x2b, 0x3f, 0x8c)};
+
+    /** Cor de um valor entre as marcas da escala. */
+    static Color ramp(int[] marks, Color[] colors, double v) {
+        if (v <= marks[0]) return colors[0];
+        for (int i = 1; i < marks.length; i++) {
+            if (v <= marks[i]) return mix(colors[i - 1], colors[i], (v - marks[i - 1]) / (marks[i] - marks[i - 1]));
+        }
+        return colors[colors.length - 1];
+    }
+
+    /** Escala de cores no canto de baixo, a esquerda. */
+    private static void legend(Graphics2D gr, Style style, int outW, int outH) {
+        boolean temp = style == Style.TEMPERATURA;
+        int[] marks = temp ? TEMPS : RAINS;
+        Color[] colors = temp ? TEMP_COLORS : RAIN_COLORS;
+        Font font = new Font(Font.SANS_SERIF, Font.PLAIN, Math.max(11, outW / 170));
+        gr.setFont(font);
+        FontMetrics fm = gr.getFontMetrics();
+        int cell = fm.stringWidth("00000") + 4, row = fm.getHeight(), pad = row / 2;
+        int w = cell * marks.length + 2 * pad, h = row * 3 + 2 * pad, x = pad, y = outH - h - pad;
+        if (w + 2 * pad > outW || h + 2 * pad > outH) return; // imagem pequena demais pra escala
+        gr.setColor(new Color(20, 16, 12, 190));
+        gr.fillRoundRect(x, y, w, h, pad, pad);
+        gr.setColor(new Color(0xf4, 0xe8, 0xd0));
+        gr.drawString(temp ? "Temperatura média do ano (°C)" : "Chuva por ano (mm)", x + pad, y + pad + fm.getAscent());
+        for (int i = 0; i < marks.length; i++) {
+            int bx = x + pad + i * cell;
+            gr.setColor(colors[i]);
+            gr.fillRect(bx, y + pad + row, cell, row - 4);
+            gr.setColor(new Color(0xf4, 0xe8, 0xd0));
+            String t = String.valueOf(marks[i]);
+            gr.drawString(t, bx + (cell - fm.stringWidth(t)) / 2, y + pad + 2 * row + fm.getAscent());
+        }
     }
 
     /** Cor da celula: mar mais escuro no fundo; terra pela cor do bioma (ou do reino) e mais escura no alto. */
@@ -204,6 +287,8 @@ public final class AzgaarRender {
             double t = Math.max(0, Math.min(1, h / 20.0));
             return mix(SEA_DEEP, SEA_SHALLOW, t * t);
         }
+        if (style == Style.TEMPERATURA && g.climate() != null) return ramp(TEMPS, TEMP_COLORS, g.climate().temp()[i]);
+        if (style == Style.CHUVA && g.climate() != null) return ramp(RAINS, RAIN_COLORS, g.climate().prec()[i] * 100.0);
         int b = g.biome()[i];
         Color biome = parse(b >= 0 && b < g.biomeColors().length ? g.biomeColors()[b] : null, new Color(0xc8, 0xd6, 0x8f));
         double alt = (h - 20) / 80.0; // 0 na praia, 1 no pico
