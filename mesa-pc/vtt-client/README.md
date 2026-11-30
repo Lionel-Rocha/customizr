@@ -223,6 +223,11 @@ no mapa vazio):
   historia e as notas pro Diario.
 - **Watabou - cidades, vilas, cavernas etc.**: exporte como **PNG** e escolha a
   opcao de imagem.
+- **Azgaar - criar um mundo agora** (também em Mundo > Cenas > menu do mundo): abre o **gerador do Azgaar** numa
+  janela própria (Edge ou Chrome; sem eles, no navegador comum). Precisa de internet: é o site oficial. Crie o
+  mundo e salve no computador (Save, ou Export > JSON > Full): o programa acha o arquivo na pasta **Downloads** e
+  pergunta se quer importar. Ele olha só arquivos novos de mundo do Azgaar, por até 4 horas, e nada é importado
+  sem você confirmar.
 - **Azgaar - mundo** (o melhor jeito): o **`.map`** (no gerador: Save) ou o **JSON "Full"** (Export > JSON > Full).
   Dos dois o Customizr **desenha o mapa sozinho**, com costa, fronteiras, rios, estradas, cidades e nomes dos
   reinos, sem precisar do PNG (dá pra usar o PNG, se preferir o visual do gerador). A região de perto é

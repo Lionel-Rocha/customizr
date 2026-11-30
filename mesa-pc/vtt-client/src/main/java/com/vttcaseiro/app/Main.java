@@ -3707,8 +3707,11 @@ public class Main extends Application {
         javafx.scene.control.MenuItem climateItem = new javafx.scene.control.MenuItem("Clima de um lugar (Azgaar)...",
                 com.vttcaseiro.view.Icons.icon("cloud", 14));
         climateItem.setOnAction(e -> onWorldClimate());
+        javafx.scene.control.MenuItem createItem = new javafx.scene.control.MenuItem("Criar mundo no gerador do Azgaar...",
+                com.vttcaseiro.view.Icons.icon("add", 14));
+        createItem.setOnAction(e -> openAzgaarGenerator());
         javafx.scene.control.MenuButton worldMenu = new javafx.scene.control.MenuButton(null,
-                com.vttcaseiro.view.Icons.icon("map", 14), regionItem, worldEditItem, climateItem);
+                com.vttcaseiro.view.Icons.icon("map", 14), createItem, regionItem, worldEditItem, climateItem);
         worldMenu.getStyleClass().add("panel-icon-button");
         worldMenu.setTooltip(new Tooltip("Mundos do Azgaar: abrir a região em volta de uma cidade, ou editar nomes, cores e "
                 + "populações (o mapa é redesenhado)."));
@@ -6380,12 +6383,13 @@ public class Main extends Application {
         String world = "Azgaar - só a imagem (.png/.jpg, com o JSON opcional pras cidades)";
         String uvtt = "Dungeondraft / Universal VTT (.dd2vtt, .uvtt, .df2vtt): mapa com paredes, portas e luzes";
         String saved = "Azgaar - mundo (.map do Save ou JSON \"Full\" do Export): reinos viram facções, cidades e marcadores viram pins";
-        javafx.scene.control.ChoiceDialog<String> pick = new javafx.scene.control.ChoiceDialog<>(saved, saved, dungeon, city, world, uvtt);
+        String create = "Azgaar - criar um mundo agora (abre o gerador; ao salvar, o programa oferece importar)";
+        javafx.scene.control.ChoiceDialog<String> pick = new javafx.scene.control.ChoiceDialog<>(saved, saved, create, dungeon, city, world, uvtt);
         pick.initOwner(stage);
         pick.setTitle("Importar mapa");
         pick.setHeaderText("De onde vem o mapa?\n"
                 + "No One Page Dungeon: botão direito no mapa > Export > JSON.\n"
-                + "No Azgaar: Export > JSON > \"Full\" (o programa desenha o mapa sozinho), ou Save (o .map) com o PNG do mesmo mundo.\n"
+                + "No Azgaar: Save (o .map) ou Export > JSON > \"Full\"; o programa desenha o mapa sozinho.\n"
                 + "Nos outros geradores do Watabou: exporte como PNG.\n"
                 + "No Dungeondraft: File > Export > Universal VTT (imagem em PNG).");
         pick.setContentText("Tipo:");
@@ -6393,6 +6397,7 @@ public class Main extends Application {
         if (choice.isEmpty()) return;
         try {
             if (choice.get().equals(saved)) importAzgaarMap();
+            else if (choice.get().equals(create)) openAzgaarGenerator();
             else if (choice.get().equals(dungeon)) importWatabouDungeon();
             else if (choice.get().equals(uvtt)) importUniversalVtt();
             else importGeneratorImage(choice.get().equals(world));
@@ -6448,7 +6453,79 @@ public class Main extends Application {
         chooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Mundo do Azgaar (.map ou .json)", "*.map", "*.json", "*.gz"),
                 new FileChooser.ExtensionFilter("Todos", "*.*"));
         File file = chooser.showOpenDialog(stage);
-        if (file == null) return;
+        if (file != null) importAzgaarFile(file);
+    }
+
+    /** Fica de olho nos downloads enquanto o gerador do Azgaar esta em uso (null = parado). */
+    private javafx.animation.Timeline generatorWatch;
+
+    /** Abre o gerador do Azgaar numa janela propria e oferece importar o mundo quando ele for salvo. */
+    void openAzgaarGenerator() {
+        if (!com.vttcaseiro.importer.AzgaarGenerator.openWindow()) {
+            getHostServices().showDocument(com.vttcaseiro.importer.AzgaarGenerator.URL);
+        }
+        logEntries.add(LogEntry.system("Gerador do Azgaar aberto. Quando o mundo estiver pronto, salve no computador "
+                + "(Save > machine, ou Export > JSON > Full): o programa acha o arquivo nos Downloads e oferece importar."));
+        if (generatorWatch != null) generatorWatch.stop();
+        long start = System.currentTimeMillis();
+        MesaRepository mesa = mesaRepository;
+        java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
+        com.vttcaseiro.importer.AzgaarGenerator.Watch[] watch = {null};
+        generatorWatch = new javafx.animation.Timeline();
+        javafx.animation.Timeline mine = generatorWatch;
+        mine.getKeyFrames().add(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(2), e -> {
+            // trocou de mesa ou passou tempo demais: para de olhar
+            if (mesaRepository != mesa || System.currentTimeMillis() - start > 4 * 3600_000L) {
+                mine.stop();
+                return;
+            }
+            if (!busy.compareAndSet(false, true)) return; // ainda olhando, ou perguntando
+            Thread t = new Thread(() -> {
+                List<java.nio.file.Path> found = List.of();
+                try {
+                    if (watch[0] == null) {
+                        watch[0] = new com.vttcaseiro.importer.AzgaarGenerator.Watch(
+                                com.vttcaseiro.importer.AzgaarGenerator.downloads(), start - 2000);
+                    }
+                    found = watch[0].poll();
+                } finally {
+                    if (found.isEmpty()) busy.set(false);
+                }
+                if (found.isEmpty()) return;
+                java.nio.file.Path file = found.get(found.size() - 1);
+                Platform.runLater(() -> {
+                    try {
+                        if (mesaRepository == mesa) offerGeneratedWorld(file);
+                    } finally {
+                        busy.set(false);
+                    }
+                });
+            }, "azgaar-downloads");
+            t.setDaemon(true);
+            t.start();
+        }));
+        mine.setCycleCount(javafx.animation.Timeline.INDEFINITE);
+        mine.play();
+    }
+
+    private void offerGeneratedWorld(java.nio.file.Path file) {
+        javafx.scene.control.ButtonType yes = new javafx.scene.control.ButtonType("Importar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        javafx.scene.control.ButtonType no = new javafx.scene.control.ButtonType("Agora não", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "Chegou um mundo do Azgaar nos seus Downloads:\n"
+                + file.getFileName() + "\n\nImportar agora? Se disser que não, dá pra importar depois em Importar mapa.", yes, no);
+        a.initOwner(stage);
+        a.setTitle("Mundo do Azgaar");
+        a.setHeaderText("Importar o mundo que você salvou?");
+        stage.toFront();
+        if (a.showAndWait().filter(b -> b == yes).isEmpty()) return;
+        try {
+            importAzgaarFile(file.toFile());
+        } catch (IOException | RuntimeException ex) {
+            showError("Não foi possível importar o mapa: " + ex.getMessage());
+        }
+    }
+
+    private void importAzgaarFile(File file) throws IOException {
         if (file.length() > 400L * 1024 * 1024) throw new IOException("Arquivo grande demais (mais de 400 MB).");
         boolean json;
         boolean gz;
