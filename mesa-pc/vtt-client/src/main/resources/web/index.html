@@ -275,6 +275,7 @@
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
         </div>
         <div class="card" id="progressCard" hidden><h3>PROGRESSO</h3><div id="progress"></div></div>
+        <div class="card" id="relationsCard" hidden><h3>RELAÇÕES</h3><div id="relations"></div></div>
         <div class="card" id="downtimeCard" hidden><h3>ENTRE AVENTURAS</h3><div id="downtime"></div></div>
         <div class="card" id="planCard" hidden><h3>PRÓXIMA SESSÃO</h3><div id="plan"></div></div>
         <div class="card"><h3>NA MESA</h3><div id="players"></div></div>
@@ -472,7 +473,8 @@ function handle(m) {
     case 'campaign_sync':
       S.plan = m.campaign && m.campaign.nextSession; renderPlan();
       S.progress = (m.campaign && m.campaign.progress) || []; renderProgress();
-      renderDowntime((m.campaign && m.campaign.downtime) || []); break;
+      renderDowntime((m.campaign && m.campaign.downtime) || []);
+      renderRelations(m.campaign || {}); break;
     case 'shops_sync': S.shops = m.shops || []; renderShops(); break;
     case 'handout_sync': {
       const isNew = !S.handouts[m.handout.id]; S.handouts[m.handout.id] = m.handout;
@@ -1881,6 +1883,16 @@ function progressRow(t, full) {
   if (full && t.description) info.append(el('div', { style: 'white-space:pre-wrap' }, t.description));
   row.append(info);
   return row;
+}
+function renderRelations(c) {
+  const names = {};
+  for (const p of c.players || []) names[p.id] = p.character || p.player;
+  for (const p of [...(c.factions || []), ...(c.npcs || [])]) names[p.id] = p.name;
+  const tones = { GOOD: ' (boa)', BAD: ' (ruim)' };
+  const links = ((c.relations && c.relations.links) || []).filter(l => names[l.from] && names[l.to]);
+  $('relationsCard').hidden = !links.length;
+  $('relations').replaceChildren(...links.map(l => el('div', { style: 'margin:6px 0' },
+    el('b', {}, names[l.from] + ' – ' + names[l.to]), el('div', { class: 'muted' }, (l.visible ? '' : '(escondida) ') + (l.label || 'ligados') + (tones[l.tone] || '')))));
 }
 function renderDowntime(list) {
   $('downtimeCard').hidden = !list.length;

@@ -1387,6 +1387,33 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Mapa de relacoes ---------- */
+.relations-surface { -fx-background-color: -c-bg-deep; }
+.relation-person {
+    -fx-background-color: -c-surface;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-width: 2;
+    -fx-border-color: -c-border;
+    -fx-text-fill: -c-text; -fx-font-size: 17px;
+    -fx-font-weight: bold;
+    -fx-padding: 6 12 6 12;
+}
+.relation-player { -fx-border-color: -c-success; }
+.relation-npc { -fx-border-color: -c-muted; }
+.relation-faction { -fx-border-color: -c-accent; -fx-background-radius: 3; -fx-border-radius: 3; }
+.relation-line { -fx-stroke-width: 2; }
+.relation-good { -fx-stroke: -c-success; }
+.relation-neutral { -fx-stroke: -c-muted; }
+.relation-bad { -fx-stroke: -c-danger; }
+.relation-label {
+    -fx-background-color: -c-bg-deep;
+    -fx-background-radius: 6;
+    -fx-text-fill: -c-text;
+    -fx-font-size: 15px;
+    -fx-padding: 1 5 1 5;
+}
+
 /* ---------- Relogios e desafios ---------- */
 .progress-panel {
     -fx-background-color: -c-surface;

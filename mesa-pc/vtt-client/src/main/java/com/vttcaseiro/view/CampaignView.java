@@ -105,6 +105,7 @@ public final class CampaignView {
                 new Tab("Calendário", calendarTab()),
                 new Tab("PdMs", npcsTab()),
                 new Tab("Facções", factionsTab()),
+                relationsTab(),
                 new Tab("Linha do tempo", timelineTab()),
                 new Tab("Missões", adventuresTab()),
                 new Tab("Progresso", progressTab()),
@@ -1011,6 +1012,15 @@ public final class CampaignView {
             box.getChildren().add(area(a.gmNotes, "ganchos, reviravoltas, recompensa", 4, v -> a.gmNotes = v));
         }
         return box;
+    }
+
+    // ================================================================ Relacoes
+
+    private Tab relationsTab() {
+        RelationsPane pane = new RelationsPane(data, gm, this::changed);
+        Tab tab = new Tab("Relações", pane);
+        tab.setOnSelectionChanged(e -> { if (tab.isSelected()) pane.refresh(); }); // nomes mudam nas outras abas
+        return tab;
     }
 
     // ================================================================ Entre aventuras

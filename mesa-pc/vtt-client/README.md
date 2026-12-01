@@ -423,6 +423,16 @@ mestre avanca pelo painel do mapa ou pela Campanha, e da pra voltar ou desfazer.
 dois aparecem no chat (dos escondidos, so pro mestre). O programa nao rola nada sozinho: quem marca o resultado e o mestre.
 Cabem 4 em cima do mapa (menos numa tela pequena do navegador); todos ficam na Campanha (ou no cartao "Progresso" do navegador).
 
+### Mapa de relacoes
+
+**Campanha > Relacoes** desenha quem se liga a quem: personagens, PdMs e faccoes que ja estao nas outras abas. O mestre
+arrasta cada um pro lugar, escreve a relacao e escolhe se ela e boa, neutra ou ruim. O PdM com o nome de uma faccao no
+campo "Faccao" aparece ligado a ela sozinho.
+
+- Cada ligacao comeca **escondida** (tracejada). Pros jogadores so vai a marcada com "Jogadores veem" **e** com os dois
+  lados visiveis. **Ver como os jogadores** mostra exatamente o que eles recebem.
+- "Mostrar ligacoes de" deixa so uma pessoa e quem se liga a ela. No navegador, as ligacoes aparecem como lista.
+
 ### Entre aventuras
 
 **Campanha > Entre aventuras** acompanha treino, pesquisa, fabricacao, trabalho e outras atividades de cada personagem:
