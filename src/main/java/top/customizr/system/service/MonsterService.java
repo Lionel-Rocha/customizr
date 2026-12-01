@@ -73,7 +73,7 @@ public class MonsterService {
                 skipped.add(new ContentImportResponse.Skipped(name, code, "Copies of other entries (_copy) are not supported yet"));
                 continue;
             }
-            Source source = sourceRepository.getSourceByCode(code).orElse(null);
+            Source source = sourceRepository.findByCode(code).orElse(null);
             if (source == null) {
                 skipped.add(new ContentImportResponse.Skipped(name, code, "Source is not configured in the database"));
                 continue;
