@@ -4,8 +4,8 @@ rem ============================================================
 rem  Customizr - PUBLICA a versao atual do programa.
 rem
 rem  Cria a etiqueta mesa-v1.0.N no commit atual e manda pro
-rem  GitHub. La o instalador e montado (sem o conteudo dos
-rem  livros), testado e publicado em Releases; ai aparece o botao
+rem  GitHub. La o instalador PUBLICO e montado (so o SRD 5.2.1, com
+rem  os creditos), testado e publicado em Releases; ai aparece o botao
 rem  "Atualizar" no programa de todo mundo.
 rem
 rem  E PUBLICO: qualquer pessoa pode baixar. Antes, envie o

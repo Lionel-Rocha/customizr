@@ -433,7 +433,8 @@ public class Main extends Application {
         }
         if (compendiumService.getCompendium().getEntries().isEmpty() && history.isEmpty()) {
             // so na primeira vez que a mesa abre (depois disso o historico do chat ja tem a dica)
-            logEntries.add(LogEntry.system("Dica: compêndio vazio. Fichas > Abrir compêndio > \"Carregar conteúdo 2024 pronto\"."));
+            logEntries.add(LogEntry.system("Dica: compêndio vazio. Fichas > Abrir compêndio > \"Carregar conteúdo "
+                    + (BookContent.srdOnly() ? "do SRD 5.2.1" : "2024 pronto") + "\"."));
         }
     }
 
@@ -4571,13 +4572,17 @@ public class Main extends Application {
         // Tudo que e de preparar a campanha (importar, conteudo pronto, buscar no compendio) fica numa janela propria.
         VBox compendium = new VBox(8);
         compendium.setPadding(new Insets(12));
-        compendium.getChildren().add(sectionLabel("Conteúdo pronto (D&D 2024)"));
-        Button seedButton = new Button("Carregar conteúdo 2024 pronto (magias, talentos, espécies, "
-                + "antecedentes, itens + monstros)");
+        boolean srdOnly = BookContent.srdOnly();
+        compendium.getChildren().add(sectionLabel(srdOnly ? "Conteúdo pronto (SRD 5.2.1)" : "Conteúdo pronto (D&D 2024)"));
+        Button seedButton = new Button("Carregar conteúdo " + (srdOnly ? "do SRD 5.2.1" : "2024 pronto")
+                + " (magias, talentos, espécies, antecedentes, itens + monstros)");
         seedButton.getStyleClass().add("button-primary");
         seedButton.setWrapText(true);
         seedButton.setOnAction(e -> onLoadSeedContent());
-        compendium.getChildren().addAll(seedButton, divider());
+        Button creditsButton = new Button("Créditos e licença do SRD");
+        creditsButton.getStyleClass().add("button-flat");
+        creditsButton.setOnAction(e -> showCredits());
+        compendium.getChildren().addAll(seedButton, creditsButton, divider());
 
         compendium.getChildren().add(sectionLabel("Importar do 5etools"));
         Button importClassesButton = new Button("Importar classes (class-*.json)...");
@@ -4681,7 +4686,7 @@ public class Main extends Application {
         compendiumSummary.getStyleClass().addAll("label-muted", "live-status");
         compendiumSummary.textProperty().bind(compendiumCountLabel.textProperty());
         Button openCompendium = new Button("Abrir compêndio...", com.vttcaseiro.view.Icons.icon("journal", 14));
-        openCompendium.setTooltip(new Tooltip("Conteúdo pronto 2024, importar do 5etools e buscar algo pra anexar na ficha."));
+        openCompendium.setTooltip(new Tooltip("Conteúdo pronto, importar do 5etools e buscar algo pra anexar na ficha."));
         openCompendium.setOnAction(e -> showCompendiumWindow(compendium));
         box.getChildren().addAll(sectionHeader("Compêndio", iconize(openCompendium)), compendiumSummary, divider());
         Button shopsButton = new Button("Lojas (comprar e vender)", com.vttcaseiro.view.Icons.icon("loja", 14));
@@ -5573,11 +5578,14 @@ public class Main extends Application {
             // registros: pra mandar quando algo der errado (o exe nao tem console)
             Button logsButton = new Button("Abrir pasta de registros", com.vttcaseiro.view.Icons.icon("open", 14));
             logsButton.setOnAction(e -> openLogsFolder());
+            Button srdCredits = new Button("Créditos e licença do SRD");
+            srdCredits.setOnAction(e -> showCredits());
             Label logsHint = new Label("Se algo der errado, o programa anota aqui o que aconteceu. Mande o arquivo "
                     + "erro-... (ou sessao-...) mais novo pra quem cuida do programa. " + ErrorLog.versionText() + ".");
             logsHint.getStyleClass().add("label-muted");
             logsHint.setWrapText(true);
-            settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint);
+            settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint,
+                    sectionLabel("Créditos"), srdCredits);
 
             compactHints(settings);
             groupIntoCards(settings, "");
@@ -11947,7 +11955,21 @@ public class Main extends Application {
         }
     }
 
-    /** Conteudo XPHB/XDMG/XMM que vem dentro do programa (resources/seed):
+    /** Credito e licenca do SRD 5.2.1 (da pra selecionar e copiar). */
+    private void showCredits() {
+        javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(BookContent.credits());
+        text.setEditable(false);
+        text.setWrapText(true);
+        text.setPrefSize(560, 320);
+        Alert a = new Alert(Alert.AlertType.INFORMATION);
+        a.initOwner(stage);
+        a.setTitle("Créditos e licença");
+        a.setHeaderText("System Reference Document 5.2.1");
+        a.getDialogPane().setContent(text);
+        a.showAndWait();
+    }
+
+    /** Conteudo que vem dentro do programa (resources/seed ou, na versao publica, resources/srd):
      * um clique e a mesa tem magias, talentos, especies, antecedentes, itens
      * e o bestiario -- sem precisar baixar nada do 5e.tools. */
     private void onLoadSeedContent() {
@@ -11958,13 +11980,13 @@ public class Main extends Application {
             var mobs = mobImportService.importFromJson(bestiaryJson);
             var classes = classImportService.importOfficial(this::seedClassFile);
             if (classes.changedSomething()) {
-                logEntries.add(LogEntry.system("Classes oficiais: " + classes.classes() + " classe(s) e "
-                        + classes.subclasses() + " subclasse(s) novas (Wizards e parceiros do D&D Beyond)."));
+                logEntries.add(LogEntry.system("Classes: " + classes.classes() + " classe(s) e "
+                        + classes.subclasses() + " subclasse(s) novas."));
             }
             compendiumCountLabel.setText(compendiumCountText());
             mobCountLabel.setText(mobService.list().size() + " monstro(s) nesta mesa.");
             refreshMobList();
-            logEntries.add(LogEntry.system("Conteúdo 2024 carregado: " + entries.added().size()
+            logEntries.add(LogEntry.system((BookContent.srdOnly() ? "Conteúdo do SRD 5.2.1 carregado: " : "Conteúdo 2024 carregado: ") + entries.added().size()
                     + " entrada(s) de compêndio e " + mobs.imported().size() + " monstro(s) novos ("
                     + (entries.skipped().size() + mobs.skipped().size()) + " já existiam"
                     + (compendiumService.lastRefreshedCount() > 0
@@ -11992,7 +12014,7 @@ public class Main extends Application {
         try {
             var result = classImportService.importOfficial(this::seedClassFile);
             if (result.changedSomething()) {
-                logEntries.add(LogEntry.system("Classes oficiais nesta mesa: +" + result.classes()
+                logEntries.add(LogEntry.system("Classes nesta mesa: +" + result.classes()
                         + " classe(s) e +" + result.subclasses() + " subclasse(s)."));
             }
         } catch (IOException | RuntimeException ex) {

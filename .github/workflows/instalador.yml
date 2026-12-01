@@ -1,6 +1,7 @@
 # Publica o instalador do programa da mesa como release. So roda quando alguem manda uma etiqueta "mesa-v1.0.N"
 # (o publicar-versao.cmd faz isso); um envio comum de codigo nao publica nada.
-# O conteudo dos livros (resources/seed) nao esta no repositorio e NAO pode ir no instalador publico: ha duas travas.
+# O conteudo dos livros (resources/seed) nao esta no repositorio e NAO pode ir no instalador publico: ha varias travas.
+# Vai so o SRD 5.2.1 (resources/srd, CC BY 4.0), com os creditos dentro do programa e nas notas da versao.
 name: Instalador
 
 on:
@@ -53,15 +54,17 @@ jobs:
         run: sh ./mvnw -B -ntp test
       - name: Monta o instalador
         shell: cmd
-        run: call criar-instalador.cmd /semparar /msi
+        run: call criar-instalador.cmd /semparar /msi /publico
       - name: Confere o que vai dentro
         run: |
-          test -s "../instalador/Customizr-$VERSION.exe"
-          test -s "../instalador/Customizr-$VERSION.msi"
+          test -s "../instalador/publico/Customizr-$VERSION.exe"
+          test -s "../instalador/publico/Customizr-$VERSION.msi"
+          test -s target/dist/CREDITOS-SRD.txt
           # lista num arquivo: se o "jar" falhar, para tudo aqui (nao pode passar sem conferir)
           jar tf target/dist/customizr.jar > lista.txt
           grep -q '^com/vttcaseiro/app/Main.class$' lista.txt
-          if grep -E '^seed/|compendio\.json|bestiary' lista.txt; then
+          grep -q '^srd/CREDITOS.txt$' lista.txt
+          if grep -E '^seed/|compendio\.json|bestiar' lista.txt | grep -vxE 'srd/(compendio|bestiario)\.json'; then
             echo "Conteudo dos livros dentro do programa: nada foi publicado."
             exit 1
           fi
@@ -72,5 +75,7 @@ jobs:
           PREV="$(git tag --list 'mesa-v1.0.*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -1 || true)"
           if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-15"; fi
           git log --no-merges --format='- %s' $RANGE -- . | head -40 > notas.txt
-          gh release create "$GITHUB_REF_NAME" "../instalador/Customizr-$VERSION.exe" "../instalador/Customizr-$VERSION.msi" \
+          printf '\n## Créditos\n\n' >> notas.txt
+          cat src/main/resources/srd/CREDITOS.txt >> notas.txt
+          gh release create "$GITHUB_REF_NAME" "../instalador/publico/Customizr-$VERSION.exe" "../instalador/publico/Customizr-$VERSION.msi" \
             --verify-tag --title "Customizr $VERSION" --latest=false --notes-file notas.txt

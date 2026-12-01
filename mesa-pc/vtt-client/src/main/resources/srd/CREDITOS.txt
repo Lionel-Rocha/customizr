@@ -1,0 +1,5 @@
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Mudanças feitas no material do SRD: os textos foram separados e organizados no formato do Customizr, alguns rótulos aparecem traduzidos na tela (por exemplo, "CD" no lugar de "DC"), e algumas listas e tabelas foram reorganizadas. Em habilidades que se repetem, há uma indicação curta do nível onde está o texto. No fim de Telekinesis, que termina numa vírgula no documento, foi colocado um ponto.
+
+Compatível com a quinta edição (5E compatible).

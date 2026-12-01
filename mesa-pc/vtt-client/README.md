@@ -1037,9 +1037,17 @@ bestiário a partir desta versão guardam o livro, ex.: XMM). As imagens são ba
 pro repositório. O 5etools serve em `.webp`; o programa converte pra PNG. Se o site mudar de endereço, a preferência
 `5etools.imagens` troca a base (padrão `https://5e.tools/img`).
 
+## Créditos (SRD 5.2.1)
+
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Mudanças feitas no material do SRD: os textos foram separados e organizados no formato do Customizr, alguns rótulos aparecem traduzidos na tela (por exemplo, "CD" no lugar de "DC"), e algumas listas e tabelas foram reorganizadas. Em habilidades que se repetem, há uma indicação curta do nível onde está o texto. No fim de Telekinesis, que termina numa vírgula no documento, foi colocado um ponto.
+
+Compatível com a quinta edição (5E compatible).
+
 ## Instalador (pra mandar pros jogadores)
 
-`criar-instalador.cmd` (dois cliques) gera `mesa-pc\instalador\Customizr-1.0.N.exe` (~65 MB, com o Java embutido).
+`criar-instalador.cmd` (dois cliques) gera `mesa-pc\instalador\completo-nao-publicar\Customizr-1.0.N.exe` (~65 MB, com o Java embutido).
 Quem recebe dá dois cliques e "Avançar":
 
 - instala na pasta do usuário (`%LOCALAPPDATA%\Customizr`), **sem pedir senha de administrador**;
@@ -1090,6 +1098,12 @@ existe pra quem já tem uma versão com atualizador: a primeira ainda precisa se
 Ele cria a etiqueta `mesa-v1.0.N`, e o GitHub (`.github/workflows/instalador.yml`) testa, monta e publica o
 instalador, que é **público**: o `.exe` pra instalar à mão e o `.msi` que o botão "Atualizar" usa. Um envio comum de código não publica nada. Enquanto não houver nenhum instalador
 publicado, vale o aviso antigo: botão **"Versão nova"** quando há mudança no código.
+
+**Duas versões**: `criar-instalador.cmd` monta a **completa** (com o conteúdo dos livros que houver neste PC: nunca
+publique). `criar-instalador.cmd /publico` monta a **pública**, em `mesa-pc\instalador\publico`, só com o **SRD 5.2.1**
+(`resources/srd`: 339 magias, 330 monstros, 12 classes, itens, feats, espécies e antecedentes). A montagem apaga o que
+sobrou da anterior e para se achar `seed/` dentro da versão pública. O pacote do SRD foi comparado com o documento
+oficial: o texto que não bateu ficou de fora ou foi trocado pelo do SRD. `SrdContentTest` trava a entrada de outro conteúdo.
 
 **Conteúdo dos livros**: o instalador publicado nunca leva `resources/seed` (a pasta fica fora do repositório, e o
 fluxo para se encontrar qualquer coisa dela). Quem tem um programa montado em casa não perde o conteúdo ao atualizar:
