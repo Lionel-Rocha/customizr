@@ -393,6 +393,22 @@ Botao **Campanha** na barra de cima. Abas:
 Cada item tem **"Visivel aos jogadores"**: so o que estiver marcado vai pra eles (o servidor nem manda
 o resto), e eles veem a mesma janela sem poder editar. Fica em `campanha.json` na pasta da mesa.
 
+### Proxima sessao
+
+**Campanha > Proxima sessao**: o mestre propoe ate 6 datas, escreve onde vai ser (ou o link da chamada) e um recado. Cada
+jogador clica na propria linha: **Vou**, **Talvez** ou **Nao posso** (no navegador, o cartao "Proxima sessao"). Todos
+veem as respostas, e cada um ve o horario **no fuso do proprio computador**.
+
+- **Escolher** marca a data, avisa no chat e pergunta de novo so sobre ela. "Voltar as opcoes" desfaz.
+- O mestre pode responder por quem nao esta online (clicando na linha ou em "Marcar que vai"). Quando a pessoa responde,
+  vale o que ela disse.
+- **Copiar convite** gera um texto pro WhatsApp ou Discord, e **Salvar no calendario (.ics)** funciona nos calendarios
+  mais usados.
+- **Ja aconteceu** registra a sessao na aba Sessoes e limpa o planejamento.
+- O jogador so responde **conectado na mesa, com o mestre online**. Quem ainda nao respondeu recebe um aviso no chat ao
+  entrar. O servidor usa o jogador conectado (ninguem responde pelos outros), e quem so assiste nao responde. Quem grava e
+  o programa que hospeda a mesa.
+
 ### Modelos de ficha (PDF editavel)
 
 Qualquer ficha em PDF **preenchivel** (a oficial do seu sistema: Old Dragon, Tormenta, 5e, o que for) vira um

@@ -77,6 +77,9 @@ public class NetworkService {
         default void onShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         }
 
+        default void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
+        }
+
         default void onShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest request) {
         }
 
@@ -692,6 +695,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
+                listener.onSessionAnswer(answer);
+            }
+
+            @Override
             public void onShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest request) {
                 listener.onShopRequest(request);
             }
@@ -1233,6 +1241,10 @@ public class NetworkService {
 
     public void sendShops(List<com.vttcaseiro.model.Shop> shops) {
         if (client != null) client.sendShops(shops);
+    }
+
+    public void sendSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer a) {
+        if (client != null) client.sendSessionAnswer(a);
     }
 
     public void sendShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest r) {

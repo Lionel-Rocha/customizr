@@ -476,6 +476,8 @@ public class Campaign {
     // ---------------------------------------------------------------- dados
 
     private List<PlayerRecord> players = new ArrayList<>();
+    /** Datas da proxima sessao e quem pode (todos veem). */
+    private SessionPlan nextSession = new SessionPlan();
     private Calendar calendar = new Calendar();
     private List<Npc> npcs = new ArrayList<>();
     private List<Faction> factions = new ArrayList<>();
@@ -505,6 +507,7 @@ public class Campaign {
     public Calendar getCalendar() { return calendar == null ? calendar = new Calendar() : calendar; }
     public List<Npc> getNpcs() { return npcs == null ? npcs = new ArrayList<>() : npcs; }
     public List<Adventure> getAdventures() { return adventures == null ? adventures = new ArrayList<>() : adventures; }
+    public SessionPlan getNextSession() { return nextSession == null ? nextSession = new SessionPlan() : nextSession; }
     public List<SessionLog> getSessions() { return sessions == null ? sessions = new ArrayList<>() : sessions; }
     public String getGmNotes() { return gmNotes == null ? "" : gmNotes; }
     public void setGmNotes(String notes) { this.gmNotes = clip(notes); }
@@ -615,6 +618,7 @@ public class Campaign {
             a.gmNotes = clip(a.gmNotes);
         }
         for (SessionLog s : getSessions()) s.summary = clip(s.summary);
+        getNextSession().sanitize();
         trim(getParcels());
         trim(getSecrets());
         trim(getEncounters());

@@ -64,6 +64,9 @@ public class GameClient {
         }
 
         /** So pro mestre: um jogador quer comprar/vender. */
+        default void onSessionAnswer(NetMessage.SessionAnswer answer) {
+        }
+
         default void onShopRequest(NetMessage.ShopRequest request) {
         }
 
@@ -629,6 +632,7 @@ public class GameClient {
                         msg.pollOptions, msg.pollCounts == null ? java.util.List.of() : msg.pollCounts, msg.pollVote);
             }
             case "shops_sync" -> listener.onShops(msg.shops == null ? java.util.List.of() : msg.shops);
+            case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
             case "shop_request" -> { if (msg.shopRequest != null) listener.onShopRequest(msg.shopRequest); }
             case "camera_lock" -> {
                 if (msg.x != null && msg.y != null) listener.onCameraLock(Boolean.TRUE.equals(msg.locked), msg.x, msg.y,
@@ -1026,6 +1030,10 @@ public class GameClient {
 
     public void sendShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         send(NetMessage.shopsSync(shops));
+    }
+
+    public void sendSessionAnswer(NetMessage.SessionAnswer a) {
+        send(NetMessage.sessionAnswer(a));
     }
 
     public void sendShopRequest(NetMessage.ShopRequest r) {

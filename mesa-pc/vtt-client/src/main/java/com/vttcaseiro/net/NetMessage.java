@@ -117,6 +117,19 @@ public class NetMessage {
         public String player;
     }
 
+    /** "session_answer": o jogador diz se pode numa data da proxima sessao (quem grava e o mestre que hospeda). */
+    public SessionAnswer sessionAnswer;
+
+    public static class SessionAnswer {
+        public String planId;
+        public String optionId;
+        /** YES, MAYBE, NO ou null (tirar). */
+        public String answer;
+        /** Preenchidos pelo servidor: quem respondeu. */
+        public String playerId;
+        public String player;
+    }
+
     /** "zones_sync": zonas da cena (o servidor tira as escondidas pra quem nao e mestre). */
     public java.util.List<com.vttcaseiro.model.MapZone> zones;
 
@@ -628,6 +641,13 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "shops_sync";
         m.shops = shops;
+        return m;
+    }
+
+    public static NetMessage sessionAnswer(SessionAnswer a) {
+        NetMessage m = new NetMessage();
+        m.type = "session_answer";
+        m.sessionAnswer = a;
         return m;
     }
 

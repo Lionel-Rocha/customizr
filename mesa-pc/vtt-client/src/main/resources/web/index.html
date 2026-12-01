@@ -265,6 +265,7 @@
           <label><input type="checkbox" id="muteAll"> Silenciar</label>
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
         </div>
+        <div class="card" id="planCard" hidden><h3>PRÓXIMA SESSÃO</h3><div id="plan"></div></div>
         <div class="card"><h3>NA MESA</h3><div id="players"></div></div>
         <div class="card"><h3>DICAS</h3><div class="muted">
           Arraste o seu token para mover. Clique numa porta (laranja) para abrir/fechar.
@@ -457,6 +458,7 @@ function handle(m) {
       if (S.camLock && m.x != null) slideTo(m.x, m.y, m.zoom); break;
     case 'zones_sync': if (S.scene) { S.scene.zones = m.zones || []; markDirty(); } break;
     case 'poll': renderPoll(m); break;
+    case 'campaign_sync': S.plan = m.campaign && m.campaign.nextSession; renderPlan(); break;
     case 'shops_sync': S.shops = m.shops || []; renderShops(); break;
     case 'handout_sync': {
       const isNew = !S.handouts[m.handout.id]; S.handouts[m.handout.id] = m.handout;
@@ -1806,6 +1808,35 @@ function turnLeft(now) {
   return T.paused >= 0 ? T.paused : Math.max(0, T.total - (now - T.start));
 }
 function fmtClock(ms) { const s = Math.ceil(Math.max(0, ms) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+// Proxima sessao: datas (no fuso de quem ve), quantos podem e a minha resposta. Quem grava e o mestre.
+function renderPlan() {
+  const p = S.plan, all = ((p && p.options) || []).slice().sort((a, b) => a.startsAt - b.startsAt);
+  const chosen = p && all.find(o => o.id === p.chosenId);
+  $('planCard').hidden = !all.length;
+  if (!all.length) return;
+  const people = Object.values(p.people || {}), mine = ((p.people || {})[S.me.id] || {}).answers || {};
+  const names = { YES: 'Vou', MAYBE: 'Talvez', NO: 'Não posso' };
+  const out = [el('div', {}, chosen ? 'Data marcada:' : 'Quais datas dão pra você?')];
+  for (const o of chosen ? [chosen] : all) {
+    const when = new Date(o.startsAt).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const row = el('div', { style: 'margin:8px 0' }, el('b', {}, when));
+    for (const k of Object.keys(names)) {
+      const who = people.filter(x => x.answers && x.answers[o.id] === k).map(x => x.name);
+      if (who.length) row.append(el('div', { class: 'muted' }, names[k] + ': ' + who.join(', ')));
+    }
+    if (!S.gm && !S.spectator) {
+      const pick = el('select', { 'aria-label': 'Sua resposta pra ' + when },
+        el('option', { value: '' }, 'Sem resposta'), ...Object.entries(names).map(([k, n]) => el('option', { value: k }, n)));
+      pick.value = mine[o.id] || '';
+      pick.onchange = () => send({ type: 'session_answer', sessionAnswer: { planId: p.id, optionId: o.id, answer: pick.value || null } });
+      row.append(pick);
+    }
+    out.push(row);
+  }
+  if (p.place) out.push(el('div', {}, 'Onde: ' + p.place));
+  if (p.notes) out.push(el('div', { style: 'white-space:pre-wrap' }, p.notes));
+  $('plan').replaceChildren(...out);
+}
 // Reacoes: todos veem; quem controla o token marca. So remonta quando muda (o relogio chama isto toda hora).
 function renderReactions() {
   const e = S.encounter, box = $('reactions');

@@ -103,6 +103,7 @@ public final class CampaignView {
                 new Tab("Facções", factionsTab()),
                 new Tab("Linha do tempo", timelineTab()),
                 new Tab("Missões", adventuresTab()),
+                new Tab("Próxima sessão", nextSessionTab()),
                 new Tab("Sessões", sessionsTab()));
         if (gm) {
             tabs.getTabs().add(new Tab("Tesouro", treasureTab()));
@@ -1004,6 +1005,31 @@ public final class CampaignView {
             box.getChildren().add(area(a.gmNotes, "ganchos, reviravoltas, recompensa", 4, v -> a.gmNotes = v));
         }
         return box;
+    }
+
+    // ================================================================ Proxima sessao
+
+    private NextSessionPane.Actions planActions;
+    private NextSessionPane nextSession;
+
+    /** Responder, copiar o convite, salvar no calendario e avisar no chat (ver Main). */
+    public CampaignView withPlanActions(NextSessionPane.Actions a) {
+        this.planActions = a;
+        reload(data);
+        return this;
+    }
+
+    /** Chegou a resposta de um jogador: atualiza so essa aba (o mestre pode estar escrevendo em outra). */
+    public void refreshNextSession() {
+        nextSession.refresh();
+    }
+
+    private Node nextSessionTab() {
+        nextSession = new NextSessionPane(data, gm, planActions, this::changed, () -> {
+            reload(data);
+            showTab("Sessões");
+        });
+        return NextSessionPane.scroll(nextSession);
     }
 
     // ================================================================ Sessoes

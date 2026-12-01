@@ -1122,6 +1122,20 @@ public class GameServer {
                     }
                     if (!any && !from.isGm()) from.send(NetMessage.chat("servidor", "Nenhum mestre conectado pra atender a loja."));
                 }
+                case "session_answer" -> {
+                    if (msg.sessionAnswer == null || from.isGm() || from.getSession().playerId() == null) break;
+                    // quem responde e sempre quem esta conectado, nao o que veio escrito
+                    msg.sessionAnswer.playerId = from.getSession().playerId();
+                    msg.sessionAnswer.player = from.getSession().playerName();
+                    boolean any = false;
+                    for (ClientHandler c : clients) {
+                        if (c.getSession() != null && c.isGm()) {
+                            c.send(msg); // so o que hospeda grava (ver Main)
+                            any = true;
+                        }
+                    }
+                    if (!any) from.send(NetMessage.chat("servidor", "Nenhum mestre conectado pra guardar a resposta."));
+                }
                 case "gm_view" -> {
                     if (!from.isGm()) break;
                     String key = msg.sceneKey != null && sideScenes.containsKey(msg.sceneKey) ? msg.sceneKey : null;

@@ -5227,8 +5227,90 @@ public class Main extends Application {
         }
         campaignView = new com.vttcaseiro.view.CampaignView(stage, campaign, editsCampaign(), c -> campaignSave.playFromStart())
                 .withOnlinePlayers(() -> new ArrayList<>(networkService.getOnlinePlayers()));
+        campaignView.withPlanActions(new PlanActions());
         if (editsCampaign()) campaignView.withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    private class PlanActions implements com.vttcaseiro.view.NextSessionPane.Actions {
+        @Override
+        public String playerId() {
+            return networkService.getPlayerId();
+        }
+
+        @Override
+        public String playerName() {
+            return networkService.getPlayerName();
+        }
+
+        @Override
+        public boolean canAnswer() {
+            return networkService.isConnected() && !networkService.isGm() && !networkService.isSpectator();
+        }
+
+        @Override
+        public void answer(String planId, String optionId, String answer) {
+            var a = new com.vttcaseiro.net.NetMessage.SessionAnswer();
+            a.planId = planId;
+            a.optionId = optionId;
+            a.answer = answer;
+            networkService.sendSessionAnswer(a);
+        }
+
+        @Override
+        public void announce(String text) {
+            Main.this.announce(text);
+        }
+
+        @Override
+        public void copy(String text) {
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(text);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+        }
+
+        @Override
+        public void saveCalendar(String text) {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Salvar no calendário");
+            chooser.setInitialFileName("proxima-sessao.ics");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Calendário", "*.ics"));
+            File file = chooser.showSaveDialog(campaignView != null && campaignView.isShowing() ? campaignView.getStage() : stage);
+            if (file == null) return;
+            try {
+                com.vttcaseiro.library.AtomicFiles.writeString(file.toPath(), text);
+                logEntries.add(LogEntry.system("Arquivo do calendário salvo: " + file.getName() + ". Abra pra adicionar ao seu calendário."));
+            } catch (IOException ex) {
+                showError("Não deu pra salvar o calendário: " + ex.getMessage());
+            }
+        }
+
+        @Override
+        public String campaignName() {
+            // na mesa de outra pessoa, o nome da minha mesa nao e o da campanha
+            return visiting || campaignFromTable || mesaRepository == null ? "nossa campanha" : mesaRepository.getName();
+        }
+    }
+
+    /** Resposta de um jogador: so o programa que hospeda a mesa grava (os outros mestres recebem a campanha pronta). */
+    void applySessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer a) {
+        if (networkService.getHostPort() <= 0 || !editsCampaign()) return;
+        var plan = campaign.getNextSession();
+        if (!plan.answer(a.planId, a.optionId, a.playerId, a.player, a.answer)) return;
+        pushCampaign();
+        if (campaignView != null && campaignView.isShowing()) campaignView.refreshNextSession();
+    }
+
+    private String planNotice = "";
+
+    /** Avisa uma vez (por pergunta) que falta responder sobre a proxima sessao. */
+    void remindNextSession(com.vttcaseiro.model.Campaign c) {
+        var plan = c.getNextSession();
+        String key = plan.getId() + plan.openOptions().stream().map(o -> o.id).toList();
+        if (plan.isEmpty() || key.equals(planNotice) || !new PlanActions().canAnswer()
+                || !plan.waitingFor(networkService.getPlayerId())) return;
+        planNotice = key;
+        logEntries.add(LogEntry.system("O mestre quer saber se você pode na próxima sessão. Responda em Campanha > Próxima sessão."));
     }
 
     /** Uma vez: gravar/mandar depois de parar de digitar, e mandar a campanha quando o mestre entra na rede. */
@@ -13163,6 +13245,11 @@ public class Main extends Application {
         }
 
         @Override
+        public void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
+            onTable(() -> applySessionAnswer(answer));
+        }
+
+        @Override
         public void onShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest r) {
             onTable(() -> handleShopRequest(r));
         }
@@ -13370,6 +13457,7 @@ public class Main extends Application {
                 campaignFromTable = true;
                 campaign = c;
                 if (campaignView != null && campaignView.isShowing()) campaignView.reload(c);
+                remindNextSession(c);
             });
         }
 
