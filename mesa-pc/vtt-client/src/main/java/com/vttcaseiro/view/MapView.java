@@ -1312,6 +1312,9 @@ public class MapView extends Pane {
     private Runnable viewListener;
     private boolean cameraLocked;
     private javafx.animation.Timeline panAnimation;
+    /** Pra onde a tela esta deslizando. */
+    private double panToX;
+    private double panToY;
 
     /** Shift+Alt+clique: devolve true se puxou a tela de todos (so o mestre online). */
     public void setPullHandler(java.util.function.Predicate<Point2D> handler) {
@@ -1346,6 +1349,14 @@ public class MapView extends Pane {
         return new double[]{p.getX(), p.getY()};
     }
 
+    /** Igual, mas se a tela ainda esta deslizando, o ponto pra onde ela vai. */
+    public double[] viewTarget() {
+        if (panAnimation == null || panAnimation.getStatus() != javafx.animation.Animation.Status.RUNNING) return viewCenter();
+        Point2D p = content.parentToLocal(getWidth() / 2 - (panToX - content.getTranslateX()),
+                getHeight() / 2 - (panToY - content.getTranslateY()));
+        return new double[]{p.getX(), p.getY()};
+    }
+
     /** Leva a vista pra deixar (x, y) do mapa no meio da tela (deslizando, se {@code animate}). */
     public void centerOn(double x, double y, boolean animate) {
         Point2D p = content.localToParent(x, y);
@@ -1358,6 +1369,8 @@ public class MapView extends Pane {
             viewChanged();
             return;
         }
+        panToX = tx;
+        panToY = ty;
         panAnimation = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(380),
                 new javafx.animation.KeyValue(content.translateXProperty(), tx, javafx.animation.Interpolator.EASE_BOTH),
                 new javafx.animation.KeyValue(content.translateYProperty(), ty, javafx.animation.Interpolator.EASE_BOTH)));
@@ -1367,6 +1380,11 @@ public class MapView extends Pane {
 
     /** Mesma vista do mestre: o zoom dele e o centro dele. */
     public void applyView(double x, double y, double newZoom) {
+        applyView(x, y, newZoom, true);
+    }
+
+    /** Sem {@code animate}, na hora (pra devolver a vista de antes). */
+    public void applyView(double x, double y, double newZoom, boolean animate) {
         double z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
         if (z != zoom) {
             zoom = z;
@@ -1374,7 +1392,7 @@ public class MapView extends Pane {
             content.setScaleY(zoom);
             updatePinScale();
         }
-        centerOn(x, y, true);
+        centerOn(x, y, animate);
     }
 
     /** Quem e avisado do ping local (o Main manda pela rede). */

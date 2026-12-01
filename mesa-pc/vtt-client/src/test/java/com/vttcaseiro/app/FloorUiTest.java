@@ -196,7 +196,7 @@ class FloorUiTest {
                 guard.setX(420);
                 guard.setY(280);
                 scenes.addToken(guard);
-                assertEquals(Set.of("Lyra"), shown(map));
+                assertEquals(Set.of("Lyra"), shown((MapView) field("mapView").get(main)));
                 Method tv = Main.class.getDeclaredMethod("openTvWindow");
                 tv.setAccessible(true);
                 tv.invoke(main);
@@ -204,6 +204,24 @@ class FloorUiTest {
             Thread.sleep(700);
             onFx(() -> {
                 Main main = app.get();
+                SceneService scenes = (SceneService) field("sceneService").get(main);
+                MapView map = (MapView) field("mapView").get(main);
+                assertTrue(map.getWidth() > 0);
+                map.applyView(300, 420, 1.2, false);
+                // muda o tamanho duas vezes com a tela ainda deslizando: guarda o destino, nao o meio do caminho
+                map.applyView(1050, 420, 1.2);
+                assertEquals(1050, map.viewTarget()[0], 1);
+                assertNotEquals(1050, map.viewCenter()[0], 20, "ainda esta deslizando");
+                main.changeGrid(() -> scenes.setMapSizeCells(10, 6)); // 700 x 420
+                main.changeGrid(() -> scenes.setMapSizeCells(20, 12)); // 1400 x 840
+            });
+            Thread.sleep(700);
+            onFx(() -> {
+                Main main = app.get();
+                MapView after = (MapView) field("mapView").get(main);
+                assertEquals(1050, after.viewCenter()[0], 2, "mudancas seguidas nao deslocam a tela");
+                assertEquals(420, after.viewCenter()[1], 2);
+                assertEquals(1.2, after.getZoom(), 0.001);
                 SceneService scenes = (SceneService) field("sceneService").get(main);
                 TableService table = (TableService) field("table").get(main);
                 MapView map = (MapView) field("mapView").get(main);

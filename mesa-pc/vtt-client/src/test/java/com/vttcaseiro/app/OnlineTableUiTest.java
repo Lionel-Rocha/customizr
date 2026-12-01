@@ -301,7 +301,7 @@ class OnlineTableUiTest {
             fx(() -> {
                 MapView mv = field(main, "mapView");
                 assertEquals(1.4, mv.getZoom(), 0.01, "o mestre nao perde o zoom");
-                assertEquals(525, mv.viewCenter()[0], 25, "nem a posicao");
+                assertEquals(525, mv.viewCenter()[0], 2, "nem a posicao");
                 main.changeGrid(() -> scenes.setGridFeetPerCell(10));
                 return null;
             });

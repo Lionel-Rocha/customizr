@@ -1713,37 +1713,53 @@ public class Main extends Application {
     /** Muda a grade ou o tamanho do mapa: o que esta nele acompanha, e ninguem perde o zoom nem a posicao. */
     void changeGrid(Runnable change) {
         double w = mapView.mapWidth(), h = mapView.mapHeight();
+        SavedView view = savedView(w, h); // antes da mudanca: com o tamanho novo a conta sairia errada
         change.run();
         SceneModel scene = sceneService.getScene();
         if (w != mapView.mapWidth() || h != mapView.mapHeight()) {
             com.vttcaseiro.service.SceneScaler.scale(scene, w, h, mapView.mapWidth(), mapView.mapHeight());
         }
-        showSameScene(scene, w, h);
+        showSameScene(scene, view);
         scheduleSceneAutosave();
         if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
     }
 
+    /** Onde a tela estava, em fracao do mapa (vale se o tamanho mudar), e o zoom. */
+    private record SavedView(double fx, double fy, double zoom) {
+    }
+
+    /** Vista que ainda vai ser devolvida (o mapa novo nao tem tamanho na tela). */
+    private SavedView pendingView;
+    private MapView pendingMap;
+
+    private SavedView savedView(double w, double h) {
+        // duas mudancas seguidas: a de antes da primeira (o mapa do meio nem chegou a aparecer)
+        if (pendingView != null && pendingMap == mapView) return pendingView;
+        double[] center = mapView.viewTarget();
+        return new SavedView(w > 0 ? center[0] / w : 0.5, h > 0 ? center[1] / h : 0.5, mapView.getZoom());
+    }
+
     /** Mostra de novo a mesma cena (mudou a imagem ou o tamanho) no mesmo pedaco do mapa e com o mesmo zoom. */
     private void showSameScene(SceneModel scene, double oldW, double oldH) {
-        double[] center = mapView.viewCenter();
-        double zoom = mapView.getZoom();
-        double fx = oldW > 0 ? center[0] / oldW : 0.5, fy = oldH > 0 ? center[1] / oldH : 0.5;
+        showSameScene(scene, savedView(oldW, oldH));
+    }
+
+    private void showSameScene(SceneModel scene, SavedView view) {
         boolean locked = mapView.isCameraLocked();
         keepViewOnce = true;
         sceneService.replaceScene(scene);
         MapView shown = mapView;
-        Runnable restore = () -> {
-            if (mapView != shown || shown.getWidth() <= 0 || shown.getHeight() <= 0) return;
+        pendingView = view;
+        pendingMap = shown;
+        // o mapa novo so tem tamanho depois de entrar na tela; volta na hora, sem deslizar
+        whenSized(shown, () -> {
+            if (mapView != shown) return;
+            pendingView = null;
+            pendingMap = null;
             shown.setCameraLocked(false);
-            shown.applyView(fx * shown.mapWidth(), fy * shown.mapHeight(), zoom);
+            shown.applyView(view.fx() * shown.mapWidth(), view.fy() * shown.mapHeight(), view.zoom(), false);
             shown.setCameraLocked(locked);
-        };
-        // o mapa novo so tem tamanho depois de entrar na tela (num PC ocupado, isso passa dos tempos daqui de baixo)
-        whenSized(shown, restore);
-        Platform.runLater(() -> Platform.runLater(restore));
-        javafx.animation.PauseTransition again = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
-        again.setOnFinished(e -> restore.run());
-        again.play();
+        });
     }
 
     /** O proximo mapa montado nao se ajusta sozinho na tela (a vista de antes vai ser devolvida). */
@@ -1786,14 +1802,15 @@ public class Main extends Application {
         SceneModel scene = sceneService.getScene();
         String old = scene.getBackgroundImageAssetId();
         double w = mapView.mapWidth(), h = mapView.mapHeight();
+        SavedView view = savedView(w, h);
         scene.setBackgroundImageAssetId(assetId);
         scene.setBackgroundImageData(null);
         scene.setBackgroundImagePath(null);
-        showSameScene(scene, w, h); // le a imagem nova pra saber o tamanho dela
+        showSameScene(scene, view); // le a imagem nova pra saber o tamanho dela
         double newW = mapView.mapWidth(), newH = mapView.mapHeight();
         if (w != newW || h != newH) {
             com.vttcaseiro.service.SceneScaler.scale(scene, w, h, newW, newH);
-            showSameScene(scene, newW, newH);
+            showSameScene(scene, view);
         }
         scheduleSceneAutosave();
         if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
