@@ -29,7 +29,8 @@ import java.util.Set;
 
 /**
  * Importa magias dos arquivos do 5etools ({@code spells-xphb.json} etc.) para o catalogo de
- * {@link Spell}, criando ou atualizando por nome + fonte. O que nao cabe nos campos (alcance que nao
+ * {@link Spell}, por nome + fonte. Cria as que faltam e so atualiza as que ninguem mexeu desde a ultima
+ * importacao: magia traduzida ou corrigida no catalogo fica como esta. O que nao cabe nos campos (alcance que nao
  * e em pes, area, componente material, ritual, duracao especial) vai no comeco da descricao.
  * Listas de classe: campo "classes.fromClassList" da propria magia, ou o arquivo de lookup do 5etools
  * em {@link #importClassLists}.
@@ -70,24 +71,31 @@ public class SpellImportService {
                 skipped.add(new ContentImportResponse.Skipped(name, code, "Name and source are required"));
                 continue;
             }
-            Source source = sourceRepository.getSourceByCode(code).orElse(null);
+            Source source = sourceRepository.findByCode(code).orElse(null);
             if (source == null) {
                 skipped.add(new ContentImportResponse.Skipped(name, code, "Source is not configured in the database"));
                 continue;
             }
             try {
                 ParsedSpell p = parse(entry);
-                Spell spell = spellRepository.findByNameAndSource_Id(name, source.getId()).orElse(null);
+                Spell spell = findExisting(entry, name, source);
                 boolean isNew = spell == null;
+                boolean keep = !isNew && !isUntouchedImport(spell);
                 if (isNew) {
                     spell = new Spell(name, p.school, p.level, p.time, p.rangeFt, p.components, p.duration, source, p.description);
-                } else {
-                    spell.update(name, p.school, p.level, p.time, p.rangeFt, p.components, p.duration, source, p.description);
+                } else if (!keep) {
+                    spell.update(spell.getName(), p.school, p.level, p.time, p.rangeFt, p.components, p.duration, source, p.description);
                 }
-                spell.updateImportMetadata(objectMapper.convertValue(entry, new tools.jackson.core.type.TypeReference<>() {}));
+                if (!keep || spell.getMetadata() == null) {
+                    spell.updateImportMetadata(objectMapper.convertValue(entry, new tools.jackson.core.type.TypeReference<>() {}));
+                }
                 spell = spellRepository.save(spell);
                 linkClasses(spell, entry.path("classes").path("fromClassList"));
-                (isNew ? created : updated).add(new ContentImportResponse.Processed(spell.getSpellId(), name, code));
+                if (keep) {
+                    skipped.add(new ContentImportResponse.Skipped(name, code, "Changed in the catalog: kept as it is"));
+                } else {
+                    (isNew ? created : updated).add(new ContentImportResponse.Processed(spell.getSpellId(), name, code));
+                }
             } catch (IllegalArgumentException ex) {
                 skipped.add(new ContentImportResponse.Skipped(name, code, ex.getMessage()));
             }
@@ -96,9 +104,41 @@ public class SpellImportService {
     }
 
     /**
+     * A magia do catalogo, pelo nome exato, sem ligar pra maiusculas ou pelo nome do SRD
+     * ("Leomund's Tiny Hut" esta la como "Tiny Hut"): sem isso entrava repetida.
+     */
+    private Spell findExisting(JsonNode entry, String name, Source source) {
+        List<String> names = new ArrayList<>(List.of(name));
+        for (String field : List.of("srd52", "srd")) {
+            if (entry.path(field).isTextual()) names.add(entry.path(field).asText().trim());
+        }
+        return spellRepository.findByNameAndSource_Id(name, source.getId())
+                .or(() -> names.stream()
+                        .map(n -> spellRepository.findFirstByNameIgnoreCaseAndSource_Id(n, source.getId()))
+                        .flatMap(java.util.Optional::stream).findFirst())
+                .orElse(null);
+    }
+
+    /** Ainda e exatamente o que a ultima importacao gravou? Se alguem traduziu ou corrigiu, nao e. */
+    private boolean isUntouchedImport(Spell spell) {
+        if (spell.getMetadata() == null) return false;
+        try {
+            ParsedSpell p = parse(objectMapper.valueToTree(spell.getMetadata()));
+            Duration d = spell.getDuration();
+            return spell.getDescription().equals(p.description) && spell.getSchool() == p.school
+                    && spell.getLevel() == p.level && spell.getCastingTime() == p.time
+                    && spell.getRangeFt() == p.rangeFt && Set.copyOf(spell.getComponents()).equals(p.components)
+                    && d.getAmount() == p.duration.getAmount() && d.getUnit() == p.duration.getUnit()
+                    && d.isConcentration() == p.duration.isConcentration();
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /**
      * Arquivo de lookup do 5etools (gendata-spell-source-lookup.json):
      * {"xphb": {"fireball": {"class": {"XPHB": {"Sorcerer": true, "Wizard": true}}}}}.
-     * Liga cada magia as classes ja importadas (/class/import). Devolve quantas ligacoes fez.
+     * Vale tambem o "classVariant": as magias que livros como XGE e TCE somam as classes. Liga cada magia as classes ja importadas (/class/import). Devolve quantas ligacoes fez.
      */
     @Transactional
     public int importClassLists(JsonNode lookup) {
@@ -111,9 +151,11 @@ public class SpellImportService {
                 Spell spell = spellRepository
                         .findByNameIgnoreCaseAndSource_CodeIgnoreCase(bySpell.getKey(), bySource.getKey()).orElse(null);
                 if (spell == null) continue;
-                for (Map.Entry<String, JsonNode> classSource : bySpell.getValue().path("class").properties()) {
-                    for (Map.Entry<String, JsonNode> cls : classSource.getValue().properties()) {
-                        if (link(spell, cls.getKey(), classSource.getKey())) links++;
+                for (String list : List.of("class", "classVariant")) {
+                    for (Map.Entry<String, JsonNode> classSource : bySpell.getValue().path(list).properties()) {
+                        for (Map.Entry<String, JsonNode> cls : classSource.getValue().properties()) {
+                            if (link(spell, cls.getKey(), classSource.getKey())) links++;
+                        }
                     }
                 }
             }
@@ -128,7 +170,9 @@ public class SpellImportService {
     }
 
     private boolean link(Spell spell, String className, String sourceCode) {
-        DndClass dndClass = dndClassRepository.findByClassNameAndSourceCode(className, sourceCode.toUpperCase(Locale.ROOT))
+        // como veio ("WoW") ou em maiusculas ("XPHB")
+        DndClass dndClass = dndClassRepository.findByClassNameAndSourceCode(className, sourceCode)
+                .or(() -> dndClassRepository.findByClassNameAndSourceCode(className, sourceCode.toUpperCase(Locale.ROOT)))
                 .orElse(null);
         if (dndClass == null || dndClass.getAvailableSpells().contains(spell)) {
             return false;
@@ -169,7 +213,9 @@ public class SpellImportService {
             case "miles" -> rangeFt = amount * 5280;
             default -> { }
         }
-        if (!"point".equals(rangeType)) {
+        if ("special".equals(rangeType)) {
+            header.add("Range: Special.");
+        } else if (!"point".equals(rangeType)) {
             header.add("Range: Self (" + amount + "-" + ("miles".equals(distanceType) ? "mile" : "foot") + " " + rangeType + ").");
             rangeFt = 0;
         } else if (!"feet".equals(distanceType)) {
@@ -210,7 +256,11 @@ public class SpellImportService {
                     header.add("Lasts until " + String.join(" or ", how) + ".");
                 }
             }
-            case "special" -> duration = new Duration(0, DurationUnit.SPECIAL, false);
+            case "special" -> {
+                // a regra do banco e a main nao conhecem SPECIAL: fica como as outras do catalogo, com o aviso no texto
+                duration = new Duration(0, DurationUnit.INSTANTANEOUS, false);
+                header.addFirst("Duration: Special.");
+            }
             default -> duration = new Duration(0, DurationUnit.INSTANTANEOUS, false);
         }
 

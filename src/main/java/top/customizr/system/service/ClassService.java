@@ -40,6 +40,10 @@ public class ClassService {
 
     private record SubclassImportResult(int count, int featuresAdded, int spellLinksAdded) {}
 
+    private static final List<String> SUBCLASS_KEY = List.of("shortName", "source");
+    private static final List<String> SUBCLASS_FEATURE_KEY =
+            List.of("name", "source", "subclassShortName", "subclassSource", "level");
+
     private final DndClassRepository dndClassRepository;
     private final FeatureRepository featureRepository;
     private final SpellRepository spellRepository;
@@ -69,6 +73,10 @@ public class ClassService {
         if (classEntries == null || !classEntries.isArray()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Esperava um JSON com a lista \"class\"");
         }
+        // as copias (_copy) ficam completas antes: sem isso a subclasse entrava sem habilidades
+        FiveToolsCopies.ResolvedClasses resolved = FiveToolsCopies.classes(payload);
+        payload = resolved.payload();
+        classEntries = payload.get("class");
 
         JsonNode classFeatureEntries = arrayOrEmpty(payload, "classFeature");
         JsonNode subclassEntries = arrayOrEmpty(payload, "subclass");
@@ -79,6 +87,11 @@ public class ClassService {
         int subclassesAdded = 0;
         int subclassFeaturesAdded = 0;
         int subclassSpellLinksAdded = 0;
+        for (JsonNode missing : resolved.missing()) {
+            skipped.add(new ImportClassesResponse.SkippedClass(
+                    text(missing, "name"), text(missing, "source"), "Copied entry is missing its base"
+            ));
+        }
 
         for (JsonNode classEntry : classEntries) {
             String name = text(classEntry, "name");
@@ -402,7 +415,7 @@ public class ClassService {
                         name,
                         sourceCode,
                         sourceCode == null ? null : findSource(sourceCode),
-                        toMap(subclassMetadata(subclassEntry, featureEntries))
+                        mergeSubclassMetadata(subclass.getMetadata(), subclassEntry, featureEntries)
                 );
             }
 
@@ -424,12 +437,53 @@ public class ClassService {
             metadata.putAll(dndClass.getMetadata());
         }
         if (!subclassEntries.isEmpty()) {
-            metadata.put("subclass", subclassEntries.stream().map(this::toMap).toList());
+            metadata.put("subclass", mergeMetadata(metadata.get("subclass"), subclassEntries, SUBCLASS_KEY));
         }
         if (!subclassFeatureEntries.isEmpty()) {
-            metadata.put("subclassFeature", subclassFeatureEntries.stream().map(this::toMap).toList());
+            metadata.put("subclassFeature", mergeMetadata(metadata.get("subclassFeature"), subclassFeatureEntries,
+                    SUBCLASS_FEATURE_KEY));
         }
         dndClass.updateImportMetadata(metadata);
+    }
+
+    /**
+     * O que ja esta salvo fica (o texto pode ter sido limpo ou corrigido) e o arquivo so acrescenta o que falta. Um
+     * arquivo com parte dos livros nao apaga o resto. Copia que tinha ficado incompleta ({@code _copy}) e trocada.
+     */
+    private List<Object> mergeMetadata(Object current, List<JsonNode> entries, List<String> keyFields) {
+        Map<List<String>, Object> merged = new LinkedHashMap<>();
+        if (current instanceof List<?> old) {
+            for (Object entry : old) {
+                if (entry instanceof Map<?, ?> row && !row.containsKey("_copy")) {
+                    merged.put(metadataKey(row, keyFields), row);
+                }
+            }
+        }
+        for (JsonNode entry : entries) {
+            Map<String, Object> row = toMap(entry);
+            merged.putIfAbsent(metadataKey(row, keyFields), row);
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private Map<String, Object> mergeSubclassMetadata(
+            Map<String, Object> current,
+            JsonNode subclassEntry,
+            List<JsonNode> featureEntries
+    ) {
+        Map<String, Object> merged = toMap(subclassMetadata(subclassEntry, featureEntries));
+        if (current == null) {
+            return merged;
+        }
+        if (current.get("subclass") instanceof Map<?, ?> saved && !saved.containsKey("_copy")) {
+            merged.put("subclass", saved);
+        }
+        merged.put("subclassFeature", mergeMetadata(current.get("subclassFeature"), featureEntries, SUBCLASS_FEATURE_KEY));
+        return merged;
+    }
+
+    private static List<String> metadataKey(Map<?, ?> row, List<String> keyFields) {
+        return keyFields.stream().map(field -> String.valueOf(row.get(field))).toList();
     }
 
     private Subclass createSubclass(
@@ -592,8 +646,15 @@ public class ClassService {
         }
 
         String reference = node.asText().trim();
-        int separator = reference.lastIndexOf('|');
-        if (separator <= 0 || separator == reference.length() - 1) {
+        // "bless" e "bless|" sao do PHB (fonte padrao do 5etools); "#c" no fim so diz que e truque
+        String spellReference = reference.replaceFirst("#.*$", "").trim();
+        if (!spellReference.contains("|") && !spellReference.contains("=")) {
+            spellReference += "|PHB";
+        } else if (spellReference.endsWith("|")) {
+            spellReference += "PHB";
+        }
+        int separator = spellReference.lastIndexOf('|');
+        if (separator <= 0 || separator == spellReference.length() - 1) {
             unresolvedSpells.add(unresolvedSpell(
                     dndClass,
                     subclassEntry,
@@ -603,8 +664,8 @@ public class ClassService {
             return 0;
         }
 
-        String spellName = reference.substring(0, separator).trim();
-        String sourceCode = reference.substring(separator + 1).trim();
+        String spellName = spellReference.substring(0, separator).trim();
+        String sourceCode = spellReference.substring(separator + 1).trim();
         if (spellName.isEmpty() || sourceCode.isEmpty()) {
             unresolvedSpells.add(unresolvedSpell(
                     dndClass, subclassEntry, reference, "Spell name and source are required"
@@ -680,7 +741,9 @@ public class ClassService {
         Source source = sourceCode == null ? null : findSource(sourceCode);
         JsonNode entries = featureEntry.get("entries");
         String description = entries == null || entries.isNull() ? null : entries.toString();
-        FeatureType type = hasChoiceOptions(featureEntry) ? FeatureType.CHOICE : FeatureType.AUTOMATIC;
+        FeatureType type = featureEntry.path("isClassFeatureVariant").asBoolean(false)
+                ? FeatureType.OPTIONAL_SWAP   // opcional (troca outra): o jogador escolhe, nao vem com o nivel
+                : hasChoiceOptions(featureEntry) ? FeatureType.CHOICE : FeatureType.AUTOMATIC;
         return new Feature(
                 text(featureEntry, "name"),
                 description,
@@ -693,7 +756,7 @@ public class ClassService {
     }
 
     private String choiceGroup(JsonNode featureEntry, Feature feature) {
-        if (feature.getType() != FeatureType.CHOICE) {
+        if (feature.getType() == FeatureType.AUTOMATIC) {
             return null;
         }
         String explicitGroup = text(featureEntry, "choiceGroup");
@@ -792,7 +855,7 @@ public class ClassService {
     }
 
     private Source findSource(String sourceCode) {
-        return sourceRepository.getSourceByCode(sourceCode).orElse(null);
+        return sourceRepository.findByCode(sourceCode).orElse(null);
     }
 
     private JsonNode arrayOrEmpty(JsonNode root, String field) {

@@ -167,7 +167,7 @@ public class FiveToolsSyncService {
                     }
                     out.add(row);
                     String code = upper(text(row, "source"));
-                    if (code != null && sourceRepository.getSourceByCode(code).isEmpty()) {
+                    if (code != null && sourceRepository.findByCode(code).isEmpty()) {
                         // fonte que o books.json nao trouxe (Plane Shift, parceiros): entra com o codigo
                         upsertSource(code, code, officialByCode.getOrDefault(code, true));
                     }
@@ -182,7 +182,7 @@ public class FiveToolsSyncService {
     }
 
     private void upsertSource(String code, String name, boolean official) {
-        sourceRepository.getSourceByCode(code).ifPresentOrElse(source -> {
+        sourceRepository.findByCode(code).ifPresentOrElse(source -> {
             source.describe(name, official);
             sourceRepository.save(source);
         }, () -> sourceRepository.save(new Source(name, code, official)));

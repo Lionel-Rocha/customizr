@@ -244,7 +244,7 @@ public class ContentImportService {
             result.skip(name, null, "Source is required");
             return null;
         }
-        Source source = sourceRepository.getSourceByCode(code.trim().toUpperCase(Locale.ROOT)).orElse(null);
+        Source source = sourceRepository.findByCode(code.trim().toUpperCase(Locale.ROOT)).orElse(null);
         if (source == null) {
             result.skip(name, code, "Source is not configured in the database");
         }

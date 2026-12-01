@@ -360,7 +360,9 @@ public class Main extends Application {
         this.sceneQueueStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "fila-cenas.json",
                 new com.google.gson.reflect.TypeToken<List<String>>() { }.getType());
         buildMainScene();
-        runBackup("abertura", false); // copia de como a mesa estava antes desta sessao
+        // copia de como a mesa estava antes desta sessao (os testes automaticos desligam: eles apagam a pasta logo em
+        // seguida, e o backup ainda escrevendo nela fazia o teste falhar de vez em quando)
+        if (!Boolean.getBoolean("vtt.semBackupDeAbertura")) runBackup("abertura", false);
         restartAutoBackupTimer();
     }
 
@@ -433,7 +435,8 @@ public class Main extends Application {
         }
         if (compendiumService.getCompendium().getEntries().isEmpty() && history.isEmpty()) {
             // so na primeira vez que a mesa abre (depois disso o historico do chat ja tem a dica)
-            logEntries.add(LogEntry.system("Dica: compêndio vazio. Fichas > Abrir compêndio > \"Carregar conteúdo 2024 pronto\"."));
+            logEntries.add(LogEntry.system("Dica: compêndio vazio. Fichas > Abrir compêndio > \"Carregar conteúdo "
+                    + (BookContent.srdOnly() ? "do SRD 5.2.1" : "2024 pronto") + "\"."));
         }
     }
 
@@ -4571,13 +4574,17 @@ public class Main extends Application {
         // Tudo que e de preparar a campanha (importar, conteudo pronto, buscar no compendio) fica numa janela propria.
         VBox compendium = new VBox(8);
         compendium.setPadding(new Insets(12));
-        compendium.getChildren().add(sectionLabel("Conteúdo pronto (D&D 2024)"));
-        Button seedButton = new Button("Carregar conteúdo 2024 pronto (magias, talentos, espécies, "
-                + "antecedentes, itens + monstros)");
+        boolean srdOnly = BookContent.srdOnly();
+        compendium.getChildren().add(sectionLabel(srdOnly ? "Conteúdo pronto (SRD 5.2.1)" : "Conteúdo pronto (D&D 2024)"));
+        Button seedButton = new Button("Carregar conteúdo " + (srdOnly ? "do SRD 5.2.1" : "2024 pronto")
+                + " (magias, talentos, espécies, antecedentes, itens + monstros)");
         seedButton.getStyleClass().add("button-primary");
         seedButton.setWrapText(true);
         seedButton.setOnAction(e -> onLoadSeedContent());
-        compendium.getChildren().addAll(seedButton, divider());
+        Button creditsButton = new Button("Créditos e licença do SRD");
+        creditsButton.getStyleClass().add("button-flat");
+        creditsButton.setOnAction(e -> showCredits());
+        compendium.getChildren().addAll(seedButton, creditsButton, divider());
 
         compendium.getChildren().add(sectionLabel("Importar do 5etools"));
         Button importClassesButton = new Button("Importar classes (class-*.json)...");
@@ -4681,7 +4688,7 @@ public class Main extends Application {
         compendiumSummary.getStyleClass().addAll("label-muted", "live-status");
         compendiumSummary.textProperty().bind(compendiumCountLabel.textProperty());
         Button openCompendium = new Button("Abrir compêndio...", com.vttcaseiro.view.Icons.icon("journal", 14));
-        openCompendium.setTooltip(new Tooltip("Conteúdo pronto 2024, importar do 5etools e buscar algo pra anexar na ficha."));
+        openCompendium.setTooltip(new Tooltip("Conteúdo pronto, importar do 5etools e buscar algo pra anexar na ficha."));
         openCompendium.setOnAction(e -> showCompendiumWindow(compendium));
         box.getChildren().addAll(sectionHeader("Compêndio", iconize(openCompendium)), compendiumSummary, divider());
         Button shopsButton = new Button("Lojas (comprar e vender)", com.vttcaseiro.view.Icons.icon("loja", 14));
@@ -5573,11 +5580,14 @@ public class Main extends Application {
             // registros: pra mandar quando algo der errado (o exe nao tem console)
             Button logsButton = new Button("Abrir pasta de registros", com.vttcaseiro.view.Icons.icon("open", 14));
             logsButton.setOnAction(e -> openLogsFolder());
+            Button srdCredits = new Button("Créditos e licença do SRD");
+            srdCredits.setOnAction(e -> showCredits());
             Label logsHint = new Label("Se algo der errado, o programa anota aqui o que aconteceu. Mande o arquivo "
                     + "erro-... (ou sessao-...) mais novo pra quem cuida do programa. " + ErrorLog.versionText() + ".");
             logsHint.getStyleClass().add("label-muted");
             logsHint.setWrapText(true);
-            settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint);
+            settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint,
+                    sectionLabel("Créditos"), srdCredits);
 
             compactHints(settings);
             groupIntoCards(settings, "");
@@ -5687,8 +5697,15 @@ public class Main extends Application {
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(refreshWeb));
         refreshWeb.run();
         // --- Ponte: jogar pela internet sem abrir porta ---
-        TextField relayField = new TextField(AppSettings.getString("ponte.endereco", ""));
-        relayField.setPromptText("endereço da ponte, ex.: meuservidor.com:55070");
+        TextField relayField = new TextField(RelaySettings.forHosting().map(Object::toString).orElse(""));
+        relayField.setPromptText("endereço da ponte, ex.: meuservidor.com");
+        PasswordField relayKeyField = new PasswordField();
+        relayKeyField.setText(RelaySettings.key());
+        relayKeyField.setPromptText("Chave da ponte (só dos mestres)");
+        relayKeyField.setTooltip(new Tooltip("Quem cuida da ponte passa essa chave só pra quem vai mestrar. Os jogadores não "
+                + "precisam dela. Fica guardada só neste computador."));
+        CheckBox relayAuto = new CheckBox("Entrar na ponte sozinho ao abrir a mesa");
+        relayAuto.setSelected(RelaySettings.automatic());
         HBox.setHgrow(relayField, Priority.ALWAYS);
         Button relayButton = new Button("Abrir mesa na ponte", com.vttcaseiro.view.Icons.icon("network", 14));
         relayButton.setMinWidth(Region.USE_PREF_SIZE);
@@ -5699,7 +5716,28 @@ public class Main extends Application {
         relayInfo.setStyle("-fx-text-fill: #8FE0AE;");
         relayInfo.setVisible(false);
         relayInfo.setManaged(false);
-        relayButton.setOnAction(e -> onOpenRelay(relayField.getText(), relayInfo));
+        Button copyInvite = new Button("Copiar convite", com.vttcaseiro.view.Icons.icon("network", 14));
+        copyInvite.setTooltip(new Tooltip("Cole pros jogadores: é tudo que eles precisam (fora a senha da mesa, se tiver)."));
+        copyInvite.setOnAction(e -> {
+            if (relayInvite == null) return;
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(relayInvite);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+            logEntries.add(LogEntry.system("Convite copiado: " + relayInvite));
+        });
+        showNode(copyInvite, false);
+        Runnable saveRelay = () -> RelaySettings.save(relayField.getText(), relayKeyField.getText(), relayAuto.isSelected());
+        relayAuto.setOnAction(e -> saveRelay.run());
+        relayButton.setOnAction(e -> {
+            saveRelay.run();
+            onOpenRelay(relayField.getText(), relayKeyField.getText(), false, relayInfo, copyInvite);
+        });
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
+            if (networkService.getHostPort() > 0) return;
+            relayInvite = null; // a mesa fechou: o convite nao vale agora
+            showNode(relayInfo, false);
+            showNode(copyInvite, false);
+        }));
         HBox relayRow = new HBox(6, relayField, relayButton);
         relayRow.setAlignment(Pos.CENTER_LEFT);
         Label relayHint = new Label("Ponte (opcional): pra jogar pela internet sem abrir porta no roteador nem Tailscale.");
@@ -5727,7 +5765,8 @@ public class Main extends Application {
                 + "Firewall > Permitir um aplicativo > Customizr.");
         firewallHint.getStyleClass().add("label-muted");
         firewallHint.setWrapText(true);
-        VBox hostMore = new VBox(8, hostTls, hostTablePasswordField, hostMasterPasswordField, relayHint, relayRow);
+        VBox hostMore = new VBox(8, hostTls, hostTablePasswordField, hostMasterPasswordField, relayHint, relayRow,
+                relayKeyField, relayAuto);
         hostMore.setVisible(false);
         hostMore.setManaged(false);
         Label hostMoreToggle = new Label("▸  Senhas, criptografia e ponte");
@@ -5740,11 +5779,11 @@ public class Main extends Application {
             hostMoreToggle.setText((show ? "▾" : "▸") + "  Senhas, criptografia e ponte");
         });
         javafx.scene.Node playit = buildPlayitSection();
-        box.getChildren().addAll(hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, playit, tlsCode, webBox, relayInfo, divider());
+        box.getChildren().addAll(hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
 
         box.getChildren().add(sectionLabel("Conectar"));
         Button joinButton = new Button("Entrar numa mesa online...", com.vttcaseiro.view.Icons.icon("network", 14));
-        joinButton.setTooltip(new Tooltip("Endereço (ou código da ponte) e senha que o mestre passou."));
+        joinButton.setTooltip(new Tooltip("Código (ou endereço) e senha que o mestre passou."));
         joinButton.setOnAction(e -> MesaSelectorView.askJoin(stage).ifPresent(req -> {
             nameField.setText(req.playerName());
             networkService.connectThroughRelay(req.relayCode());
@@ -5765,6 +5804,12 @@ public class Main extends Application {
             onHost(nameField.getText(), hostPortField.getText(),
                     hostTablePasswordField.getText(), hostMasterPasswordField.getText(), hostTls.isSelected());
             if (routerBox.isSelected() && networkService.getHostPort() > 0) openRouterPort(routerInfo);
+            if (networkService.getHostPort() > 0 && networkService.getRelayCode() == null) {
+                saveRelay.run();
+                if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent()) {
+                    onOpenRelay(RelaySettings.forHosting().get().toString(), relayKeyField.getText(), true, relayInfo, copyInvite);
+                }
+            }
         });
 
         box.getChildren().add(divider());
@@ -11912,7 +11957,21 @@ public class Main extends Application {
         }
     }
 
-    /** Conteudo XPHB/XDMG/XMM que vem dentro do programa (resources/seed):
+    /** Credito e licenca do SRD 5.2.1 (da pra selecionar e copiar). */
+    private void showCredits() {
+        javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(BookContent.credits());
+        text.setEditable(false);
+        text.setWrapText(true);
+        text.setPrefSize(560, 320);
+        Alert a = new Alert(Alert.AlertType.INFORMATION);
+        a.initOwner(stage);
+        a.setTitle("Créditos e licença");
+        a.setHeaderText("System Reference Document 5.2.1");
+        a.getDialogPane().setContent(text);
+        a.showAndWait();
+    }
+
+    /** Conteudo que vem dentro do programa (resources/seed ou, na versao publica, resources/srd):
      * um clique e a mesa tem magias, talentos, especies, antecedentes, itens
      * e o bestiario -- sem precisar baixar nada do 5e.tools. */
     private void onLoadSeedContent() {
@@ -11923,13 +11982,13 @@ public class Main extends Application {
             var mobs = mobImportService.importFromJson(bestiaryJson);
             var classes = classImportService.importOfficial(this::seedClassFile);
             if (classes.changedSomething()) {
-                logEntries.add(LogEntry.system("Classes oficiais: " + classes.classes() + " classe(s) e "
-                        + classes.subclasses() + " subclasse(s) novas (Wizards e parceiros do D&D Beyond)."));
+                logEntries.add(LogEntry.system("Classes: " + classes.classes() + " classe(s) e "
+                        + classes.subclasses() + " subclasse(s) novas."));
             }
             compendiumCountLabel.setText(compendiumCountText());
             mobCountLabel.setText(mobService.list().size() + " monstro(s) nesta mesa.");
             refreshMobList();
-            logEntries.add(LogEntry.system("Conteúdo 2024 carregado: " + entries.added().size()
+            logEntries.add(LogEntry.system((BookContent.srdOnly() ? "Conteúdo do SRD 5.2.1 carregado: " : "Conteúdo 2024 carregado: ") + entries.added().size()
                     + " entrada(s) de compêndio e " + mobs.imported().size() + " monstro(s) novos ("
                     + (entries.skipped().size() + mobs.skipped().size()) + " já existiam"
                     + (compendiumService.lastRefreshedCount() > 0
@@ -11957,7 +12016,7 @@ public class Main extends Application {
         try {
             var result = classImportService.importOfficial(this::seedClassFile);
             if (result.changedSomething()) {
-                logEntries.add(LogEntry.system("Classes oficiais nesta mesa: +" + result.classes()
+                logEntries.add(LogEntry.system("Classes nesta mesa: +" + result.classes()
                         + " classe(s) e +" + result.subclasses() + " subclasse(s)."));
             }
         } catch (IOException | RuntimeException ex) {
@@ -12450,59 +12509,104 @@ public class Main extends Application {
         }
     }
 
-    /** Abre a mesa hospedada aqui numa ponte (codigo fixo por mesa, guardado em ponte.properties). */
-    private void onOpenRelay(String address, Label info) {
-        if (!networkService.isConnected() || !networkService.isGm()) {
+    /** O que copiar pros jogadores enquanto a mesa esta na ponte (null = nao esta). */
+    private String relayInvite;
+    /** Cada pedido de abrir na ponte ganha um numero: a resposta de um pedido antigo nao mexe na tela. */
+    private int relayRequest;
+
+    /**
+     * Abre a mesa hospedada aqui numa ponte (codigo fixo por mesa, guardado em ponte.properties), sem travar a tela.
+     * {@code automatic}: foi o programa que pediu ao abrir a mesa, entao um erro vira aviso no chat (nao uma janela) e
+     * uma falha passageira continua tentando.
+     */
+    private void onOpenRelay(String address, String key, boolean automatic, Label info, Button copyInvite) {
+        if (networkService.getHostPort() <= 0) {
             showError("Hospede a mesa primeiro (botão \"Hospedar aqui\").");
             return;
         }
-        String a = address == null ? "" : address.trim().replaceFirst("^[a-z]+://", "").replaceAll("/+$", "");
-        if (a.isEmpty()) {
-            showError("Digite o endereço da ponte (ex.: meuservidor.com:55070).");
+        Optional<com.vttcaseiro.relay.RelayInvite.Address> parsed = com.vttcaseiro.relay.RelayInvite.Address.parse(address);
+        if (parsed.isEmpty()) {
+            showError("Digite o endereço da ponte (ex.: meuservidor.com ou meuservidor.com:55070).");
             return;
         }
-        String host = a;
-        int port = com.vttcaseiro.relay.RelayServer.DEFAULT_PORT;
-        int colon = a.lastIndexOf(':');
-        if (colon > 0) {
-            try {
-                port = Integer.parseInt(a.substring(colon + 1));
-                host = a.substring(0, colon);
-            } catch (NumberFormatException ex) {
-                showError("Porta inválida no endereço da ponte: " + a);
-                return;
-            }
-        }
-        java.util.Properties p = new java.util.Properties();
-        java.nio.file.Path file = mesaRepository.getRoot().resolve("ponte.properties");
+        com.vttcaseiro.relay.RelayInvite.Address where = parsed.get();
+        String code, secret;
         try {
+            java.util.Properties p = new java.util.Properties();
+            java.nio.file.Path file = mesaRepository.getRoot().resolve("ponte.properties");
             if (java.nio.file.Files.exists(file)) {
                 try (var r = java.nio.file.Files.newBufferedReader(file)) { p.load(r); }
             }
             if (p.getProperty("codigo") == null || p.getProperty("segredo") == null) {
                 p.setProperty("codigo", com.vttcaseiro.relay.RelayHostLink.newCode());
                 p.setProperty("segredo", com.vttcaseiro.relay.RelayHostLink.newSecret());
-                try (var w = java.nio.file.Files.newBufferedWriter(file)) { p.store(w, "Customizr - código desta mesa na ponte"); }
+                java.io.StringWriter text = new java.io.StringWriter();
+                p.store(text, "Customizr - código desta mesa na ponte");
+                com.vttcaseiro.library.AtomicFiles.writeString(file, text.toString());
             }
-            String code = p.getProperty("codigo");
-            final String relayHost = host;
-            final int relayPort = port;
-            networkService.openRelay(host, port, code, p.getProperty("segredo"),
-                    msg -> Platform.runLater(() -> logEntries.add(LogEntry.system(msg))));
-            AppSettings.setString("ponte.endereco", a);
-            info.setText("Na ponte! Jogadores: \"Entrar numa mesa online\" com o endereço " + relayHost + ", porta " + relayPort
-                    + " e o código " + code + (networkService.isTls() ? " (e \"Mesa criptografada\" marcado)." : ".")
-                    + "\nPelo navegador: http://" + relayHost + ":" + relayPort + "/?mesa=" + code);
-            info.setVisible(true);
-            info.setManaged(true);
-        } catch (IOException | IllegalStateException ex) {
-            showError(relayErrorText(host, port, ex));
+            code = p.getProperty("codigo");
+            secret = p.getProperty("segredo");
+        } catch (IOException | IllegalArgumentException ex) {
+            showError("Não deu pra ler ou gravar o código desta mesa (ponte.properties): " + ex.getMessage());
+            return;
         }
+        int request = ++relayRequest;
+        relayInvite = null;
+        showNode(copyInvite, false);
+        info.setText("Entrando na ponte " + where + "...");
+        showNode(info, true);
+        Thread t = new Thread(() -> {
+            boolean ready = false;
+            Exception problem = null;
+            try {
+                ready = networkService.openRelay(where.host(), where.port(), code, secret, key, automatic,
+                        msg -> Platform.runLater(() -> {
+                            if (networkService.getHostPort() > 0) logEntries.add(LogEntry.system(msg));
+                            // entrou depois de tentar, caiu ou voltou: o convite continua o mesmo
+                            if (request == relayRequest && networkService.getRelayCode() != null) {
+                                info.setText(msg + "\n" + inviteText(new com.vttcaseiro.relay.RelayInvite(code, where)));
+                            }
+                        }));
+            } catch (IOException | RuntimeException ex) {
+                problem = ex;
+            }
+            boolean open = ready;
+            Exception failed = problem;
+            Platform.runLater(() -> {
+                if (request != relayRequest || networkService.getHostPort() <= 0) return;
+                if (failed != null) {
+                    showNode(info, false);
+                    ErrorLog.problem("Ponte " + where + ": " + failed.getMessage());
+                    String text = relayErrorText(where.host(), where.port(), failed);
+                    if (automatic) {
+                        logEntries.add(LogEntry.error(text + "\nA mesa continua aberta; só não está na ponte."));
+                    } else {
+                        showError(text);
+                    }
+                    return;
+                }
+                com.vttcaseiro.relay.RelayInvite invite = new com.vttcaseiro.relay.RelayInvite(code, where);
+                relayInvite = invite.text(RelaySettings.builtIn().orElse(null));
+                info.setText((open ? "Mesa na ponte!" : "Tentando entrar na ponte...") + "\n" + inviteText(invite));
+                showNode(copyInvite, true);
+            });
+        }, "ponte-abre");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String inviteText(com.vttcaseiro.relay.RelayInvite invite) {
+        return "Convite pros jogadores: " + invite.text(RelaySettings.builtIn().orElse(null))
+                + "\nPelo navegador: http://" + invite.address().host() + ":" + invite.address().port() + "/?mesa=" + invite.code();
     }
 
     /** Erro da ponte explicado (o "Connection refused" sozinho nao dizia o que fazer). */
     static String relayErrorText(String host, int port, Exception ex) {
         String where = host + ":" + port;
+        if (ex instanceof com.vttcaseiro.relay.RelayHostLink.RefusedException && ex.getMessage().contains("chave")) {
+            return "A ponte " + where + " não aceitou: " + ex.getMessage() + ".\n\nConfira a \"Chave da ponte\" em "
+                    + "\"Senhas, criptografia e ponte\". Quem cuida da ponte passa essa chave pros mestres.";
+        }
         boolean local = host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.equals("::1");
         if (ex instanceof java.net.ConnectException) {
             return "Não tem ponte rodando em " + where + " (a conexão foi recusada).\n\n"
@@ -12752,6 +12856,10 @@ public class Main extends Application {
                     return;
                 }
                 logEntries.add(LogEntry.system("Conectado ao servidor."));
+                if (networkService.getConnectedRelayCode() != null) { // da proxima vez, so o codigo basta
+                    com.vttcaseiro.relay.RelayInvite.Address.parse(host.trim() + ":" + port)
+                            .ifPresent(RelaySettings::rememberJoined);
+                }
                 if (networkService.isSpectator()) {
                     logEntries.add(LogEntry.system("Você entrou como espectador: vê o que os jogadores veem e conversa "
                             + "no chat, mas não mexe em tokens, fichas nem no mapa."));

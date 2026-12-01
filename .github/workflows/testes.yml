@@ -31,6 +31,22 @@ jobs:
       - name: Testes
         shell: bash
         run: sh ./mvnw -B -ntp test
+      # o nome do teste e o erro aparecem como aviso na pagina da checagem, sem precisar baixar o relatorio
+      - name: Mostra o que falhou
+        if: failure()
+        shell: bash
+        run: |
+          for f in target/surefire-reports/*.txt; do
+            [ -f "$f" ] || continue
+            if grep -qE '<<< (FAILURE|ERROR)!' "$f"; then
+              TEXTO="$(grep -E -A14 '<<< (FAILURE|ERROR)!' "$f" | tail -n +2 | head -60 | cut -c1-260)"
+              TEXTO="${TEXTO//'%'/'%25'}"
+              TEXTO="${TEXTO//$'\r'/}"
+              TEXTO="${TEXTO//$'\n'/'%0A'}"
+              echo "::error title=$(basename "$f" .txt)::$TEXTO"
+            fi
+          done
+          ls target/surefire-reports/*.dump* 2>/dev/null | while read -r d; do echo "::error title=O Java parou::$(head -5 "$d" | tr '\r\n' '  ')"; done
       - name: Relatorio (se falhar)
         if: failure()
         uses: actions/upload-artifact@v4

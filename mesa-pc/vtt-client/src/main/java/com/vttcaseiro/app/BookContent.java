@@ -13,6 +13,9 @@ import java.util.jar.JarFile;
  * O conteudo dos livros (/seed): vem dentro do programa so quando ele foi montado em casa. O instalador publicado na
  * internet nao traz nada disso; por isso o programa montado em casa guarda uma copia na pasta da pessoa, e o
  * atualizado continua achando. Nada daqui sai do computador.
+ * <p>
+ * O instalador publico traz so o SRD ({@code /srd}, CC BY 4.0: ver CREDITOS.txt), conferido com o documento oficial.
+ * Ele so e usado quando nao ha nem o conteudo do programa nem a copia guardada.
  */
 final class BookContent {
     private BookContent() {
@@ -27,7 +30,39 @@ final class BookContent {
         try (InputStream in = BookContent.class.getResourceAsStream(path)) {
             if (in != null) return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        return readCopy(folder(), path);
+        try {
+            return readCopy(folder(), path);
+        } catch (IOException noCopy) {
+            String srd = readSrd(path);
+            if (srd != null) return srd;
+            throw noCopy;
+        }
+    }
+
+    /** So o SRD neste computador? (sem conteudo no programa e sem copia guardada) */
+    static boolean srdOnly() {
+        return BookContent.class.getResource("/seed/compendio.json") == null
+                && !Files.isRegularFile(folder().resolve("compendio.json"));
+    }
+
+    /** O mesmo arquivo na versao do SRD (null = nao tem). */
+    static String readSrd(String path) throws IOException {
+        String srd = path.equals("/seed/bestiary-xmm.json") ? "/srd/bestiario.json"
+                : path.startsWith("/seed/") ? "/srd/" + path.substring("/seed/".length()) : null;
+        if (srd == null || srd.contains("..")) return null;
+        try (InputStream in = BookContent.class.getResourceAsStream(srd)) {
+            return in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Credito e licenca do SRD (a licenca exige que ele acompanhe o programa). */
+    static String credits() {
+        try (InputStream in = BookContent.class.getResourceAsStream("/srd/CREDITOS.txt")) {
+            if (in != null) return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            // cai no aviso abaixo
+        }
+        return "Créditos: https://www.dndbeyond.com/srd";
     }
 
     static String readCopy(Path folder, String path) throws IOException {

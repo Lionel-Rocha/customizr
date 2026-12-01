@@ -12,11 +12,30 @@ rem  programa: desinstalar nao apaga nenhuma mesa.
 rem
 rem  Precisa do JDK 25+ (com jpackage) e do WiX Toolset 3.14
 rem  (D:\tools\wix314, ou instalado, ou no PATH).
-rem  Sai na pasta "instalador" ao lado de vtt-client.
+rem  Sai na pasta "instalador" ao lado de vtt-client:
+rem    instalador\completo-nao-publicar  com o conteudo dos livros que houver neste PC (NUNCA publique)
+rem    instalador\publico                com /publico: so o SRD 5.2.1 (CC BY 4.0), com os creditos
+rem  Opcoes (em qualquer ordem): /semparar  /msi  /publico
 rem ============================================================
 
 cd /d "%~dp0"
-for %%I in ("%~dp0..") do set "OUT=%%~fI\instalador"
+set "SEMPARAR="
+set "MSI="
+set "PUBLICO="
+for %%A in (%*) do (
+    set "ACHOU="
+    if /i "%%~A"=="/semparar" set "SEMPARAR=1" & set "ACHOU=1"
+    if /i "%%~A"=="/msi" set "MSI=1" & set "ACHOU=1"
+    if /i "%%~A"=="/publico" set "PUBLICO=1" & set "ACHOU=1"
+    rem opcao escrita errada nao pode virar o instalador completo sem ninguem perceber
+    if not defined ACHOU (
+        echo [ERRO] Opcao desconhecida: %%~A
+        exit /b 1
+    )
+)
+set "EDICAO=completo-nao-publicar"
+if defined PUBLICO set "EDICAO=publico"
+for %%I in ("%~dp0..") do set "OUT=%%~fI\instalador\%EDICAO%"
 
 set "FOUND="
 if defined JAVA_HOME call :check "%JAVA_HOME%"
@@ -26,7 +45,7 @@ if not defined FOUND for /d %%D in ("%ProgramFiles%\Eclipse Adoptium\*") do if n
 if not defined FOUND for /d %%D in ("%ProgramFiles%\Microsoft\*") do if not defined FOUND call :check "%%~fD"
 if not defined FOUND (
     echo [ERRO] Nao achei um JDK 25 ou mais novo ^(precisa ter o jpackage^).
-    if /i not "%~1"=="/semparar" pause
+    if not defined SEMPARAR pause
     exit /b 1
 )
 set "JAVA_HOME=%FOUND%"
@@ -43,7 +62,7 @@ where candle.exe >nul 2>nul
 if errorlevel 1 (
     echo [ERRO] Nao achei o WiX Toolset 3.14 ^(candle.exe^). Baixe em github.com/wixtoolset/wix3/releases
     echo        e descompacte em D:\tools\wix314.
-    if /i not "%~1"=="/semparar" pause
+    if not defined SEMPARAR pause
     exit /b 1
 )
 
@@ -51,14 +70,22 @@ rem ---- versao: 1.0.N, N = quantas mudancas o programa ja teve (sempre cresce: 
 set "BUILD=0"
 for /f %%C in ('git -C "%~dp0." rev-list --count HEAD -- . 2^>nul') do set "BUILD=%%C"
 set "VERSION=1.0.%BUILD%"
-echo Versao do instalador: %VERSION%
+echo Versao do instalador: %VERSION% (%EDICAO%)
 
 echo.
 echo [1/3] Compilando o Customizr...
-call "%~dp0mvnw.cmd" -q -DskipTests package
+rem apaga o que sobrou da montagem anterior: o conteudo de uma versao nunca passa pra outra
+if exist "target\classes\seed" rmdir /s /q "target\classes\seed"
+if exist "target\classes\srd" rmdir /s /q "target\classes\srd"
+if exist "target\customizr.jar" del /q "target\customizr.jar"
+if exist "target\classes\seed" goto failed
+if exist "target\customizr.jar" goto failed
+set "PERFIL="
+if defined PUBLICO set "PERFIL=-Ppublico"
+call "%~dp0mvnw.cmd" -q -DskipTests %PERFIL% package
 if errorlevel 1 (
     echo [ERRO] A compilacao falhou. Veja as mensagens acima.
-    if /i not "%~1"=="/semparar" pause
+    if not defined SEMPARAR pause
     exit /b 1
 )
 
@@ -70,25 +97,46 @@ copy /y "target\lib\*.jar" "target\dist\lib\" >nul
 rem versao: o commit, a data e o numero (o atualizador compara o numero com o instalador publicado)
 git -C "%~dp0." log -1 --format="%%H %%cI %VERSION%" -- . > "target\dist\versao.txt" 2>nul
 
+copy /y "src\main\resources\srd\CREDITOS.txt" "target\dist\CREDITOS-SRD.txt" >nul
+if not exist "target\dist\CREDITOS-SRD.txt" goto failed
+if defined PUBLICO (
+    "%JAVA_HOME%\bin\jar.exe" tf "target\dist\customizr.jar" > "target\lista-publico.txt"
+    if errorlevel 1 goto failed
+    findstr /b /c:"srd/CREDITOS.txt" "target\lista-publico.txt" >nul
+    if errorlevel 1 (
+        echo [ERRO] Faltam os creditos do SRD dentro do programa.
+        goto failed
+    )
+    findstr /b /c:"seed/" "target\lista-publico.txt" >nul
+    if not errorlevel 1 (
+        echo [ERRO] Conteudo dos livros dentro da versao publica: nada foi criado.
+        goto failed
+    )
+)
+
 echo [3/3] Criando o instalador ^(leva alguns minutos^)...
 if not exist "%OUT%" mkdir "%OUT%"
 rem o .exe e pra quem instala na mao; o .msi (so com /msi) e o que o atualizador do programa usa
 call :build exe
 if errorlevel 1 goto failed
-if /i not "%~2"=="/msi" goto built
+if not defined MSI goto built
 call :build msi
 if errorlevel 1 goto failed
 :built
 
 echo.
 echo Pronto: %OUT%\Customizr-%VERSION%.exe
-echo Mande esse arquivo pra quem vai jogar. Dois cliques e "Avancar".
-if /i not "%~1"=="/semparar" pause
+if defined PUBLICO (
+    echo Versao PUBLICA: so o SRD 5.2.1, com os creditos.
+) else (
+    echo Versao COMPLETA: NAO publique nem ponha em link aberto ^(tem conteudo dos livros^).
+)
+if not defined SEMPARAR pause
 exit /b 0
 
 :failed
-echo [ERRO] O jpackage falhou. Veja as mensagens acima.
-if /i not "%~1"=="/semparar" pause
+echo [ERRO] A montagem falhou. Veja as mensagens acima.
+if not defined SEMPARAR pause
 exit /b 1
 
 rem ---- :build <exe ou msi>

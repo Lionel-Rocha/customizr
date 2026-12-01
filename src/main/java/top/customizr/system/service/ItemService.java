@@ -150,7 +150,7 @@ public class ItemService {
     }
 
     private UpdateAttempt updateOne(JsonNode entry, String name, String sourceCode, Map<String, BigDecimal> bases) {
-        Source source = sourceRepository.getSourceByCode(sourceCode).orElse(null);
+        Source source = sourceRepository.findByCode(sourceCode).orElse(null);
         if (source == null) {
             return UpdateAttempt.skipped("Source is not configured in the database");
         }
@@ -221,7 +221,11 @@ public class ItemService {
         if (!found) {
             throw badRequest("Esperava um JSON com a lista \"item\" ou \"baseitem\"");
         }
-        return list;
+        // as copias (_copy) ficam completas; a que nao tem a base no arquivo continua com _copy e e pulada
+        FiveToolsCopies.Resolved resolved = FiveToolsCopies.items(list);
+        List<JsonNode> all = new ArrayList<>(resolved.entries());
+        all.addAll(resolved.missing());
+        return all;
     }
 
     /** Preco dos itens do proprio arquivo, por "nome|fonte" em minusculas (o formato do campo baseItem). */
@@ -264,7 +268,7 @@ public class ItemService {
             return fromFile;
         }
         String[] parts = key.split("\\|", 2);
-        return sourceRepository.getSourceByCode(parts[1].toUpperCase(Locale.ROOT))
+        return sourceRepository.findByCode(parts[1].toUpperCase(Locale.ROOT))
                 .flatMap(source -> itemRepository.findFirstByNameIgnoreCaseAndSource_Id(parts[0], source.getId()))
                 .map(Item::getPriceGp)
                 .orElse(null);
@@ -280,7 +284,7 @@ public class ItemService {
 
 
     private ImportAttempt importOne(JsonNode entry, String name, String sourceCode, Map<String, BigDecimal> bases) {
-        Source source = sourceRepository.getSourceByCode(sourceCode).orElse(null);
+        Source source = sourceRepository.findByCode(sourceCode).orElse(null);
         if (source == null) {
             return ImportAttempt.skipped("Source is not configured in the database");
         }
@@ -300,7 +304,7 @@ public class ItemService {
     }
 
     private boolean alreadyImported(String name, String sourceCode) {
-        Source source = sourceRepository.getSourceByCode(sourceCode).orElse(null);
+        Source source = sourceRepository.findByCode(sourceCode).orElse(null);
         return source != null && itemRepository.existsByNameAndSource_Id(name, source.getId());
     }
 
@@ -445,6 +449,9 @@ public class ItemService {
         // so a fonte homebrew de campanha fica de fora: item do mestre nasce pela tela dele
         if (sourceCode.startsWith("HB-")) {
             return "Campaign homebrew items are created by the master";
+        }
+        if (entry.has("_copy")) {
+            return "Copied item is missing its base";   // sem a base nao da pra saber raridade, tipo nem preco
         }
         if (!hasValidRarity(entry)) {
             return "Item rarity is unsupported";
