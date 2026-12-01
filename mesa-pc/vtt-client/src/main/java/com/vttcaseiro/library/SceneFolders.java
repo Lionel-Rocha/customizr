@@ -36,6 +36,7 @@ public final class SceneFolders {
                 }
             }
         } catch (IOException | RuntimeException ignored) {
+            BrokenFiles.mark(f);
             // arquivo estragado: comeca sem pastas (as cenas continuam todas na raiz)
         }
         return new SceneFolders();

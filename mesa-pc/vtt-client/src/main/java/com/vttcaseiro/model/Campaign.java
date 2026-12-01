@@ -675,6 +675,7 @@ public class Campaign {
             Campaign c = GSON.fromJson(Files.readString(f), Campaign.class);
             return c == null ? new Campaign() : c.sanitize();
         } catch (IOException | RuntimeException ex) {
+            com.vttcaseiro.library.BrokenFiles.mark(f);
             return new Campaign();
         }
     }

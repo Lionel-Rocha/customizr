@@ -136,6 +136,7 @@ public final class PlayerKeys {
                     new TypeToken<List<Entry>>() { }.getType());
             if (list != null) for (Entry e : list) if (e != null && e.id != null && e.hash != null) byId.put(e.id, e);
         } catch (IOException | RuntimeException ex) {
+            com.vttcaseiro.library.BrokenFiles.mark(file);
             // arquivo estragado: comeca vazio (todo mundo se registra de novo na proxima entrada)
         }
     }

@@ -48,6 +48,36 @@ public class MesaService {
         log.info("Cena salva: " + scene.getName());
     }
 
+    /** Nome na lista da cena que usa o mesmo arquivo ("Praça" = "Pra_a"; no Windows "taverna" = "Taverna"), ou null. */
+    public String existingMap(String name) {
+        String wanted = MesaRepository.fileNameOf(name);
+        return listMaps().stream().filter(wanted::equalsIgnoreCase).findFirst().orElse(null);
+    }
+
+    /** Nome livre a partir deste: "Cena", "Cena 2"... */
+    public String freeMapName(String base) {
+        String name = base;
+        for (int n = 2; existingMap(name) != null; n++) name = base + " " + n;
+        return name;
+    }
+
+    /**
+     * Grava uma cena NOVA (nunca por cima de outra).
+     *
+     * @return o nome com que ela ficou na lista (acentos e simbolos viram "_" no arquivo)
+     * @throws IOException se ja existe uma cena com esse nome
+     */
+    public String createMap(SceneModel scene, String name) throws IOException {
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("O nome da cena não pode ser vazio.");
+        String same = existingMap(name.trim());
+        if (same != null) {
+            throw new IOException("Já existe a cena \"" + same + "\", que usa o mesmo nome de arquivo. Escolha outro nome "
+                    + "(no arquivo, letras com acento contam como \"_\").");
+        }
+        saveMap(scene, name);
+        return MesaRepository.fileNameOf(name.trim());
+    }
+
     public SceneModel loadMap(String name) throws IOException {
         return repository.loadMap(name);
     }
@@ -71,11 +101,17 @@ public class MesaService {
         String target = MesaRepository.fileNameOf(newName.trim());
         if (target.equals(oldName)) return oldName;
         if (!listMaps().contains(oldName)) throw new IOException("Cena não encontrada: " + oldName);
-        if (listMaps().contains(target)) throw new IllegalArgumentException("Já existe uma cena chamada \"" + target + "\".");
+        if (!target.equalsIgnoreCase(oldName) && existingMap(newName.trim()) != null) {
+            throw new IllegalArgumentException("Já existe uma cena chamada \"" + target + "\".");
+        }
         SceneModel scene = repository.loadMap(oldName);
         scene.setName(newName.trim());
         repository.saveMap(scene, target);
-        repository.deleteMap(oldName);
+        List<String> after = listMaps();
+        // no Windows "taverna" e "Taverna" sao o mesmo arquivo: apagar o antigo apagaria o que acabou de gravar
+        if (!target.equalsIgnoreCase(oldName) || (after.contains(oldName) && after.contains(target))) repository.deleteMap(oldName);
+        else if (!after.contains(target)) target = oldName; // o disco manteve as maiusculas de antes
+        if (target.equals(oldName)) return oldName;
         relinkPins(oldName, target);
         log.info("Cena renomeada: " + oldName + " -> " + target);
         return target;
@@ -85,7 +121,7 @@ public class MesaService {
     public String duplicateMap(String name, String newName) throws IOException {
         if (newName == null || newName.isBlank()) throw new IllegalArgumentException("O nome da cena não pode ser vazio.");
         String target = MesaRepository.fileNameOf(newName.trim());
-        if (listMaps().contains(target)) throw new IllegalArgumentException("Já existe uma cena chamada \"" + target + "\".");
+        if (existingMap(newName.trim()) != null) throw new IllegalArgumentException("Já existe uma cena chamada \"" + target + "\".");
         SceneModel scene = repository.loadMap(name);
         scene.setName(newName.trim());
         repository.saveMap(scene, target);

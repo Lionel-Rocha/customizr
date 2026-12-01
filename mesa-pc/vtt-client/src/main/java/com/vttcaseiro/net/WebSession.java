@@ -126,6 +126,7 @@ final class WebSession implements TableService.Port {
             case "mob_sync" -> { if (m.mob != null && m.mob.getId() != null) mobs.put(m.mob.getId(), m.mob); }
             case "welcome" -> {
                 if (m.playerId != null) playerId = m.playerId; // o servidor pode ter dado outro id
+                if (m.player != null) playerName = m.player;   // ...e outro nome, se ja tinha alguem com o mesmo
                 gm = Boolean.TRUE.equals(m.isGm);
             }
             case "presence" -> {
@@ -152,6 +153,15 @@ final class WebSession implements TableService.Port {
     synchronized void sawHello(JsonObject hello) {
         playerId = str(hello, "playerId");
         playerName = str(hello, "player");
+        JsonElement asGm = hello.get("isGm");
+        wantsGm = asGm != null && asGm.isJsonPrimitive() && asGm.getAsBoolean();
+    }
+
+    private volatile boolean wantsGm;
+
+    /** Pediu pra entrar como mestre? */
+    boolean wantsGm() {
+        return wantsGm;
     }
 
     // ------------------------------------------------------------------

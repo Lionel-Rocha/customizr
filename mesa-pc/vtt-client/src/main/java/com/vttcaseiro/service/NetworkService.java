@@ -262,7 +262,7 @@ public class NetworkService {
             webGateway = null;
         }
     }
-    private String playerName = "Jogador";
+    private volatile String playerName = "Jogador";
 
     /** O status e a lista de jogadores estao ligados na tela: so mudam na thread do JavaFX. */
     private static void onFx(Runnable change) {
@@ -388,7 +388,12 @@ public class NetworkService {
         }
         this.tls = tlsOn;
         server.setPlayerKeysFile(playerKeysFile);
-        server.start();
+        try {
+            server.start();
+        } catch (IOException | RuntimeException ex) {
+            server = null; // a porta nao abriu: nao esta hospedando nada
+            throw ex;
+        }
         // A parte do navegador abre ANTES do cliente do proprio mestre: a conexao dele ganha uma porta
         // automatica do Windows, que as vezes caia justamente na "porta do jogo + 1".
         try {
@@ -424,7 +429,7 @@ public class NetworkService {
             server = null;
             throw ex;
         }
-        setStatus("Hospedando na porta " + server.getPort() + " como " + playerName);
+        setStatus("Hospedando na porta " + server.getPort() + " como " + this.playerName);
         log.info("Servidor aberto na porta " + server.getPort());
     }
 
@@ -512,7 +517,7 @@ public class NetworkService {
         lastConnect = new ConnectArgs(host, port, playerName, imageAssetStore, isGm, tablePassword, masterPassword, tlsOn,
                 prompt, listener, relayCodeUsed);
         setStatus("Conectado em " + host + ":" + port + (relayCodeUsed != null ? " (ponte, mesa " + relayCodeUsed + ")" : "")
-                + " como " + playerName);
+                + " como " + this.playerName);
         log.info("Conectado a " + host + ":" + port);
     }
 
@@ -526,6 +531,8 @@ public class NetworkService {
 
     private volatile ConnectArgs lastConnect;
     private volatile Thread reconnectThread;
+    /** Caiu e esta tentando voltar: continua mestre ou jogador, como era (null = fora da rede de verdade). */
+    private volatile Boolean roleWhileReconnecting;
     /** Tentativas e espera entre elas: uns 2 minutos no total. */
     static int RECONNECT_ATTEMPTS = 24;
     static long RECONNECT_DELAY_MS = 5000;
@@ -548,12 +555,14 @@ public class NetworkService {
                         connect(a.host(), a.port(), a.playerName(), a.images(), a.isGm(), a.tablePassword(),
                                 a.masterPassword(), a.tls(), a.prompt(), a.listener());
                         log.info("Reconectado depois de " + i + " tentativa(s).");
+                        roleWhileReconnecting = null;
                         reconnectThread = null;
                         a.listener().onReconnected();
                         return;
                     } catch (GameClient.RefusedException ex) {
                         // senha trocada, versao diferente...: insistir igual so repetiria a recusa
                         lastConnect = null;
+                        roleWhileReconnecting = null;
                         reconnectThread = null;
                         setStatus("Offline (conexão perdida)");
                         a.listener().onDisconnected(ex.getMessage());
@@ -564,6 +573,7 @@ public class NetworkService {
                 }
                 if (lastConnect != a) return;
                 lastConnect = null;
+                roleWhileReconnecting = null;
                 reconnectThread = null;
                 setStatus("Offline (conexão perdida)");
                 a.listener().onDisconnected(reason + " (não deu pra reconectar)");
@@ -605,6 +615,8 @@ public class NetworkService {
 
             @Override
             public void onWelcome() {
+                // o nome que a mesa deu (as rolagens voltam com ele)
+                if (client == link.client && link.client.getSession() != null) playerName = link.client.getSession().playerName();
                 listener.onWelcome();
             }
 
@@ -853,11 +865,14 @@ public class NetworkService {
             public void onDisconnected(String reason) {
                 if (!link.joined) return; // nem entrou: quem chamou connect() recebe o motivo
                 if (client != link.client) return; // aviso atrasado de uma conexao que ja foi trocada
-                client = null;
-                stopWebGateway();
                 boolean kicked = link.client.getKickedReason() != null;
                 // quem hospeda nao tem pra onde voltar; quem foi tirado pelo mestre nao volta sozinho
                 ConnectArgs again = server == null && !kicked ? lastConnect : null;
+                // antes de client = null: nem por um instante o jogador conta como "sozinho" (que pode tudo)
+                roleWhileReconnecting = again != null && RECONNECT_ATTEMPTS > 0
+                        ? (Boolean) (link.client.getSession() != null && link.client.getSession().gm()) : null;
+                client = null;
+                stopWebGateway();
                 if (kicked) lastConnect = null;
                 if (server != null) {
                     server.stop();
@@ -1054,7 +1069,10 @@ public class NetworkService {
     /** Esta maquina entrou como mestre (ou esta jogando offline, onde
      * quem usa o programa manda em tudo). */
     public boolean isGm() {
-        return client == null || (client.getSession() != null && client.getSession().gm());
+        com.vttcaseiro.net.GameClient c = client;
+        Boolean held = roleWhileReconnecting;
+        if (c == null) return held == null || held;
+        return c.getSession() != null && c.getSession().gm();
     }
 
     public String getPlayerId() {
@@ -1205,6 +1223,7 @@ public class NetworkService {
      * que fazer na tela depois. */
     public void disconnect() {
         lastConnect = null; // saiu porque quis: nao tenta voltar
+        roleWhileReconnecting = null;
         Thread r = reconnectThread;
         if (r != null) r.interrupt();
         closeRelay();

@@ -417,7 +417,7 @@ function handle(m) {
              protocolVersion: m.protocolVersion || 3, passwordProof: prove(S.password, m.challenge),
              masterProof: S.wantGm ? prove(S.master, m.challenge) : null });
       break;
-    case 'welcome': if (m.playerId) S.me.id = m.playerId; S.gm = !!m.isGm; break;
+    case 'welcome': if (m.playerId) S.me.id = m.playerId; if (m.player) S.me.name = m.player; S.gm = !!m.isGm; break;
     case 'kicked': S.kicked = m.text || 'O mestre tirou você da mesa.'; break;
     case 'pong': break;
     case 'status_icons': S.statusIcons = m.statusIcons || {}; markDirty(); break;

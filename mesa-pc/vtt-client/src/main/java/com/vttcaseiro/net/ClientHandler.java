@@ -109,6 +109,8 @@ class ClientHandler implements Runnable {
     volatile String sideScene;
     /** Bytes de imagem que este cliente ja mandou (jogador tem cota: nao enche o disco do mestre). */
     long uploadedImageBytes;
+    /** Errou a senha da mesa ou a de mestre nesta conexao. */
+    volatile boolean wrongPassword;
 
     boolean ownsToken(String tokenOwnerId) {
         return session != null && session.owns(tokenOwnerId);
@@ -130,6 +132,32 @@ class ClientHandler implements Runnable {
         outbox.offer(line);
     }
 
+    /** Marca, na fila, o lugar de uma imagem (uma linha de JSON nunca comeca com isto). */
+    private static final String IMAGE = "\u0001imagem:";
+    /** Imagens que ja estao na fila deste jogador. */
+    private final java.util.Set<String> queuedImages = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Poe uma imagem na fila. So o id espera: os bytes sao lidos na hora de mandar (muitas imagens esperando uma
+     * internet lenta enchiam a memoria do mestre, e ler o disco aqui parava a mesa). Pedida de novo antes de sair: vai
+     * uma vez so.
+     */
+    void sendImage(String assetId) {
+        if (assetId != null && !closed && queuedImages.add(assetId)) sendEncoded(IMAGE + assetId);
+    }
+
+    private void writeLine(String line) throws IOException {
+        String text = line;
+        if (line.startsWith(IMAGE)) {
+            String assetId = line.substring(IMAGE.length());
+            text = server.imageLine(assetId);
+            queuedImages.remove(assetId);
+            if (text == null) return;
+        }
+        out.write(text);
+        out.write('\n');
+    }
+
     /** Quantas mensagens esperam pra sair (pros testes). */
     int queuedCount() {
         return outbox.size();
@@ -144,13 +172,11 @@ class ClientHandler implements Runnable {
                     continue;
                 }
                 if (line == POISON) break;
-                out.write(line);
-                out.write('\n');
+                writeLine(line);
                 // Junta o que mais estiver na fila antes de mandar pela rede.
                 String next;
                 while ((next = outbox.poll()) != null && next != POISON) {
-                    out.write(next);
-                    out.write('\n');
+                    writeLine(next);
                 }
                 out.flush();
                 if (next == POISON) break;

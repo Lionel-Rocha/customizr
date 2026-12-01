@@ -33,6 +33,7 @@ public class HandoutStore {
             list.removeIf(h -> h == null || h.getId() == null);
             return new ArrayList<>(list);
         } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(file);
             log.warn("Não foi possível ler o diário: " + ex.getMessage());
             return new ArrayList<>();
         }

@@ -629,7 +629,7 @@ public class GameClient {
             }
             case "welcome" -> {
                 if (msg.playerId != null) playerId = msg.playerId;
-                mySession = new PlayerSession(playerId, mySession.playerName(), Boolean.TRUE.equals(msg.isGm),
+                mySession = new PlayerSession(playerId, msg.player != null ? msg.player : mySession.playerName(), Boolean.TRUE.equals(msg.isGm),
                         Boolean.TRUE.equals(msg.spectator));
                 listener.onWelcome();
             }

@@ -65,6 +65,7 @@ public class MacroStore {
             list.removeIf(m -> m == null || m.getName().isBlank());
             return new ArrayList<>(list);
         } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(file);
             log.warn("Não foi possível ler as macros: " + ex.getMessage());
             return new ArrayList<>();
         }

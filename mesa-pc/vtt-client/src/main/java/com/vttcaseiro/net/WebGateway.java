@@ -454,13 +454,19 @@ public class WebGateway {
                             new java.io.InputStreamReader(game.getInputStream(), StandardCharsets.UTF_8));
                     String line;
                     boolean first = true;
+                    boolean entered = false;
                     while ((line = gameIn.readLine()) != null) {
                         if (first && line.contains("\"pong\"")) {
                             first = false; // resposta do nosso primeiro sinal: o navegador nao precisa dela
                             continue;
                         }
                         try {
-                            session.fromServer(NetCodec.decode(line));
+                            NetMessage m = NetCodec.decode(line);
+                            if (!entered && m != null) {
+                                countWrongPassword(m, session.wantsGm(), ip);
+                                entered = "welcome".equals(m.type);
+                            }
+                            session.fromServer(m);
                         } catch (RuntimeException ex) {
                             // linha estranha: so repassa
                         }
@@ -489,12 +495,20 @@ public class WebGateway {
             }
         } finally {
             closeQuietly(ws);
+            openSockets.removeIf(Socket::isClosed); // a conexao com o jogo tambem (senao ficava na lista pra sempre)
         }
     }
 
-    /** Do servidor pro navegador: ficha ganha os numeros calculados; senha errada conta pro IP real. */
+    /** Resposta do servidor a quem ainda esta entrando: senha errada (da mesa ou de mestre) conta pro IP real. */
+    void countWrongPassword(NetMessage m, boolean wantedGm, String ip) {
+        boolean wrongTable = "chat".equals(m.type) && "servidor".equals(m.player) && m.text != null
+                && m.text.startsWith("Senha da mesa incorreta");
+        boolean wrongMaster = "welcome".equals(m.type) && wantedGm && !Boolean.TRUE.equals(m.isGm);
+        if (wrongTable || wrongMaster) loginGuard.failed(ip);
+    }
+
+    /** Do servidor pro navegador: ficha ganha os numeros calculados. */
     String enrich(String line, Map<String, CharacterSheet> sheets, String ip) {
-        if (line.contains("Senha da mesa incorreta")) loginGuard.failed(ip);
         if (!line.contains("\"character_sync\"")) return line;
         try {
             NetMessage msg = NetCodec.decode(line);

@@ -274,6 +274,7 @@ public class NetMessage {
     public static NetMessage welcome(PlayerSession s) {
         NetMessage m = new NetMessage();
         m.type = "welcome";
+        m.player = s.playerName(); // pode ter mudado ("Ana (2)")
         m.playerId = s.playerId();
         m.isGm = s.gm();
         m.spectator = s.spectator();

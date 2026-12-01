@@ -85,6 +85,9 @@ public class LibraryStorage implements MesaRepository {
         try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(compendiumFile, java.nio.charset.StandardCharsets.UTF_8)) {
             List<CompendiumEntry> entries = GSON.fromJson(reader, COMPENDIUM_ENTRY_LIST_TYPE);
             return entries != null ? entries : new ArrayList<>();
+        } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(compendiumFile);
+            throw ex;
         }
     }
 
@@ -212,6 +215,9 @@ public class LibraryStorage implements MesaRepository {
         try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(partyFile, java.nio.charset.StandardCharsets.UTF_8)) {
             Party party = com.vttcaseiro.persistence.SchemaMigrations.read(GSON, reader, Party.class, com.vttcaseiro.persistence.SchemaMigrations.Kind.PARTY);
             return Optional.ofNullable(party);
+        } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(partyFile);
+            throw ex;
         }
     }
 
@@ -232,6 +238,9 @@ public class LibraryStorage implements MesaRepository {
         try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(classesFile, java.nio.charset.StandardCharsets.UTF_8)) {
             List<DndClass> classes = GSON.fromJson(reader, DND_CLASS_LIST_TYPE);
             return classes != null ? classes : new ArrayList<>();
+        } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(classesFile);
+            throw ex;
         }
     }
 
@@ -248,6 +257,9 @@ public class LibraryStorage implements MesaRepository {
         try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(sourceConfigFile, java.nio.charset.StandardCharsets.UTF_8)) {
             List<SourceConfig> configs = GSON.fromJson(reader, SOURCE_CONFIG_LIST_TYPE);
             return configs != null ? configs : new ArrayList<>();
+        } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(sourceConfigFile);
+            throw ex;
         }
     }
 

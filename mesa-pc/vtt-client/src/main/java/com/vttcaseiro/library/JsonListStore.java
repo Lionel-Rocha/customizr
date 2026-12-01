@@ -40,6 +40,7 @@ public class JsonListStore<T> {
             list.removeIf(java.util.Objects::isNull);
             return new ArrayList<>(list);
         } catch (IOException | RuntimeException ex) {
+            BrokenFiles.mark(file);
             log.warn("Não foi possível ler " + file.getFileName() + ": " + ex.getMessage());
             return new ArrayList<>();
         }

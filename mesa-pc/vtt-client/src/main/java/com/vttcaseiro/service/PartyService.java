@@ -20,10 +20,15 @@ public class PartyService {
 
     public PartyService(MesaRepository repository) {
         this.repository = repository;
+        reload();
+    }
+
+    /** Volta pro grupo gravado nesta mesa (ex.: saiu da mesa de outra pessoa). */
+    public void reload() {
         Party loaded;
         try {
             loaded = repository.loadParty().orElseGet(Party::new);
-        } catch (IOException ex) {
+        } catch (IOException | RuntimeException ex) {
             log.warn("Não foi possível carregar a party salva, começando uma nova: " + ex.getMessage());
             loaded = new Party();
         }

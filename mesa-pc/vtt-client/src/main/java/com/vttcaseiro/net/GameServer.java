@@ -131,6 +131,8 @@ public class GameServer {
     private final Map<String, String> characterOwners = new ConcurrentHashMap<>();
     /** Limite de tentativas de senha por IP (ver LoginGuard). */
     private final LoginGuard loginGuard = new LoginGuard();
+    /** O mesmo, so pros chutes da senha de mestre. */
+    private final LoginGuard masterGuard = new LoginGuard();
     private volatile Party sharedParty;
 
     /** Asset store da mesa de quem hospeda -- null quando o servidor e
@@ -400,6 +402,26 @@ public class GameServer {
     static final long MAX_PLAYER_IMAGE_BYTES = 200L * 1024 * 1024;
 
     void handleIncoming(NetMessage msg, ClientHandler from) {
+        if (from.getSession() != null || !"hello".equals(msg.type) || !isLocal(from.remoteAddress())) {
+            handleInOrder(msg, from);
+            return;
+        }
+        // Navegador e playit.gg chegam como 127.0.0.1, fora do limite por IP. Uma entrada local por vez, com espera
+        // depois de senha errada (da mesa ou de mestre): abrir muitas conexoes juntas nao acelera os chutes. A espera
+        // fica fora da trava da mesa: quem ja esta jogando nao sente nada.
+        synchronized (localLoginTurn) {
+            handleInOrder(msg, from);
+            if (from.wrongPassword) sleepQuietly(LOCAL_WRONG_PASSWORD_DELAY_MS);
+        }
+    }
+
+    private final Object localLoginTurn = new Object();
+
+    private static boolean isLocal(String ip) {
+        return ip.startsWith("127.") || ip.equals("0:0:0:0:0:0:0:1") || ip.equals("::1");
+    }
+
+    private void handleInOrder(NetMessage msg, ClientHandler from) {
         synchronized (lock) {
             // Antes do "hello" aceito (senha conferida), a conexao nao pode
             // fazer NADA -- senao bastava pular o hello pra mexer em token,
@@ -489,11 +511,18 @@ public class GameServer {
                         from.send(NetMessage.chat("servidor", "Você não controla esse token."));
                     } else {
                         boolean wasHidden = token.get().isHiddenFromPlayers();
+                        String oldMob = token.get().getMobSheetId(), oldSheet = token.get().getCharacterSheetId();
                         token.get().copyStateFrom(msg.token);
                         if (from.isGm()) {
                             token.get().setOwnerId(msg.token.getOwnerId()); // "Dar controle a..."
                         } else {
                             token.get().setHiddenFromPlayers(wasHidden); // so o mestre esconde/revela
+                            token.get().setMobSheetId(oldMob); // ...e liga a um monstro
+                            String sheet = token.get().getCharacterSheetId();
+                            if (sheet != null && sharedCharacters.containsKey(sheet) && !sheet.equals(oldSheet)
+                                    && !from.getSession().playerId().equals(characterOwners.get(sheet))) {
+                                token.get().setCharacterSheetId(oldSheet); // a ficha e de outro jogador
+                            }
                         }
                         msg.token = token.get();
                         // Oculto/revelado, dono novo, luz nova... quem ve o que pode mudar.
@@ -865,11 +894,7 @@ public class GameServer {
                 }
                 case "image_request" -> {
                     if (imageAssetStore != null && imageAssetStore.exists(msg.assetId)) {
-                        try {
-                            from.send(ImageAssetRelay.encode(imageAssetStore, msg.assetId));
-                        } catch (IOException ex) {
-                            log.warn("Não foi possível reenviar asset " + msg.assetId + ": " + ex.getMessage());
-                        }
+                        from.sendImage(msg.assetId);
                     } else {
                         // O servidor nao tem essa imagem guardada ainda --
                         // repassa o pedido pra todo mundo, na esperanca de
@@ -940,8 +965,9 @@ public class GameServer {
                     String ip = from.remoteAddress();
                     // Conexao local (a ponte do navegador, ou o proprio host) nao entra no
                     // limite por IP: a ponte faz o limite pelo IP REAL de cada navegador.
-                    boolean local = ip.startsWith("127.") || ip.equals("0:0:0:0:0:0:0:1") || ip.equals("::1");
-                    if (!local && loginGuard.isBlocked(ip)) {
+                    boolean local = isLocal(ip);
+                    if (!local && (loginGuard.isBlocked(ip)
+                            || (Boolean.TRUE.equals(msg.isGm) && masterGuard.isBlocked(ip)))) {
                         from.send(NetMessage.chat("servidor", "Muitas tentativas de senha erradas. Espere alguns "
                                 + "minutos e tente de novo."));
                         from.close();
@@ -949,33 +975,37 @@ public class GameServer {
                     }
                     if (!PasswordProof.matches(tablePassword, from.getChallenge(), msg.passwordProof)) {
                         if (!local) loginGuard.failed(ip);
-                        // Pelo playit.gg (tunel no PC do mestre) todo mundo chega como 127.0.0.1 e fica fora do limite
-                        // por IP: uma espera em cada senha errada deixa adivinhar a senha lenta demais.
-                        else sleepQuietly(LOCAL_WRONG_PASSWORD_DELAY_MS);
+                        from.wrongPassword = true;
                         from.send(NetMessage.chat("servidor", "Senha da mesa incorreta -- conexão encerrada."));
                         from.close();
                         break;
                     }
                     boolean claimsGm = Boolean.TRUE.equals(msg.isGm);
                     boolean gmAccepted = claimsGm && PasswordProof.matches(masterPassword, from.getChallenge(), msg.masterProof);
-                    if (claimsGm && !gmAccepted && !local) loginGuard.failed(ip);
-                    if (!claimsGm || gmAccepted) loginGuard.succeeded(ip);
+                    loginGuard.succeeded(ip);
+                    // contada a parte: entrar como jogador no meio nao zera os chutes da senha de mestre
+                    if (gmAccepted) masterGuard.succeeded(ip);
                     if (claimsGm && !gmAccepted) {
+                        if (!local) masterGuard.failed(ip);
+                        from.wrongPassword = true;
                         log.warn(msg.player + " tentou entrar como mestre com senha de mestre incorreta -- "
                                 + "entrou como jogador comum.");
                     }
                     // o id e publico: so entra com ele quem tem a chave que entrou com ele da primeira vez
                     // Chave diferente: entra na hora, mas como outra pessoa (sem as fichas e os tokens de quem tem a chave)
-                    String playerId = msg.playerId;
+                    String playerId = msg.playerId == null || msg.playerId.isBlank()
+                            ? "novo-" + java.util.UUID.randomUUID() : msg.playerId;
                     boolean newIdentity = playerKeys.check(playerId, msg.playerSecret, msg.player, gmAccepted)
                             == PlayerKeys.Result.MISMATCH;
                     if (newIdentity) {
-                        playerId = PlayerKeys.alternativeId(msg.playerId, msg.playerSecret);
+                        playerId = PlayerKeys.alternativeId(playerId, msg.playerSecret);
                         playerKeys.check(playerId, msg.playerSecret, msg.player, false);
                     }
                     // espectador: pediu pra so assistir (mestre que provou a senha continua mestre)
                     boolean spectator = !gmAccepted && Boolean.TRUE.equals(msg.spectator);
-                    PlayerSession session = new PlayerSession(playerId, msg.player, gmAccepted, spectator);
+                    String asked = cleanName(msg.player);
+                    String shown = freeName(asked, playerId);
+                    PlayerSession session = new PlayerSession(playerId, shown, gmAccepted, spectator);
                     from.setSession(session);
                     from.send(NetMessage.welcome(session));
                     from.send(NetMessage.sceneSync(sceneFor(from)));
@@ -1001,9 +1031,16 @@ public class GameServer {
                         from.send(NetMessage.partySync(sharedParty));
                     }
                     if (!statusIcons.isEmpty()) from.send(statusIconsMessage());
-                    sendKnownImageAssets(from);
+                    // (as imagens nao vao aqui: cada programa pede so as que ainda nao tem, e o navegador baixa por /asset/)
                     broadcast(NetMessage.chat("servidor", session.playerName() + " entrou na mesa"
                             + (session.gm() ? " como mestre." : session.spectator() ? " pra assistir (espectador)." : ".")));
+                    if (!shown.equals(asked)) {
+                        from.send(NetMessage.chat("servidor", "Já tem alguém com o nome \"" + asked
+                                + "\" na mesa: você entrou como \"" + shown + "\"."));
+                    }
+                    if (claimsGm && !gmAccepted) {
+                        from.send(NetMessage.chat("servidor", "Senha de mestre errada: você entrou como jogador."));
+                    }
                     if (newIdentity && !spectator) {
                         from.send(NetMessage.chat("servidor", "Você entrou com uma identificação nova neste computador. "
                                 + "Se já tinha ficha ou token aqui, o mestre pode te dar o controle deles."));
@@ -1103,63 +1140,13 @@ public class GameServer {
         }
     }
 
-    /** Manda pro jogador que acabou de entrar toda imagem que o servidor
-     * ja tem guardada e que algum objeto conhecido (cena, tokens, fichas,
-     * monstros) referencia -- sem isso, quem entra tarde veria os
-     * "placeholders" (silhueta padrao) em tudo, mesmo com o resto do
-     * estado (ficha, token, mapa) ja sincronizado certinho. */
-    private void sendKnownImageAssets(ClientHandler from) {
-        if (imageAssetStore == null) {
-            return;
-        }
-        Set<String> assetIds = new LinkedHashSet<>();
-        boolean sceneVisible = !curtain(from); // cena escondida: nem a imagem do mapa vai
-        if (sceneVisible && scene.getBackgroundImageAssetId() != null) {
-            assetIds.add(scene.getBackgroundImageAssetId());
-        }
-        for (TokenModel token : sceneVisible ? scene.getTokens() : List.<TokenModel>of()) {
-            if (token.getImageAssetId() != null) {
-                assetIds.add(token.getImageAssetId());
-            }
-        }
-        for (com.vttcaseiro.model.MapObject o : sceneVisible ? scene.visibleObjects(from.isGm())
-                : List.<com.vttcaseiro.model.MapObject>of()) {
-            if (o.getAssetId() != null) assetIds.add(o.getAssetId());
-        }
-        for (com.vttcaseiro.model.Handout h : sharedHandouts.values()) {
-            if (h.getImageAssetId() != null && (from.isGm() || h.isFor(from.getSession().playerName()))) assetIds.add(h.getImageAssetId());
-        }
-        assetIds.addAll(statusIcons.values());
-        for (CharacterSheet sheet : sharedCharacters.values()) {
-            if (!canSeeCharacter(from, sheet)) continue;
-            if (sheet.getTemplate() != null) {
-                for (com.vttcaseiro.character.SheetTemplate.Page p : sheet.getTemplate().getPages()) {
-                    if (p.assetId != null) assetIds.add(p.assetId);
-                }
-            }
-            if (sheet.getPortraitImageAssetId() != null) {
-                assetIds.add(sheet.getPortraitImageAssetId());
-            }
-        }
-        for (MobSheet mob : sharedMobs.values()) {
-            if (mob.isHiddenFromPlayers() && !from.isGm()) continue;
-            if (mob.getTemplate() != null) {
-                for (com.vttcaseiro.character.SheetTemplate.Page p : mob.getTemplate().getPages()) {
-                    if (p.assetId != null) assetIds.add(p.assetId);
-                }
-            }
-            if (mob.getPortraitImageAssetId() != null) {
-                assetIds.add(mob.getPortraitImageAssetId());
-            }
-        }
-        for (String assetId : assetIds) {
-            if (imageAssetStore.exists(assetId)) {
-                try {
-                    from.send(ImageAssetRelay.encode(imageAssetStore, assetId));
-                } catch (IOException ex) {
-                    log.warn("Não foi possível reenviar asset " + assetId + " pro novo jogador: " + ex.getMessage());
-                }
-            }
+    /** A linha "image_data" desta imagem (null = nao deu pra ler). So e montada na hora de ir pra rede. */
+    String imageLine(String assetId) {
+        try {
+            return NetCodec.encode(ImageAssetRelay.encode(imageAssetStore, assetId));
+        } catch (IOException | RuntimeException ex) {
+            log.warn("Não foi possível enviar a imagem " + assetId + ": " + ex.getMessage());
+            return null;
         }
     }
 
@@ -1182,7 +1169,7 @@ public class GameServer {
         }
         String pub = NetCodec.encode(presence);
         String gm = NetCodec.encode(forGm);
-        for (ClientHandler c : clients) c.sendEncoded(c.isGm() ? gm : pub);
+        for (ClientHandler c : clients) if (c.getSession() != null) c.sendEncoded(c.isGm() ? gm : pub);
     }
 
     private Optional<TokenModel> findToken(String id) {
@@ -1426,7 +1413,7 @@ public class GameServer {
         String line = NetCodec.encode(msg);
         boolean sceneMsg = SCENE_TYPES.contains(msg.type);
         for (ClientHandler client : clients) {
-            if (client != except && !(sceneMsg && (curtain(client) || !inScene(client)))) client.sendEncoded(line);
+            if (client != except && client.getSession() != null && !(sceneMsg && (curtain(client) || !inScene(client)))) client.sendEncoded(line);
         }
     }
 
@@ -1436,7 +1423,7 @@ public class GameServer {
         String line = NetCodec.encode(msg);
         boolean sceneMsg = SCENE_TYPES.contains(msg.type);
         for (ClientHandler client : clients) {
-            if (!(sceneMsg && (curtain(client) || !inScene(client)))) client.sendEncoded(line);
+            if (client.getSession() != null && !(sceneMsg && (curtain(client) || !inScene(client)))) client.sendEncoded(line);
         }
     }
 
@@ -1448,6 +1435,31 @@ public class GameServer {
     /** Este cliente esta atras da cortina (cena escondida e ele nao e o mestre)? */
     private boolean curtain(ClientHandler c) {
         return scene != null && scene.isHiddenFromPlayers() && !c.isGm();
+    }
+
+    static final int MAX_NAME = 60;
+
+    /** Nome sem quebra de linha nem caractere invisivel, com tamanho maximo; "servidor" e so dos avisos da mesa. */
+    static String cleanName(String name) {
+        String n = name == null ? "" : name.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").replaceAll("\\s+", " ").strip();
+        if (n.length() > MAX_NAME) n = n.substring(0, MAX_NAME).strip();
+        if (n.isEmpty()) return "Jogador";
+        return n.equalsIgnoreCase("servidor") ? "Jogador (" + n + ")" : n;
+    }
+
+    /** "Ana", ou "Ana (2)" se OUTRA pessoa na mesa ja usa esse nome (a propria, voltando de uma queda, mantem o dela). */
+    private String freeName(String wanted, String playerId) {
+        String name = wanted;
+        for (int n = 2; nameInUse(name, playerId); n++) name = wanted + " (" + n + ")";
+        return name;
+    }
+
+    private boolean nameInUse(String name, String playerId) {
+        for (ClientHandler c : clients) {
+            PlayerSession s = c.getSession();
+            if (s != null && s.playerName().equalsIgnoreCase(name) && !playerId.equals(s.playerId())) return true;
+        }
+        return false;
     }
 
     /** O jogador tem uma ficha com esse nome? (pra falar como ela no chat) */

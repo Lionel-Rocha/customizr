@@ -31,7 +31,7 @@ public class CompendiumService {
         List<CompendiumEntry> loaded;
         try {
             loaded = repository.loadCompendium();
-        } catch (IOException ex) {
+        } catch (IOException | RuntimeException ex) {
             log.warn("Não foi possível carregar o compêndio salvo, começando do zero: " + ex.getMessage());
             loaded = new java.util.ArrayList<>();
         }
