@@ -360,7 +360,9 @@ public class Main extends Application {
         this.sceneQueueStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "fila-cenas.json",
                 new com.google.gson.reflect.TypeToken<List<String>>() { }.getType());
         buildMainScene();
-        runBackup("abertura", false); // copia de como a mesa estava antes desta sessao
+        // copia de como a mesa estava antes desta sessao (os testes automaticos desligam: eles apagam a pasta logo em
+        // seguida, e o backup ainda escrevendo nela fazia o teste falhar de vez em quando)
+        if (!Boolean.getBoolean("vtt.semBackupDeAbertura")) runBackup("abertura", false);
         restartAutoBackupTimer();
     }
 
