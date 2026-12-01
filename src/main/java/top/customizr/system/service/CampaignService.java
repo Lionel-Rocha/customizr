@@ -89,11 +89,19 @@ public class CampaignService {
                 .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
     }
 
-    public Optional<Campaign> readCampaign(String code){
-        //1. pegar a campanha pelo id
+    /** So quem esta na campanha (mestre, jogador ou espectador) ve os dados dela. */
+    public Optional<Campaign> readCampaign(String code, UserDetails loggedUser){
         Optional<Campaign> campaign = campaignRepository.findCampaignByCode(code);
-        //Campaign campaign = campaignRepository.findById(id).orElseThrow();
+        if (campaign.isPresent() && !isMember(campaign.get(), loggedUser)) {
+            throw new AccessDeniedException("Você não está nessa campanha.");
+        }
         return campaign;
+    }
+
+    private boolean isMember(Campaign campaign, UserDetails loggedUser) {
+        if (loggedUser == null) return false;
+        UUID id = campaign.getId();
+        return allUserCampaigns(loggedUser).stream().anyMatch(c -> id.equals(c.getId()));
     }
 
     public Campaign updateCampaign(UpdateCampaignRequest request, UUID id, UserDetails loggedUser){
@@ -122,9 +130,10 @@ public class CampaignService {
         return "Campanha " + campaign.getName() + " deletada com sucesso.";
     }
 
-    public String addSource(AddSourceRequest request) {
+    public String addSource(AddSourceRequest request, UserDetails loggedUser) {
         Campaign campaign = campaignRepository.findById(request.campaignUuid())
                 .orElseThrow(() -> new EntityNotFoundException("Campanha não encontrada"));
+        requireMaster(campaign, loggedUser); // so o mestre escolhe os livros da campanha
 
         Source source = sourceRepository.findById(request.sourceUuid())
                 .orElseThrow(() -> new EntityNotFoundException("Livro não encontrado"));

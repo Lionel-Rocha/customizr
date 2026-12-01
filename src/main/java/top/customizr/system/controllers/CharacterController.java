@@ -275,7 +275,7 @@ public class CharacterController {
     ) throws java.io.IOException {
         CharacterImportResponse imported = characterImportService.importCharacter(
                 campaignId, file.getOriginalFilename(), file.getBytes(), loggedUser.getUsername());
-        Character character = characterService.listCampaignCharacters(campaignId).stream()
+        Character character = characterService.listCampaignCharacters(campaignId, loggedUser.getUsername()).stream()
                 .filter(c -> c.getCharacterId().equals(imported.characterId()))
                 .findFirst().orElse(null);
         if (character != null) {
@@ -388,8 +388,10 @@ public class CharacterController {
     }
 
     @GetMapping("/{campaignId}/characters")
-    public List<CharacterResponse> campaignCharacters(@PathVariable UUID campaignId) {
-        return characterService.listCampaignCharacters(campaignId).stream()
+    public List<CharacterResponse> campaignCharacters(@PathVariable UUID campaignId,
+                                                      @org.springframework.security.core.annotation.AuthenticationPrincipal
+                                                      org.springframework.security.core.userdetails.UserDetails loggedUser) {
+        return characterService.listCampaignCharacters(campaignId, loggedUser == null ? null : loggedUser.getUsername()).stream()
                 .map(CharacterResponse::from)
                 .toList();
     }

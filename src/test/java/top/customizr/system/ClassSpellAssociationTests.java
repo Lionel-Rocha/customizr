@@ -72,8 +72,8 @@ class ClassSpellAssociationTests {
                 "A fiery burst."
         ));
 
-        String username = "class-spell-" + java.util.UUID.randomUUID();
-        userRepository.save(new User(username, "p"));
+        String username = "admin-teste"; // catalogo: so administrador (customizr.admin-users nos testes)
+        if (userRepository.findByName(username).isEmpty()) userRepository.save(new User(username, "p"));
         String token = jwtService.generateToken(userDetailsService.loadUserByUsername(username));
 
         mockMvc.perform(post("/class-spell/add")

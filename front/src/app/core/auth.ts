@@ -66,6 +66,7 @@ export function errorText(err: unknown): string {
     if (err.status === 0) return 'Servidor fora do ar.';
     if (err.status === 401) return 'Usuário ou senha inválidos.';
     if (err.status === 403) return 'Sem permissão para isso.';
+    if (err.status === 409) return 'Esse nome já está em uso. Escolha outro.';
     const body = err.error;
     if (typeof body === 'string' && body.length < 200) return body;
     return (body && (body.message || body.error)) || 'Erro ' + err.status;

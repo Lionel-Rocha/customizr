@@ -9,4 +9,7 @@ import java.util.UUID;
 @Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByName(String name);
+
+    /** Nome ja usado (sem diferenciar maiuscula): dois iguais quebravam o login dos dois. */
+    boolean existsByNameIgnoreCase(String name);
 }

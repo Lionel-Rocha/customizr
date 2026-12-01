@@ -61,14 +61,13 @@ public class CampaignController {
     }
 
     @GetMapping("/{code}")
-    public Optional<Campaign> readCampaign(@PathVariable String code) {
-        Optional<Campaign> campaign = campaignService.readCampaign(code);
-        return campaign;
+    public Optional<Campaign> readCampaign(@PathVariable String code, @AuthenticationPrincipal UserDetails loggedUser) {
+        return campaignService.readCampaign(code, loggedUser);
     }
 
     @PostMapping("/addSource")
-    public ResponseEntity<Void> addSource(@RequestBody AddSourceRequest request) {
-        campaignService.addSource(request);
+    public ResponseEntity<Void> addSource(@RequestBody AddSourceRequest request, @AuthenticationPrincipal UserDetails loggedUser) {
+        campaignService.addSource(request, loggedUser);
         return ResponseEntity.noContent().build();
     }
 
