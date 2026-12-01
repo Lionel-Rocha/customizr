@@ -313,6 +313,10 @@ public class Main extends Application {
 
     private void onMesaChosen(MesaRepository mesa) {
         Theme.install();
+        if (Updater.insideProgram(mesa.getRoot())) Platform.runLater(() -> showError("ATENÇÃO: esta mesa está dentro da pasta "
+                + "do Customizr (" + mesa.getRoot() + "). Atualizar ou desinstalar o programa APAGA essa pasta inteira, com a mesa "
+                + "junto.\n\nFeche o Customizr, copie a pasta da mesa pra outro lugar (Documentos, por exemplo) e abra a cópia. "
+                + "Só depois de conferir que está tudo certo, tire a antiga daqui."));
         this.mesaRepository = mesa;
         // quem e quem nesta mesa (chave de cada jogador): fica na pasta da mesa
         networkService.setPlayerKeysFile(mesa.getRoot().resolve("jogadores-chaves.json"));
@@ -1917,13 +1921,15 @@ public class Main extends Application {
         notes.setPrefRowCount(8);
         boolean online = networkService.isConnected();
         boolean loose = exe.isPresent() && Updater.looseCopy();
+        Optional<String> blocked = exe.isPresent() && !loose ? Updater.blockedBy(exe.get()) : Optional.empty();
         Label how = new Label("São " + Math.round(release.size() / 1048576.0) + " MB. Depois de baixar, o programa salva tudo, "
-                + "fecha, instala e abre de novo. Suas mesas, fichas e preferências continuam."
+                + "fecha, guarda uma cópia do programa, instala e abre de novo. Suas mesas (fora da pasta do Customizr), fichas e preferências continuam."
                 + (online ? "\n\nVocê está numa mesa online: atualizar agora desconecta você"
                 + (networkService.isGm() ? " (se a mesa está aberta neste computador, ela fecha pra todos)" : "")
                 + ". Todos precisam ficar na mesma versão." : "")
                 + (loose ? "\n\nEste Customizr é uma cópia montada numa pasta e não se atualiza sozinho. Monte de novo "
                 + "(\"git pull\" e \"criar-launcher.cmd\") ou use o Customizr instalado." : "")
+                + blocked.map(b -> "\n\nNÃO DÁ PRA ATUALIZAR AGORA. " + b).orElse("")
                 + (exe.isEmpty() ? "\n\nEste programa não está rodando pelo Customizr.exe: use \"Ver no GitHub\"." : ""));
         how.setWrapText(true);
         how.setMinHeight(Region.USE_PREF_SIZE);
@@ -1948,7 +1954,7 @@ public class Main extends Application {
                 javafx.scene.control.ButtonBar.ButtonData.LEFT);
         d.getDialogPane().getButtonTypes().addAll(page, install, javafx.scene.control.ButtonType.CANCEL);
         javafx.scene.Node installButton = d.getDialogPane().lookupButton(install);
-        installButton.setDisable(exe.isEmpty() || loose);
+        installButton.setDisable(exe.isEmpty() || loose || blocked.isPresent());
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         java.nio.file.Path[] ready = {null};
         installButton.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
@@ -2003,6 +2009,11 @@ public class Main extends Application {
 
     /** Salva tudo (como ao fechar), deixa a instalacao esperando e fecha o programa. */
     private void restartInto(java.nio.file.Path installer, String version, java.nio.file.Path exe) {
+        Optional<String> blocked = Updater.blockedBy(exe); // de novo: pode ter mudado durante o download
+        if (blocked.isPresent()) {
+            showError(blocked.get());
+            return;
+        }
         try {
             javafx.stage.WindowEvent close = new javafx.stage.WindowEvent(stage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST);
             if (stage.getOnCloseRequest() != null) stage.getOnCloseRequest().handle(close);

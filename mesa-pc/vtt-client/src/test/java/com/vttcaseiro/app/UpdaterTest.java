@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -111,6 +112,50 @@ class UpdaterTest {
         assertTrue(Updater.script("1.0.9").contains("Customizr-1.0.9.msi\" /passive /norestart INSTALLDIR=\"%CZ_PASTA%\""),
                 "atualiza na pasta onde ele ja esta");
         assertTrue(Updater.script("1.0.9").chars().allMatch(c -> c < 128), "o .cmd nao pode ter acento");
+    }
+
+    @Test
+    void neverUpdatesOverSomethingThatIsNotTheProgram(@TempDir Path dir) throws Exception {
+        Path exe = dir.resolve("Customizr.exe");
+        Files.createDirectories(dir.resolve("runtime/bin"));
+        Files.createDirectories(dir.resolve("app/lib"));
+        for (String f : List.of("Customizr.exe", "Customizr.ico", "app/.package", "app/.jpackage.xml", "app/Customizr.cfg",
+                "app/customizr.jar", "app/versao.txt", "app/CREDITOS-SRD.txt", "app/lib/gson.jar")) {
+            Files.writeString(dir.resolve(f), "x");
+        }
+        assertEquals(List.of(), Updater.strangers(exe), "instalacao normal");
+        assertTrue(Updater.blockedBy(exe).isEmpty());
+
+        // o instalador apagaria a pasta inteira, com a mesa dentro
+        Files.createDirectories(dir.resolve("Minha campanha"));
+        Files.createDirectories(dir.resolve("app/Mesa 2"));
+        Files.writeString(dir.resolve("app/campanha.json"), "{}");
+        assertEquals(java.util.Set.of("Minha campanha", "app\\Mesa 2", "app\\campanha.json"),
+                java.util.Set.copyOf(Updater.strangers(exe)));
+        String why = Updater.blockedBy(exe).orElseThrow();
+        assertTrue(why.contains("Minha campanha") && why.contains("APAGA"), why);
+        assertTrue(Updater.blockedBy(dir.resolve("nao existe/Customizr.exe")).orElseThrow().contains("nada foi mudado"),
+                "sem conseguir conferir, nao atualiza");
+
+        assertTrue(Updater.inside(dir.resolve("Minha campanha"), dir));
+        assertTrue(Updater.inside(dir.resolve("app/../app/Mesa 2"), dir));
+        assertTrue(Updater.inside(dir, dir), "a propria pasta do programa");
+        assertFalse(Updater.inside(dir.resolveSibling(dir.getFileName() + " 2"), dir), "nome parecido nao e dentro");
+        assertFalse(Updater.inside(null, dir));
+        assertFalse(Updater.insideProgram(dir), "rodando do codigo, nao tem programa instalado");
+    }
+
+    @Test
+    void keepsACopyBeforeTheInstallerRemovesTheOldOne() {
+        String s = Updater.script("1.0.9");
+        int copy = s.indexOf("robocopy.exe\" \"%CZ_PASTA%\" \"%CZ_COPIA%\""), swap = s.indexOf("call :troca");
+        int back = s.indexOf("robocopy.exe\" \"%CZ_COPIA%\" \"%CZ_PASTA%\"");
+        assertTrue(copy > 0 && copy < swap && swap < back, s);
+        assertTrue(s.indexOf("if errorlevel 8 goto semcopia") < swap, "sem copia, nem comeca");
+        assertEquals(3, s.split("call :troca", -1).length, "duas tentativas");
+        assertTrue(s.contains("REINSTALLMODE=amus"));
+        assertTrue(s.contains("if \"%RC%\"==\"0\" if exist \"%CZ_PROGRAMA%\" rmdir /s /q \"%CZ_COPIA%\""),
+                "a copia so sai quando deu tudo certo");
     }
 
     @Test

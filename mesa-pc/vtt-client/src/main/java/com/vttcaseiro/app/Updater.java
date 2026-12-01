@@ -16,7 +16,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
@@ -256,10 +258,80 @@ public final class Updater {
     }
 
     /**
-     * O que roda depois que o programa fecha: espera ele sair, instala NA MESMA PASTA (com barra de progresso) e abre
-     * de novo. Sem dizer a pasta, o Windows levaria o programa pra pasta padrao. E o .msi, e nao o .exe: o .exe nao
-     * repassa pasta com espaco no nome. Se a instalacao falhar ou for cancelada, abre o de antes. Os caminhos chegam por variaveis de ambiente (acento
-     * dentro de um .cmd, ou & num parametro, daria errado).
+     * O que tem na pasta do programa e nao e dele (uma mesa salva ali, por exemplo). O instalador do jpackage apaga a
+     * pasta INTEIRA ao trocar ou desinstalar, com tudo que estiver nela: com alguma coisa aqui, nao pode atualizar.
+     */
+    static List<String> strangers(Path exe) throws IOException {
+        Path dir = exe.toAbsolutePath().getParent();
+        String name = exe.getFileName().toString();
+        String icon = name.replaceAll("(?i)\\.exe$", "") + ".ico";
+        List<String> out = new ArrayList<>();
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path p : files.sorted().toList()) {
+                String n = p.getFileName().toString();
+                boolean folder = Files.isDirectory(p);
+                boolean ours = folder ? n.equalsIgnoreCase("app") || n.equalsIgnoreCase("runtime")
+                        : n.equalsIgnoreCase(name) || n.equalsIgnoreCase(icon);
+                if (!ours) out.add(n);
+            }
+        }
+        Path app = dir.resolve("app");
+        if (Files.isDirectory(app)) {
+            try (Stream<Path> files = Files.list(app)) {
+                for (Path p : files.sorted().toList()) {
+                    String n = p.getFileName().toString();
+                    boolean ours = Files.isDirectory(p) ? n.equalsIgnoreCase("lib")
+                            : n.matches("(?i)\\.package|\\.jpackage\\.xml|.+\\.(jar|cfg|txt|ico)");
+                    if (!ours) out.add("app\\" + n);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** O que impede a troca agora, pronto pra mostrar; vazio = pode. Sem conseguir olhar a pasta, tambem nao pode. */
+    public static Optional<String> blockedBy(Path exe) {
+        try {
+            List<String> found = strangers(exe);
+            if (found.isEmpty()) return Optional.empty();
+            String shown = String.join(", ", found.subList(0, Math.min(5, found.size()))) + (found.size() > 5 ? "..." : "");
+            return Optional.of("Dentro da pasta do Customizr (" + exe.toAbsolutePath().getParent() + ") tem coisa que não é dele: "
+                    + shown + ". Atualizar ou desinstalar APAGA a pasta inteira. Feche a mesa, copie isso pra outra pasta, confira "
+                    + "se a mesa abre de lá, tire daqui e tente de novo.");
+        } catch (IOException | RuntimeException ex) {
+            return Optional.of("Não deu pra conferir a pasta do programa (" + ex.getMessage() + "). Por segurança, nada foi mudado.");
+        }
+    }
+
+    /** Esta pasta (de uma mesa) fica dentro da pasta do programa instalado? */
+    public static boolean insideProgram(Path folder) {
+        return runningExe().map(exe -> inside(folder, exe.toAbsolutePath().getParent())).orElse(false);
+    }
+
+    static boolean inside(Path folder, Path program) {
+        if (folder == null || program == null) return false;
+        return real(folder).startsWith(real(program));
+    }
+
+    private static Path real(Path p) {
+        try {
+            return p.toRealPath(); // atalho de pasta tambem conta
+        } catch (IOException ex) {
+            return p.toAbsolutePath().normalize();
+        }
+    }
+
+    /**
+     * O que roda depois que o programa fecha: espera ele sair, guarda uma copia do programa, instala NA MESMA PASTA
+     * (com barra de progresso) e abre de novo. Sem dizer a pasta, o Windows levaria o programa pra pasta padrao. E o
+     * .msi, e nao o .exe: o .exe nao repassa pasta com espaco no nome.
+     * <p>
+     * O instalador tira a versao antiga antes de por a nova: se a nova falha nessa hora, nao sobra programa nenhum.
+     * Por isso a copia (sem ela, nem comeca), mais uma tentativa e, se ainda assim nao tem programa, a copia de volta.
+     * REINSTALLMODE=amus troca todos os arquivos: sobre uma copia devolvida, pela regra do Windows, ficaria o de
+     * versao mais alta, misturando dois Javas. Mudar a ordem no instalador nao serve: ver o README.
+     * <p>
+     * Os caminhos chegam por variaveis de ambiente (acento dentro de um .cmd, ou & num parametro, daria errado).
      */
     static String script(String version) {
         return String.join("\r\n",
@@ -275,13 +347,33 @@ public final class Updater {
                 "goto espera",
                 ":instala",
                 "\"%SystemRoot%\\System32\\ping.exe\" -n 3 127.0.0.1 >nul",
-                "start \"\" /wait \"%SystemRoot%\\System32\\msiexec.exe\" /i \"%~dp0Customizr-" + version
-                        + ".msi\" /passive /norestart INSTALLDIR=\"%CZ_PASTA%\"",
-                "set \"RC=%ERRORLEVEL%\"",
-                "if \"%RC%\"==\"3010\" set \"RC=0\"",
+                "set \"CZ_COPIA=%~dp0antes\"",
+                "\"%SystemRoot%\\System32\\robocopy.exe\" \"%CZ_PASTA%\" \"%CZ_COPIA%\" /MIR /XJ /R:2 /W:1 /NP /NFL /NDL",
+                "if errorlevel 8 goto semcopia",
+                "call :troca",
+                "if exist \"%CZ_PROGRAMA%\" goto fim",
+                "echo o programa sumiu: tentando de novo",
+                "call :troca",
+                "if exist \"%CZ_PROGRAMA%\" goto fim",
+                "echo devolvendo a copia",
+                "\"%SystemRoot%\\System32\\robocopy.exe\" \"%CZ_COPIA%\" \"%CZ_PASTA%\" /E /XJ /R:2 /W:1 /NP /NFL /NDL",
+                "if errorlevel 8 echo nao deu pra devolver tudo, a copia continua na pasta antes",
+                ":fim",
                 "echo resultado %RC%",
+                "if \"%RC%\"==\"0\" if exist \"%CZ_PROGRAMA%\" rmdir /s /q \"%CZ_COPIA%\"",
                 "if exist \"%CZ_PROGRAMA%\" start \"\" \"%CZ_PROGRAMA%\"",
                 "exit /b %RC%",
+                ":semcopia",
+                "echo nao deu pra guardar a copia: nada foi mudado",
+                "if exist \"%CZ_PROGRAMA%\" start \"\" \"%CZ_PROGRAMA%\"",
+                "exit /b 2",
+                ":troca",
+                "start \"\" /wait \"%SystemRoot%\\System32\\msiexec.exe\" /i \"%~dp0Customizr-" + version
+                        + ".msi\" /passive /norestart INSTALLDIR=\"%CZ_PASTA%\" REINSTALLMODE=amus",
+                "set \"RC=%ERRORLEVEL%\"",
+                "if \"%RC%\"==\"3010\" set \"RC=0\"",
+                "echo instalador %RC%",
+                "exit /b 0",
                 "");
     }
 

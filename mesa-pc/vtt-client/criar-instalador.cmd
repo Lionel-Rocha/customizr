@@ -7,8 +7,8 @@ rem  Quem recebe so da dois cliques e "Avancar": instala na pasta
 rem  do usuario (nao pede senha de administrador), cria atalho no
 rem  menu Iniciar e (se quiser) na area de trabalho, aparece em
 rem  "Adicionar ou remover programas" e uma versao nova instala
-rem  por cima da antiga. As mesas de cada um NAO ficam na pasta do
-rem  programa: desinstalar nao apaga nenhuma mesa.
+rem  no lugar da antiga. CUIDADO: trocar ou desinstalar apaga a pasta
+rem  INTEIRA do programa. Mesa guardada dentro dela some (ver README).
 rem
 rem  Precisa do JDK 25+ (com jpackage) e do WiX Toolset 3.14
 rem  (D:\tools\wix314, ou instalado, ou no PATH).

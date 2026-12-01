@@ -1198,9 +1198,24 @@ Quem recebe dá dois cliques e "Avançar":
 - instala na pasta do usuário (`%LOCALAPPDATA%\Customizr`), **sem pedir senha de administrador**;
 - cria atalho no menu Iniciar (pasta Customizr) e, se a pessoa marcar, na área de trabalho;
 - aparece em "Adicionar ou remover programas";
-- **versão nova instala por cima** da antiga (N cresce a cada mudança do programa);
-- desinstalar tira o programa e os atalhos, mas **não apaga mesas, fichas nem registros** (ficam em `.vttcaseiro` e
-  nas pastas das mesas).
+- **versão nova entra no lugar** da antiga (N cresce a cada mudança do programa);
+- desinstalar tira o programa e os atalhos, mas não os registros (`.vttcaseiro`) nem as mesas **que estão fora da
+  pasta do programa**.
+
+**NUNCA guarde uma mesa (nem outro arquivo) dentro da pasta do Customizr.** Desinstalar ou trocar de versão **apaga a
+pasta inteira**, com tudo que estiver nela (é assim que o instalador do jpackage funciona). O programa avisa ao abrir uma
+mesa que está lá dentro, e o "Atualizar" não começa enquanto houver algo que não é dele na pasta. O instalador aberto à
+mão não tem essa trava: confira antes.
+
+**Instalado fora do C:**, trocar ou desinstalar à mão pode mostrar o erro 1926 (`Config.Msi`), um para cada arquivo
+antigo. Ele vem da limpeza do próprio Windows, depois que a versão antiga já saiu: clique em **OK em todos e não
+cancele**. Se cancelar ou falhar ali, o programa pode sumir; abra o instalador de novo. Não apague a pasta `Config.Msi`
+nem mude as permissões dela. O botão "Atualizar" não mostra essas janelas.
+
+**Por que o instalador continua com o modelo padrão do jpackage** (testado em 01/12/2026 com um programa de mentira):
+tirar a antiga *depois* de pôr a nova apagaria a nova (a antiga apaga a pasta inteira ao sair), e tirar *dentro da mesma
+operação* perde o registro da antiga quando a nova falha, deixando as duas registradas depois. A proteção fica no
+atualizador.
 
 Precisa do JDK 25+ e do **WiX Toolset 3.14** (o script procura em `D:\tools\wix314`, na instalação padrão ou no
 PATH). O `criar-launcher.cmd` continua existindo pra quem só quer a pasta com o `Customizr.exe`.
@@ -1230,11 +1245,17 @@ houver um mais novo, aparece o botão **"Atualizar"** no alto, com o que mudou. 
 
 1. baixa o instalador (com a porcentagem; dá pra cancelar), só das Releases do repositório do Customizr, por https;
 2. confere o tamanho e o **SHA-256** publicados; se algo não bater, o arquivo é apagado e nada muda;
-3. salva tudo como ao fechar (cena, fichas, Campanha), fecha, instala **na mesma pasta onde ele já está** e abre de
-   novo. Se a instalação
-   falhar ou for cancelada, abre o de antes.
+3. confere se há algo que não é do programa na pasta dele (se houver, não começa e diz o que é);
+4. salva tudo como ao fechar (cena, fichas, Campanha), fecha e **guarda uma cópia do programa** em
+   `.vttcaseiro\atualizacao\antes` (se não der, nada muda);
+5. instala **na mesma pasta onde ele já está** e abre de novo. Se o programa sumir no meio, tenta mais uma vez; se ainda
+   assim não der, **devolve a cópia** e abre o de antes. O que aconteceu fica em `atualizacao\atualizar.log`. Quando a
+   cópia é devolvida, o Customizr abre normalmente, mas pode não aparecer em "Adicionar ou remover programas" até a
+   próxima instalação, e alguns arquivos antigos sem uso podem continuar na pasta.
 
-Mesas, fichas e preferências continuam. Numa mesa online, ele avisa antes que atualizar desconecta. O SHA-256 garante
+Essa proteção vem do programa que **já está instalado**: só vale ao sair de uma versão que já tem ela.
+
+As mesas fora da pasta do programa, as fichas e as preferências continuam. Numa mesa online, ele avisa antes que atualizar desconecta. O SHA-256 garante
 que o arquivo é o publicado no repositório; não é assinatura digital. O Customizr montado em pasta
 (`criar-launcher.cmd`) avisa, mas não se atualiza sozinho: monte de novo ou use o instalado. O aviso pode ser desligado na própria janela. Rodando direto do código, não aparece nada. O botão só
 existe pra quem já tem uma versão com atualizador: a primeira ainda precisa ser instalada à mão.
