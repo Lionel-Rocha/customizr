@@ -79,20 +79,54 @@ export class GamePage implements OnInit, OnDestroy {
       const campaign = (await this.api.campaigns()).find(c => c.id === id);
       if (!campaign) { this.router.navigateByUrl('/mesas'); return; }
       this.campaign.set(campaign);
-      const [scenes, initiative, messages] = await Promise.all([this.api.scenes(id), this.api.initiative(id), this.api.chat(id)]);
-      this.scenes.set(scenes);
-      this.initiative.set(initiative);
-      this.messages.set(messages);
-      this.loadMap();
-      this.scrollChat();
-      this.loadCharacters();
-      this.live.connect(id, e => this.onEvent(e));
+      if (this.destroyed) return;
+      await this.refresh(id);
+      if (this.destroyed) return;
+      // a cada conexao (tambem depois de uma queda) busca de novo: o que aconteceu no meio nao vem pelo canal
+      this.live.connect(id, e => this.receive(e), () => this.refresh(id));
     } catch (err) {
       this.say(errorText(err));
     }
   }
 
-  ngOnDestroy(): void { this.live.disconnect(); }
+  private destroyed = false;
+  ngOnDestroy(): void { this.destroyed = true; this.live.disconnect(); }
+
+  // ---------------- estado de agora ----------------
+  /** Eventos que chegam durante a busca esperam aqui (senao a resposta, mais velha, apagaria o que eles mudaram). */
+  private waiting: LiveEvent[] | null = null;
+  private refreshNumber = 0;
+
+  private receive(e: LiveEvent): void {
+    if (this.waiting) this.waiting.push(e);
+    else this.onEvent(e);
+  }
+
+  private async refresh(id: string): Promise<void> {
+    const n = ++this.refreshNumber;
+    this.waiting ??= [];
+    try {
+      const [scenes, initiative, messages] = await Promise.all([this.api.scenes(id), this.api.initiative(id), this.api.chat(id)]);
+      if (n !== this.refreshNumber || this.destroyed) return;
+      this.scenes.set(scenes);
+      this.initiative.set(initiative);
+      this.messages.set(messages);
+    } catch (err) {
+      if (n === this.refreshNumber) this.say(errorText(err));
+    } finally {
+      if (n === this.refreshNumber) {
+        const events = this.waiting ?? [];
+        this.waiting = null;
+        if (!this.destroyed) events.forEach(e => this.onEvent(e));
+      }
+    }
+    if (this.destroyed || n !== this.refreshNumber) return;
+    this.loadMap();
+    this.scrollChat();
+    await this.loadCharacters();
+    if (this.open() === 'grupo') await this.loadParty();
+    if (this.open() === 'diario') await this.loadJournal();
+  }
 
   // ---------------- navegacao (igual ao PC: clicar de novo fecha o painel) ----------------
   toggle(key: string): void {
@@ -162,7 +196,10 @@ export class GamePage implements OnInit, OnDestroy {
   private onEvent(e: LiveEvent): void {
     const d = e.data;
     switch (e.type) {
-      case 'chat': this.messages.update(list => [...list, d]); this.scrollChat(); break;
+      case 'chat':
+        this.messages.update(list => list.some(m => m.id === d.id) ? list : [...list, d]); // (ja veio na busca)
+        this.scrollChat();
+        break;
       case 'initiative': this.initiative.set(d); break;
       case 'initiative_ended': this.initiative.set({ round: 1, turnIndex: 0, entries: [] }); break;
       case 'scene': {
@@ -188,7 +225,10 @@ export class GamePage implements OnInit, OnDestroy {
   }
 
   private async loadMap(): Promise<void> {
-    this.mapImage.set(await this.api.imageUrl(this.scene()?.mapUrl));
+    const url = this.scene()?.mapUrl;
+    let image: string | null = null;
+    try { image = await this.api.imageUrl(url); } catch { /* sem rede agora: volta na proxima busca */ }
+    if (url === this.scene()?.mapUrl) this.mapImage.set(image); // trocou de cena no meio: vale a imagem da nova
   }
 
   // ---------------- cenas (mestre) ----------------

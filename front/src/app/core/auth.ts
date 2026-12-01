@@ -64,11 +64,13 @@ export const authGuard: CanActivateFn = () => inject(Auth).token() ? true : inje
 export function errorText(err: unknown): string {
   if (err instanceof HttpErrorResponse) {
     if (err.status === 0) return 'Servidor fora do ar.';
-    if (err.status === 401) return 'Usuário ou senha inválidos.';
+    if (err.status === 401) return err.url?.includes('/api/auth/') ? 'Usuário ou senha inválidos.' : 'Seu login venceu. Entre de novo.';
     if (err.status === 403) return 'Sem permissão para isso.';
-    if (err.status === 409) return 'Esse nome já está em uso. Escolha outro.';
-    const body = err.error;
-    if (typeof body === 'string' && body.length < 200) return body;
+    let body = err.error;
+    if (typeof body === 'string') {
+      // chamada que espera texto: o erro em JSON chega como texto
+      try { body = JSON.parse(body); } catch { if (body && body.length < 200) return body; }
+    }
     return (body && (body.message || body.error)) || 'Erro ' + err.status;
   }
   return err instanceof Error ? err.message : String(err);

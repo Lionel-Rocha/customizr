@@ -46,11 +46,16 @@ public class SecurityConfig {
                         // so administrador (ADMIN_USERS) cria, importa, altera ou apaga. Ler continua livre.
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/item/import", "/item/update-from-dump",
                                 "/item/create", "/spell/create", "/spell/import", "/spell/class-lists/import", "/class/import",
-                                "/class/subclass-features", "/class-spell/add", "/content/**", "/monster/import").hasRole("ADMIN")
+                                "/class/subclass-features", "/class-spell/add", "/content/**", "/monster/import",
+                                "/source/create").hasRole("ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/item/update/**", "/spell/update/**").hasRole("ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/item/*", "/spell/*").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
+                // sem login (ou com ele vencido) = 401, que manda a tela pro login; 403 fica so pra "sem permissao"
+                .exceptionHandling(e -> e.authenticationEntryPoint(
+                        new org.springframework.security.web.authentication.HttpStatusEntryPoint(
+                                org.springframework.http.HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )

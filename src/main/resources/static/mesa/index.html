@@ -527,10 +527,12 @@ async function api(path, opts = {}) {
   let body = opts.body;
   if (body && !(body instanceof FormData) && typeof body !== 'string') { body = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
   const res = await fetch(path, { method: opts.method || 'GET', headers, body });
-  if (res.status === 401 || res.status === 403) {
-    if (path.startsWith('/user/me')) { logout(); }
-    throw new Error(res.status === 403 ? 'Sem permissão para isso.' : 'Faça login de novo.');
+  if (res.status === 401 && path.startsWith('/api/auth/')) throw new Error('usuário ou senha inválidos.');
+  if (res.status === 401) {
+    logout(); // login vencido
+    throw new Error('Faça login de novo.');
   }
+  if (res.status === 403) throw new Error('Sem permissão para isso.');
   const text = await res.text();
   let data = text;
   try { data = text ? JSON.parse(text) : null; } catch (e) { /* texto puro (ex.: token do login) */ }
@@ -604,12 +606,16 @@ function showScene(scene) {
 }
 
 // ------------------------------------------------------------------ transmissao ao vivo
-async function listen() {
+async function listen(again) {
   if (S.stream) S.stream.abort();
+  S.waiting = null;
   const controller = new AbortController(); S.stream = controller;
   const campaignId = S.campaign.id;
   try {
     const res = await fetch('/live/campaign/' + campaignId + '/events', { headers: { Authorization: 'Bearer ' + S.token }, signal: controller.signal });
+    if (res.status === 401) return logout();
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    if (again === true) catchUp();
     const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     for (;;) {
       const { value, done } = await reader.read();
@@ -623,11 +629,36 @@ async function listen() {
           if (line.startsWith('event:')) type = line.slice(6).trim();
           else if (line.startsWith('data:')) data.push(line.slice(5));
         }
-        if (data.length) { try { onEvent(type, JSON.parse(data.join('\n'))); } catch (e) { console.warn(e); } }
+        if (data.length) { try { const d = JSON.parse(data.join('\n')); if (S.waiting) S.waiting.push([type, d]); else onEvent(type, d); } catch (e) { console.warn(e); } }
       }
     }
   } catch (e) { if (controller.signal.aborted) return; }
-  if (S.stream === controller && S.campaign && S.campaign.id === campaignId) setTimeout(listen, 2000); // reconecta
+  if (S.stream === controller && S.campaign && S.campaign.id === campaignId) setTimeout(() => { if (S.stream === controller) listen(true); }, 2000); // reconecta
+}
+
+// voltou de uma queda: o que aconteceu no meio nao vem pelo canal, entao busca tudo de novo.
+// Eventos que chegam durante a busca esperam (a resposta, mais velha, apagaria o que eles mudaram).
+async function catchUp() {
+  const id = S.campaign.id, mine = S.waiting = [];
+  const seen = new Set();
+  try {
+    const [scenes, chat, initiative] = await Promise.all([api('/live/campaign/' + id + '/scenes'),
+      api('/chat/campaign/' + id + '?limit=100'), api('/live/campaign/' + id + '/initiative')]);
+    if (S.waiting !== mine || S.campaign.id !== id) return;
+    S.scenes = scenes;
+    const shown = S.scene && scenes.find(s => s.id === S.scene.id);
+    showScene((S.master && shown) || scenes.find(s => s.active) || shown || scenes[0] || null);
+    $('chatLog').innerHTML = '';
+    for (const m of chat) { seen.add(m.id); addChat(m); }
+    S.initiative = initiative; renderInitiative();
+  } catch (e) {
+    console.warn(e);
+  } finally {
+    if (S.waiting === mine) {
+      S.waiting = null;
+      if (S.campaign.id === id) for (const [type, d] of mine) if (!(type === 'chat' && seen.has(d.id))) onEvent(type, d);
+    }
+  }
 }
 
 function onEvent(type, d) {

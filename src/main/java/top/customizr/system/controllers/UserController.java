@@ -16,8 +16,12 @@ public class UserController {
 
     private UserRepository userRepository;
 
-    public UserController(UserRepository userRepository){
+    private final top.customizr.system.security.CustomUserDetailsService userDetailsService;
+
+    public UserController(UserRepository userRepository,
+                          top.customizr.system.security.CustomUserDetailsService userDetailsService){
         this.userRepository = userRepository;
+        this.userDetailsService = userDetailsService;
     }
 
     /** Quem esta logado (a tela da mesa usa pra saber quais tokens sao seus). */
@@ -30,6 +34,7 @@ public class UserController {
 
     /** Nome mais longo que isso nao cabe nas telas (e nao e nome de ninguem). */
     static final int MAX_NAME = 80;
+    static final int MAX_PASSWORD_BYTES = 72;
 
     @PostMapping("/create")
     public User create(@RequestBody UserSignupRequest request) {
@@ -40,6 +45,18 @@ public class UserController {
         }
         if (name.length() > MAX_NAME) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nome grande demais (máximo " + MAX_NAME + " letras).");
+        }
+        // o BCrypt so usa os primeiros 72 bytes (e recusa mais que isso); letra com acento ocupa 2
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Senha grande demais (máximo " + MAX_PASSWORD_BYTES
+                    + " letras; as com acento contam mais).");
+        }
+        if (password.startsWith("$2a$")) { // seria confundida com uma senha ja criptografada
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A senha não pode começar com \"$2a$\".");
+        }
+        if (userDetailsService.isAdminName(name)) {
+            // senao quem cadastrasse primeiro um nome do ADMIN_USERS virava administrador
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Esse nome é reservado. Escolha outro.");
         }
         if (userRepository.existsByNameIgnoreCase(name)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Esse nome já está em uso. Escolha outro.");

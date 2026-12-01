@@ -25,6 +25,11 @@ public class CustomUserDetailsService implements UserDetailsService {
         this.admins = set;
     }
 
+    /** Este nome esta na lista de administradores (ADMIN_USERS)? */
+    public boolean isAdminName(String name) {
+        return name != null && admins.contains(name.strip().toLowerCase(java.util.Locale.ROOT));
+    }
+
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         User user = userRepository.findByName(username)
@@ -33,7 +38,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getName())
                 .password(user.getPassword()) // Lembre-se de adicionar este campo no seu User
-                .roles(admins.contains(user.getName().toLowerCase(java.util.Locale.ROOT)) ? new String[]{"USER", "ADMIN"} : new String[]{"USER"})
+                .roles(isAdminName(user.getName()) ? new String[]{"USER", "ADMIN"} : new String[]{"USER"})
                 .build();
     }
 }

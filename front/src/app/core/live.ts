@@ -14,7 +14,8 @@ export class Live {
   private controller: AbortController | null = null;
   readonly online = signal(false);
 
-  connect(campaignId: string, onEvent: (e: LiveEvent) => void): void {
+  /** onOpen roda a cada conexao aberta (a primeira e as de depois de uma queda): hora de buscar o estado de agora. */
+  connect(campaignId: string, onEvent: (e: LiveEvent) => void, onOpen: () => void = () => {}): void {
     this.disconnect();
     const controller = new AbortController();
     this.controller = controller;
@@ -23,8 +24,15 @@ export class Live {
         const res = await fetch('/live/campaign/' + campaignId + '/events', {
           headers: { Authorization: 'Bearer ' + this.auth.token() }, signal: controller.signal,
         });
+        if (res.status === 401) {
+          // login vencido: tentar de novo com ele nao adianta
+          this.zone.run(() => { this.disconnect(); this.auth.logout(); });
+          return;
+        }
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+        if (controller.signal.aborted) return;
         this.online.set(true);
+        this.zone.run(onOpen);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -51,7 +59,7 @@ export class Live {
           }
         }
       } catch { /* caiu: tenta de novo */ }
-      this.online.set(false);
+      if (this.controller === controller) this.online.set(false);
       if (this.controller === controller && !controller.signal.aborted) setTimeout(run, 2000);
     };
     run();
