@@ -1387,6 +1387,31 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Relogios e desafios ---------- */
+.progress-panel {
+    -fx-background-color: -c-surface;
+    -fx-background-radius: 12;
+    -fx-border-color: -c-border;
+    -fx-border-radius: 12;
+    -fx-padding: 8 12 10 12;
+    -fx-effect: dropshadow(gaussian, #00000088, 12, 0.15, 0, 3);
+}
+.progress-name {
+    -fx-text-fill: -c-text;
+    -fx-font-weight: bold;
+}
+.progress-button {
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+}
+.progress-slice {
+    -fx-stroke: -c-muted;
+    -fx-stroke-width: 1.5;
+}
+.progress-empty { -fx-fill: -c-bg-deep; }
+.progress-good { -fx-fill: -c-success; }
+.progress-danger { -fx-fill: -c-danger; }
+
 /* ---------- Criador de personagem ---------- */
 .builder-step, .builder-step-current {
     -fx-background-radius: 7;

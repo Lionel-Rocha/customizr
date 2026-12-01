@@ -1516,6 +1516,7 @@ public class Main extends Application {
         homeGroupMapName = groupMapName;
         visiting = true;
         campaignFromTable = false;
+        refreshProgress();
         if (!inOnlineFolder()) {
             groupNotes.clear(); // as minhas continuam no arquivo; aqui ficam so as da mesa
             refreshPlayerNotes();
@@ -1535,8 +1536,10 @@ public class Main extends Application {
         campaignFromTable = false;
         SceneModel mine = homeScene;
         homeScene = null;
+        refreshProgress(); // volta a ter (ou perde) os botoes
         if (inOnlineFolder()) return;
         campaign = com.vttcaseiro.model.Campaign.load(mesaRepository.getRoot());
+        refreshProgress();
         partyService.reload();
         groupNotes.clear();
         for (com.vttcaseiro.model.Handout h : groupNotesStore.load()) groupNotes.put(h.getId(), h);
@@ -3415,6 +3418,11 @@ public class Main extends Application {
         StackPane.setAlignment(actionBar, Pos.BOTTOM_CENTER);
         StackPane.setMargin(actionBar, new Insets(0, 120, 52, 120));
         mapView.setSelectionListener(this::refreshActionBar);
+        // relogios e desafios: canto de baixo a direita, longe das ferramentas, dos turnos e da barra de acoes
+        stack.getChildren().add(progressPanel);
+        StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(progressPanel, new Insets(0, 14, 80, 0)); // acima da barra de acoes
+        refreshProgress();
         reconnectBanner.getStyleClass().add("reconnect-banner");
         reconnectBanner.setMouseTransparent(true);
         reconnectBanner.setVisible(false);
@@ -5225,11 +5233,76 @@ public class Main extends Application {
             campaignView.show();
             return;
         }
-        campaignView = new com.vttcaseiro.view.CampaignView(stage, campaign, editsCampaign(), c -> campaignSave.playFromStart())
+        campaignView = new com.vttcaseiro.view.CampaignView(stage, campaign, editsCampaign(), c -> {
+            campaignSave.playFromStart();
+            refreshProgress();
+        })
                 .withOnlinePlayers(() -> new ArrayList<>(networkService.getOnlinePlayers()));
-        campaignView.withPlanActions(new PlanActions());
+        campaignView.withPlanActions(new PlanActions()).withProgressActions(new ProgressActions());
         if (editsCampaign()) campaignView.withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    // ---------------- relogios e desafios sobre o mapa
+
+    private final com.vttcaseiro.view.ProgressPanel progressPanel =
+            new com.vttcaseiro.view.ProgressPanel(new ProgressActions(), () -> editsCampaign());
+    private com.vttcaseiro.view.ProgressPanel tvProgress;
+
+    /** O que vale agora no mapa: na mesa de outra pessoa, so o que veio dela (nunca a minha campanha). */
+    void refreshProgress() {
+        var list = campaign == null || visiting && !campaignFromTable
+                ? List.<com.vttcaseiro.model.ProgressTracker>of() : campaign.getProgress();
+        progressPanel.update(list);
+        // a TV e dos jogadores: so a copia publica (sem os escondidos nem a CD escondida)
+        if (tvProgress != null) tvProgress.update(list.isEmpty() ? list : campaign.publicCopy().getProgress());
+    }
+
+    private class ProgressActions implements com.vttcaseiro.view.ProgressPanel.Actions {
+        @Override
+        public void advance(com.vttcaseiro.model.ProgressTracker tracker, int amount) {
+            var t = current(tracker);
+            if (t != null && t.advance(amount)) changed(t, null);
+        }
+
+        @Override
+        public void result(com.vttcaseiro.model.ProgressTracker tracker, String who, boolean success, String note) {
+            var t = current(tracker);
+            if (t != null && t.addResult(who, success, note)) {
+                changed(t, (who.isBlank() ? "Alguém" : who.strip()) + ": " + (success ? "sucesso" : "falha") + " em \"" + t.getName() + "\" (" + t.progressText() + ")");
+            }
+        }
+
+        @Override
+        public void undo(com.vttcaseiro.model.ProgressTracker tracker) {
+            var t = current(tracker);
+            if (t != null && t.undoResult()) changed(t, null);
+        }
+
+        /** O mesmo item na campanha de agora (ela pode ter sido trocada com o menu aberto); null se nao da pra mexer. */
+        private com.vttcaseiro.model.ProgressTracker current(com.vttcaseiro.model.ProgressTracker t) {
+            return !editsCampaign() ? null
+                    : campaign.getProgress().stream().filter(x -> x.id.equals(t.id)).findFirst().orElse(null);
+        }
+
+        @Override
+        public List<String> names() {
+            return campaign.getPlayers().stream().map(p -> p.character.isBlank() ? p.player : p.character)
+                    .filter(n -> !n.isBlank()).distinct().toList();
+        }
+
+        private void changed(com.vttcaseiro.model.ProgressTracker t, String text) {
+            boolean ended = t.state() != com.vttcaseiro.model.ProgressTracker.State.RUNNING;
+            for (String line : new String[]{text, ended ? t.getName() + ": " + t.stateText().toLowerCase() + "!" : null}) {
+                if (line == null) continue;
+                if (t.visible) announce(line);
+                else logEntries.add(LogEntry.system(line + " (escondido: só você vê)"));
+            }
+            campaignSave.stop(); // o pushCampaign ja leva o que estava esperando
+            pushCampaign();
+            refreshProgress();
+            if (campaignView != null && campaignView.isShowing()) campaignView.refreshProgress();
+        }
     }
 
     private class PlanActions implements com.vttcaseiro.view.NextSessionPane.Actions {
@@ -11032,6 +11105,7 @@ public class Main extends Application {
         tvStage.setOnHidden(e -> {
             if (tvView != null) tvView.release();
             tvView = null;
+            tvProgress = null;
             tvStage = null;
         });
         if (!tvListening) {
@@ -11064,7 +11138,11 @@ public class Main extends Application {
         tvView = new MapView(sceneService.getScene(), imageAssetService);
         tvView.setPlayerScreen(true);
         tvView.setCameraLocked(true); // quem manda na camera e o mestre
-        root.getChildren().setAll(tvView);
+        if (tvProgress == null) tvProgress = new com.vttcaseiro.view.ProgressPanel(null, () -> false);
+        root.getChildren().setAll(tvView, tvProgress);
+        StackPane.setAlignment(tvProgress, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(tvProgress, new Insets(0, 24, 24, 0));
+        refreshProgress();
         Platform.runLater(this::syncTvView);
     }
 
@@ -13458,6 +13536,7 @@ public class Main extends Application {
                 campaign = c;
                 if (campaignView != null && campaignView.isShowing()) campaignView.reload(c);
                 remindNextSession(c);
+                refreshProgress();
             });
         }
 

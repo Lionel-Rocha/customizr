@@ -118,8 +118,8 @@ class CampaignViewUiTest {
             CampaignView gm = new CampaignView(null, c, true, saved::set);
             gm.getStage().getScene().getStylesheets().add(CampaignView.class.getResource("/style.css").toExternalForm());
             gm.show();
-            assertEquals(11, gm.tabs().getTabs().size(), "com Facções, Linha do tempo e Próxima sessão");
-            assertEquals("Anotações do mestre", gm.tabs().getTabs().get(10).getText());
+            assertEquals(12, gm.tabs().getTabs().size(), "com Facções, Linha do tempo, Progresso e Próxima sessão");
+            assertEquals("Anotações do mestre", gm.tabs().getTabs().get(11).getText());
             String dir = System.getProperty("vtt.snap");
             if (dir != null) {
                 snap(gm.getStage().getScene().getRoot(), dir + "/camp-jogadores.png");

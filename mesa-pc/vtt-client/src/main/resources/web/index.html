@@ -83,6 +83,14 @@
     border-radius: 10px; padding: 6px 8px; z-index: 5; }
   #actionBar b { color: var(--gold2); margin-right: 4px; }
   #actionBar button { padding: 5px 9px; font-size: 13px; }
+  /* so pra ver: os toques passam direto pro mapa */
+  #mapProgress { position: absolute; right: 10px; bottom: 70px; max-width: min(240px, 55%); max-height: 45%; overflow: hidden;
+    background: #211915EE; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; z-index: 4; pointer-events: none; }
+  .prog { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+  .prog + .prog { margin-top: 8px; }
+  .prog .clock { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--muted); flex: none; }
+  .prog .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--muted); margin: 0 3px 0 0; }
+  .prog .ok { background: var(--green); } .prog .bad { background: var(--red); }
   #toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: #000000cc;
     color: var(--gold2); padding: 6px 12px; border-radius: 8px; pointer-events: none; transition: opacity .3s; opacity: 0; }
 
@@ -196,6 +204,7 @@
       <div id="pinCard" class="hidden"></div>
       <div id="camBanner" class="hidden">O mestre está guiando a câmera</div>
       <div id="reconnectBanner" class="hidden"></div>
+      <div id="mapProgress" hidden></div>
       <div id="actionBar" class="hidden"></div>
       <div id="maptools">
         <button id="btnCenter" title="Centralizar no seu token">Centralizar</button>
@@ -265,6 +274,7 @@
           <label><input type="checkbox" id="muteAll"> Silenciar</label>
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
         </div>
+        <div class="card" id="progressCard" hidden><h3>PROGRESSO</h3><div id="progress"></div></div>
         <div class="card" id="planCard" hidden><h3>PRÓXIMA SESSÃO</h3><div id="plan"></div></div>
         <div class="card"><h3>NA MESA</h3><div id="players"></div></div>
         <div class="card"><h3>DICAS</h3><div class="muted">
@@ -458,7 +468,9 @@ function handle(m) {
       if (S.camLock && m.x != null) slideTo(m.x, m.y, m.zoom); break;
     case 'zones_sync': if (S.scene) { S.scene.zones = m.zones || []; markDirty(); } break;
     case 'poll': renderPoll(m); break;
-    case 'campaign_sync': S.plan = m.campaign && m.campaign.nextSession; renderPlan(); break;
+    case 'campaign_sync':
+      S.plan = m.campaign && m.campaign.nextSession; renderPlan();
+      S.progress = (m.campaign && m.campaign.progress) || []; renderProgress(); break;
     case 'shops_sync': S.shops = m.shops || []; renderShops(); break;
     case 'handout_sync': {
       const isNew = !S.handouts[m.handout.id]; S.handouts[m.handout.id] = m.handout;
@@ -1836,6 +1848,45 @@ function renderPlan() {
   if (p.place) out.push(el('div', {}, 'Onde: ' + p.place));
   if (p.notes) out.push(el('div', { style: 'white-space:pre-wrap' }, p.notes));
   $('plan').replaceChildren(...out);
+}
+// Relogios e desafios: so leitura, em cima do mapa (os marcados) e num cartao com os detalhes.
+function progressRow(t, full) {
+  const info = el('div', {}, el('b', {}, (t.visible ? '' : '(escondido) ') + (t.name || 'Sem nome')));
+  const row = el('div', { class: 'prog' });
+  const add = text => info.append(el('div', { class: 'muted' }, text));
+  if (t.kind === 'CHALLENGE') {
+    const all = t.results || [];
+    let ok = 0, bad = 0, end = '';
+    for (const r of all) {
+      if (r.success) ok++; else bad++;
+      if (!end) end = ok >= t.goal ? 'O grupo conseguiu' : bad >= t.failLimit ? 'O grupo falhou' : '';
+    }
+    for (const [n, limit, cls, word] of [[ok, t.goal, 'ok', 'sucessos'], [bad, t.failLimit, 'bad', 'falhas']]) {
+      const dots = el('div', {});
+      for (let i = 0; i < Math.max(n, limit); i++) dots.append(el('span', { class: 'dot' + (i < n ? ' ' + cls : '') }));
+      dots.append(el('span', { class: 'muted' }, n + '/' + limit + ' ' + word));
+      info.append(dots);
+    }
+    if (end) add(end);
+    if (t.dc) add('CD ' + t.dc);
+    if (full) for (const r of all) add((r.who || 'Alguém') + ': ' + (r.success ? 'sucesso' : 'falha') + (r.note ? ' (' + r.note + ')' : ''));
+  } else {
+    const step = 360 / Number(t.parts), done = step * Number(t.filled);
+    row.append(el('div', { class: 'clock', style: 'background: repeating-conic-gradient(var(--muted) 0 3deg, transparent 3deg ' + step
+      + 'deg), conic-gradient(var(' + (t.danger ? '--red' : '--green') + ') 0 ' + done + 'deg, var(--bg) ' + done + 'deg)' }));
+    add(t.filled + ' de ' + t.parts + (t.filled >= t.parts ? ' · Completo' : ''));
+  }
+  if (full && t.description) info.append(el('div', { style: 'white-space:pre-wrap' }, t.description));
+  row.append(info);
+  return row;
+}
+function renderProgress() {
+  const all = S.progress || [], map = all.filter(t => t.onMap);
+  $('progressCard').hidden = !all.length;
+  $('progress').replaceChildren(...all.map(t => progressRow(t, true)));
+  $('mapProgress').hidden = !map.length;
+  $('mapProgress').replaceChildren(...map.slice(0, 4).map(t => progressRow(t, false)),
+    ...(map.length > 4 ? [el('div', { class: 'muted' }, '+' + (map.length - 4) + ' no cartão Progresso')] : []));
 }
 // Reacoes: todos veem; quem controla o token marca. So remonta quando muda (o relogio chama isto toda hora).
 function renderReactions() {

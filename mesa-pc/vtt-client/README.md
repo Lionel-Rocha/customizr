@@ -409,6 +409,20 @@ veem as respostas, e cada um ve o horario **no fuso do proprio computador**.
   entrar. O servidor usa o jogador conectado (ninguem responde pelos outros), e quem so assiste nao responde. Quem grava e
   o programa que hospeda a mesa.
 
+### Progresso (relogios e desafios em grupo)
+
+**Campanha > Progresso** tem dois tipos, que podem aparecer **em cima do mapa** (no programa, na TV e no navegador):
+
+- **Relogio**: um circulo de 2 a 12 partes pra algo que avanca aos poucos (um ritual, a guarda chegando). Pode ser marcado
+  como ameaca (vermelho).
+- **Desafio em grupo**: conta sucessos e falhas, guarda quem tentou e como, e termina no limite que chegar primeiro. A CD
+  so vai pros jogadores se o mestre marcar.
+
+Comeca **escondido**: so vai pros jogadores com "Visivel aos jogadores" marcado, e as anotacoes do mestre nunca vao. O
+mestre avanca pelo painel do mapa ou pela Campanha, e da pra voltar ou desfazer. Cada tentativa do desafio e o fim dos
+dois aparecem no chat (dos escondidos, so pro mestre). O programa nao rola nada sozinho: quem marca o resultado e o mestre.
+Cabem 4 em cima do mapa (menos numa tela pequena do navegador); todos ficam na Campanha (ou no cartao "Progresso" do navegador).
+
 ### Modelos de ficha (PDF editavel)
 
 Qualquer ficha em PDF **preenchivel** (a oficial do seu sistema: Old Dragon, Tormenta, 5e, o que for) vira um

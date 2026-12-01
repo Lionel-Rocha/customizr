@@ -1,6 +1,7 @@
 package com.vttcaseiro.view;
 
 import com.vttcaseiro.model.Campaign;
+import com.vttcaseiro.model.ProgressTracker;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -103,6 +104,7 @@ public final class CampaignView {
                 new Tab("Facções", factionsTab()),
                 new Tab("Linha do tempo", timelineTab()),
                 new Tab("Missões", adventuresTab()),
+                new Tab("Progresso", progressTab()),
                 new Tab("Próxima sessão", nextSessionTab()),
                 new Tab("Sessões", sessionsTab()));
         if (gm) {
@@ -1005,6 +1007,173 @@ public final class CampaignView {
             box.getChildren().add(area(a.gmNotes, "ganchos, reviravoltas, recompensa", 4, v -> a.gmNotes = v));
         }
         return box;
+    }
+
+    // ================================================================ Progresso (relogios e desafios)
+
+    private ProgressPanel.Actions progressActions;
+    private String openProgress;
+    private Runnable progressRedraw = () -> { };
+
+    /** Avancar por aqui faz o mesmo que pelo painel do mapa (avisa no chat quando termina). */
+    public CampaignView withProgressActions(ProgressPanel.Actions a) {
+        this.progressActions = a;
+        return this;
+    }
+
+    /** Avancou pelo painel do mapa: atualiza so os numeros (o mestre pode estar escrevendo nessa aba). */
+    public void refreshProgress() {
+        progressRedraw.run();
+    }
+
+    private Node progressTab() {
+        String keep = openProgress;
+        progressRedraw = null;
+        Node content = masterDetail(data.getProgress(),
+                t -> eye(t.visible) + (t.getName().isBlank() ? "Sem nome" : t.getName()) + "  •  " + t.progressText(),
+                this::progressEditor,
+                () -> new ProgressTracker(ProgressTracker.Kind.CLOCK, "Novo relógio"), "Relógio", "Nenhum relógio ou desafio.");
+        @SuppressWarnings("unchecked")
+        ListView<ProgressTracker> list = (ListView<ProgressTracker>) ((VBox) ((SplitPane) content).getItems().get(0))
+                .getChildren().stream().filter(n -> n instanceof ListView).findFirst().orElseThrow();
+        if (progressRedraw == null) progressRedraw = list::refresh;
+        if (gm) {
+            Button challenge = new Button("Desafio em grupo", Icons.icon("add", 14));
+            challenge.setId("addChallenge");
+            challenge.setMaxWidth(Double.MAX_VALUE);
+            challenge.setOnAction(e -> {
+                ProgressTracker t = new ProgressTracker(ProgressTracker.Kind.CHALLENGE, "Novo desafio");
+                data.getProgress().add(0, t);
+                list.getItems().add(0, t);
+                list.getSelectionModel().select(t);
+                changed();
+            });
+            ((VBox) ((SplitPane) content).getItems().get(0)).getChildren().add(1, challenge);
+        }
+        data.getProgress().stream().filter(t -> t.id.equals(keep)).findFirst().ifPresent(t -> list.getSelectionModel().select(t));
+        return content;
+    }
+
+    private Node progressEditor(ProgressTracker t, Runnable refresh) {
+        openProgress = t.id;
+        VBox live = new VBox(8);
+        VBox log = new VBox(3);
+        Runnable redraw = () -> {
+            live.getChildren().setAll(t.getKind() == ProgressTracker.Kind.CLOCK ? ProgressPanel.clock(t, 110) : ProgressPanel.marks(t),
+                    new Label(t.stateText().isEmpty() ? t.progressText() : t.stateText() + " (" + t.progressText() + ")"));
+            log.getChildren().setAll(t.getResults().stream().map(r -> {
+                Label l = new Label(ProgressPanel.resultText(r));
+                l.setWrapText(true);
+                return l;
+            }).toList());
+            refresh.run();
+        };
+        redraw.run();
+        progressRedraw = redraw;
+        VBox box = new VBox(10, live);
+        if (!gm) {
+            box.getChildren().add(0, title(t.getName()));
+            if (t.getDc() > 0) box.getChildren().add(new Label("CD " + t.getDc()));
+            if (!t.getDescription().isBlank()) box.getChildren().add(area(t.getDescription(), "", 4, v -> { }));
+            if (!t.getResults().isEmpty()) box.getChildren().addAll(title("Tentativas"), log);
+            return box;
+        }
+        GridPane g = grid();
+        g.setHgap(8);
+        g.setVgap(6);
+        g.addRow(0, new Label("Nome"), field(t.getName(), v -> {
+            t.setName(v);
+            refresh.run();
+        }));
+        Runnable numbers = () -> {
+            redraw.run();
+            changed();
+        };
+        if (t.getKind() == ProgressTracker.Kind.CLOCK) {
+            g.addRow(1, new Label("Partes"), number(ProgressTracker.MIN_PARTS, ProgressTracker.MAX_PARTS, t.getParts(), t::setParts, numbers));
+            Button less = new Button("Voltar");
+            less.setOnAction(e -> {
+                if (progressActions != null) progressActions.advance(t, -1);
+                else if (t.advance(-1)) numbers.run();
+            });
+            Button more = new Button("Avançar");
+            more.setId("clockAdvance");
+            more.setOnAction(e -> {
+                if (progressActions != null) progressActions.advance(t, 1);
+                else if (t.advance(1)) numbers.run();
+            });
+            box.getChildren().add(new HBox(6, less, more));
+            CheckBox danger = new CheckBox("É uma ameaça (vermelho)");
+            danger.setSelected(t.danger);
+            danger.selectedProperty().addListener((o, a, b) -> {
+                t.danger = b;
+                numbers.run();
+            });
+            g.add(danger, 1, 2);
+        } else {
+            g.addRow(1, new Label("Sucessos pra conseguir"), number(1, ProgressTracker.MAX_LIMIT, t.getGoal(), t::setGoal, numbers));
+            g.addRow(2, new Label("Falhas pra perder"), number(1, ProgressTracker.MAX_LIMIT, t.getFailLimit(), t::setFailLimit, numbers));
+            g.addRow(3, new Label("CD (0 = sem)"), number(0, 40, t.getDc(), t::setDc, numbers));
+            CheckBox dcVisible = new CheckBox("Jogadores veem a CD");
+            dcVisible.setSelected(t.dcVisible);
+            dcVisible.selectedProperty().addListener((o, a, b) -> {
+                t.dcVisible = b;
+                changed();
+            });
+            g.add(dcVisible, 1, 4);
+            TextField who = new TextField();
+            who.setPromptText("Quem tentou");
+            TextField note = new TextField();
+            note.setId("challengeNote");
+            note.setPromptText("Como (opcional): escalou o muro...");
+            HBox.setHgrow(note, Priority.ALWAYS);
+            java.util.function.Consumer<Boolean> add = success -> {
+                int before = t.getResults().size();
+                if (progressActions != null) progressActions.result(t, who.getText(), success, note.getText());
+                else if (t.addResult(who.getText(), success, note.getText())) numbers.run();
+                if (t.getResults().size() == before) return; // o desafio ja acabou
+                who.clear();
+                note.clear();
+            };
+            Button ok = new Button("Sucesso");
+            ok.setId("challengeSuccess");
+            ok.setOnAction(e -> add.accept(true));
+            Button bad = new Button("Falha");
+            bad.setOnAction(e -> add.accept(false));
+            Button undo = new Button("Desfazer a última", Icons.icon("undo", 13));
+            undo.setOnAction(e -> {
+                if (progressActions != null) progressActions.undo(t);
+                else if (t.undoResult()) numbers.run();
+            });
+            box.getChildren().addAll(new HBox(6, who, note), new HBox(6, ok, bad, undo), log);
+        }
+        Button reset = new Button("Recomeçar");
+        reset.getStyleClass().add("button-flat");
+        reset.setOnAction(e -> {
+            t.reset();
+            numbers.run();
+        });
+        CheckBox onMap = new CheckBox("Mostrar em cima do mapa");
+        onMap.setSelected(t.onMap);
+        onMap.selectedProperty().addListener((o, a, b) -> {
+            t.onMap = b;
+            changed();
+        });
+        box.getChildren().addAll(g, title("Descrição (os jogadores veem, se estiver visível)"),
+                area(t.getDescription(), "o que está em jogo", 3, t::setDescription),
+                title("Anotações do mestre"), area(t.getGmNotes(), "o que acontece no fim...", 3, t::setGmNotes),
+                visibleBox(t.visible, v -> t.visible = v, refresh), onMap, reset);
+        return box;
+    }
+
+    private static javafx.scene.control.Spinner<Integer> number(int min, int max, int value, java.util.function.IntConsumer set, Runnable after) {
+        javafx.scene.control.Spinner<Integer> s = new javafx.scene.control.Spinner<>(min, max, value);
+        s.setPrefWidth(90);
+        s.valueProperty().addListener((o, a, b) -> {
+            set.accept(b);
+            after.run();
+        });
+        return s;
     }
 
     // ================================================================ Proxima sessao
