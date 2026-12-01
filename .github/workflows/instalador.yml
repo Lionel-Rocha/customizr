@@ -74,7 +74,17 @@ jobs:
         run: |
           PREV="$(git tag --list 'mesa-v1.0.*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -1 || true)"
           if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-15"; fi
-          git log --no-merges --format='- %s' $RANGE -- . | head -40 > notas.txt
+          # o aviso vem primeiro: os programas antigos, sem a trava, mostram estas notas antes de atualizar
+          {
+            echo 'ATENÇÃO, antes de atualizar, instalar por cima ou desinstalar: isso APAGA a pasta inteira do programa Customizr.'
+            echo 'Se alguma mesa ou outro arquivo seu está DENTRO dela, feche o Customizr, copie pra outra pasta e confira a cópia antes.'
+            echo 'Fora do C:, instalando ou desinstalando à mão, pode aparecer o erro 1926 várias vezes: clique em OK em todas e não cancele.'
+            echo 'Se o programa sumir, abra o instalador de novo. A proteção do botão Atualizar só vale ao sair da 1.0.100 ou mais nova.'
+            echo
+            echo '## O que mudou'
+            echo
+          } > notas.txt
+          git log --no-merges --format='- %s' $RANGE -- . | head -40 >> notas.txt
           printf '\n## Créditos\n\n' >> notas.txt
           cat src/main/resources/srd/CREDITOS.txt >> notas.txt
           gh release create "$GITHUB_REF_NAME" "../instalador/publico/Customizr-$VERSION.exe" "../instalador/publico/Customizr-$VERSION.msi" \
