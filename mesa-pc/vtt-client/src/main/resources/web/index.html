@@ -1819,7 +1819,7 @@ function renderReactions() {
     const u = used.has(t.id), text = t.name + ': reação ' + (u ? 'usada' : 'livre');
     if (!isMine(t)) return el('div', { class: 'muted' }, text);
     return el('label', { title: 'Volta sozinha no começo do turno' },
-      el('input', { type: 'checkbox', checked: !u, onclick: ev => {
+      el('input', { type: 'checkbox', checked: u ? null : true, onclick: ev => {
         ev.preventDefault(); // muda quando o mestre aplicar
         send({ type: 'web_reaction', tokenId: t.id, used: !u });
       } }), ' ' + text);

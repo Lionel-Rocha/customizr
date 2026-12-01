@@ -4541,6 +4541,9 @@ public class Main extends Application {
         Button newCharButton = new Button("Nova ficha...", com.vttcaseiro.view.Icons.icon("add", 14));
         newCharButton.getStyleClass().add("button-primary");
         newCharButton.setOnAction(e -> onNewCharacter());
+        Button guidedButton = new Button("Criar personagem passo a passo...", com.vttcaseiro.view.Icons.icon("spark", 14));
+        guidedButton.setTooltip(new Tooltip("D&D 5e: escolha classe, origem, atributos, equipamento e magias, e a ficha sai pronta."));
+        guidedButton.setOnAction(e -> onGuidedCharacter());
         Button importCharButton = new Button("Importar ficha (PDF ou JSON)...", com.vttcaseiro.view.Icons.icon("upload", 14));
         importCharButton.setTooltip(new Tooltip("PDF preenchível (ficha oficial de 5e, D&D Beyond \"Exportar PDF\")"
                 + " ou JSON (Customizr, Foundry VTT dnd5e, D&D Beyond)."));
@@ -4571,7 +4574,7 @@ public class Main extends Application {
         moreChar.setGraphic(com.vttcaseiro.view.Icons.icon("more", 14));
         moreChar.setTooltip(new Tooltip("Exportar, salvar agora, modelos de ficha"));
         importCharButton.setText("Importar ficha (PDF ou JSON)...");
-        box.getChildren().addAll(sectionHeader("Fichas desta mesa", iconize(newCharButton), iconize(importCharButton),
+        box.getChildren().addAll(sectionHeader("Fichas desta mesa", iconize(newCharButton), iconize(guidedButton), iconize(importCharButton),
                 iconize(moreChar)), characterListView);
 
         // Tudo que e de preparar a campanha (importar, conteudo pronto, buscar no compendio) fica numa janela propria.
@@ -9602,6 +9605,51 @@ public class Main extends Application {
         } catch (IllegalArgumentException | IOException ex) {
             showError("Não foi possível criar a ficha: " + ex.getMessage());
         }
+    }
+
+    /** Criador guiado (D&D 5e). A mesa nao muda ate a ficha ser criada. */
+    void onGuidedCharacter() {
+        if (networkService.isConnected() && networkService.isSpectator()) {
+            showError("Quem está só assistindo não cria fichas.");
+            return;
+        }
+        Compendium compendium = builderCompendium();
+        List<com.vttcaseiro.content.DndClass> classes = classImportService.getClasses();
+        if (classes.isEmpty() || compendium.byType(com.vttcaseiro.compendium.CompendiumEntryType.SPECIES).isEmpty()
+                || compendium.byType(com.vttcaseiro.compendium.CompendiumEntryType.BACKGROUND).isEmpty()) {
+            showError("Faltam classes, espécies ou antecedentes pra criar o personagem. Carregue o conteúdo pronto no Compêndio.");
+            return;
+        }
+        new com.vttcaseiro.view.CharacterBuilderView(stage, classes, compendium, sheet -> {
+            sheet.setPlayerName(networkService.getPlayerName());
+            sheet.setOwnerPlayerId(networkService.getPlayerId());
+            characterService.save(sheet); // nome repetido: avisa no criador, sem perder as escolhas
+            refreshCharacterList();
+            shareNewSheet(sheet);
+            openSheetView(sheet);
+            logEntries.add(LogEntry.system("Personagem criado: " + sheet.getName() + ". Veja na ficha \""
+                    + com.vttcaseiro.service.CharacterBuilder.PENDING_NOTE + "\"."));
+        }).show();
+    }
+
+    /** O compendio da mesa; o que faltar dele vem do conteudo do programa, so pro criador (nada e gravado na mesa). */
+    private Compendium builderCompendium() {
+        Compendium all = new Compendium(new ArrayList<>(compendiumService.getCompendium().getEntries()));
+        for (var type : List.of(com.vttcaseiro.compendium.CompendiumEntryType.SPECIES,
+                com.vttcaseiro.compendium.CompendiumEntryType.BACKGROUND, com.vttcaseiro.compendium.CompendiumEntryType.SPELL,
+                com.vttcaseiro.compendium.CompendiumEntryType.ITEM)) {
+            if (!all.byType(type).isEmpty()) continue;
+            try {
+                List<com.vttcaseiro.compendium.CompendiumEntry> ready = new com.google.gson.Gson().fromJson(
+                        readResource("/seed/compendio.json"),
+                        new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.compendium.CompendiumEntry>>() { }.getType());
+                if (ready != null) all.merge(ready);
+            } catch (IOException | RuntimeException ex) {
+                logEntries.add(LogEntry.error("Conteudo pronto nao abriu: " + ex.getMessage()));
+            }
+            break;
+        }
+        return all;
     }
 
     /** Importa uma ficha de PDF/JSON, mostra o resumo e salva como ficha nova deste jogador. */

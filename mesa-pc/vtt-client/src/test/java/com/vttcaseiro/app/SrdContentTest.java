@@ -59,6 +59,9 @@ class SrdContentTest {
     void everythingIsMarkedAsSrdAndNothingFromTheBooksSlipsIn() throws Exception {
         StringBuilder all = new StringBuilder(srd("/seed/compendio.json")).append(srd("/seed/bestiary-xmm.json"));
         for (String c : CLASSES) all.append(srd("/seed/classes/class-" + c + ".json"));
+        try (var in = getClass().getResourceAsStream("/srd/criacao.json")) { // criador de personagem
+            all.append(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
         Matcher source = Pattern.compile("\"(?:source|classSource|subclassSource)\":\"([^\"]*)\"").matcher(all);
         int count = 0;
         while (source.find()) {

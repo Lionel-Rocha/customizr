@@ -697,6 +697,23 @@ Depois de "Dano nos alvos", "Metade" ou "Curar" no cartao de uma rolagem, aparec
 "Dano aplicado: Goblin 12 → 4 PV" com o botao **Desfazer**, que volta os PV de antes. Ctrl+Z tambem desfaz. Vale pros
 tokens que voce mesmo mexeu (o pedido que vai pro mestre, o mestre e quem desfaz).
 
+### Criador de personagem (D&D 5e)
+
+**Fichas > icone da faisca ("Criar personagem passo a passo...")**: escolha classe (niveis 1 a 20) e subclasse,
+antecedente e especie, atributos (valores prontos, compra de 27 pontos ou digitar o que rolou), pericias, equipamento e
+magias. No fim ele mostra o resumo e cria a ficha com PV, CA, ataques, itens, dinheiro, caracteristicas e espacos de magia.
+
+- **Nao inventa escolha**: o que depende do jogador (linhagem, talento, Fighting Style, idiomas...) fica na lista
+  **"Falta fazer (criador de personagem)"**, salva nas caracteristicas da ficha (apague quando terminar).
+- Nas classes de 2024 que estao no SRD, ele sabe o equipamento, quantas magias e quais. "Mostrar de todas as classes"
+  libera magias de outros livros, e a lista pede pra conferir. Nas outras classes, o equipamento e os espacos de magia
+  ficam pra preencher seguindo o livro.
+- Compendio da mesa sem especies, antecedentes, magias ou itens: ele usa o conteudo do programa, sem mudar a mesa.
+- PV dos niveis seguintes pela media. A ficha em branco continua em "Nova ficha...".
+
+Os dados ficam em `resources/srd/criacao.json` (so SRD 5.2.1, gerado e conferido com o PDF oficial). As regras estao no
+`CharacterBuilder` (sem tela) e a janela no `CharacterBuilderView`.
+
 ### Historico das fichas
 
 O programa guarda sozinho as versoes antigas de cada ficha (pasta `historico-fichas` da mesa): no maximo uma a cada 5

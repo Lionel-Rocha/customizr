@@ -1387,11 +1387,23 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Criador de personagem ---------- */
+.builder-step, .builder-step-current {
+    -fx-background-radius: 7;
+}
+.builder-step { -fx-text-fill: -c-muted; }
+.builder-step:hover { -fx-text-fill: -c-text; }
+.builder-step-current {
+    -fx-text-fill: -c-accent-text;
+    -fx-background-color: -c-accent-deep;
+    -fx-font-weight: bold;
+}
 .turn-reaction {
     -fx-font-size: 10px;
 }
 .turn-reaction-free { -fx-text-fill: -c-success; }
 .turn-reaction-used { -fx-text-fill: -c-muted; }
+.turn-card-current .turn-reaction-used { -fx-text-fill: -c-accent-text; }
 .turn-reaction:hover { -fx-underline: true; }
 .turn-more {
     -fx-text-fill: -c-muted;
