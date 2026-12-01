@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Api } from '../../core/api';
 import { Auth, errorText } from '../../core/auth';
 import { Live, LiveEvent } from '../../core/live';
-import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene } from '../../core/models';
+import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inventory, JournalEntry, EntryType } from '../../core/models';
 import { Icon } from '../../shared/icon';
 import { ThemePicker } from '../../shared/theme-picker';
 import { SheetWindow } from './sheet/sheet';
@@ -49,6 +49,24 @@ export class GamePage implements OnInit, OnDestroy {
   protected readonly toast = signal('');
   protected readonly characters = signal<CharacterSummary[]>([]);
   protected readonly openSheet = signal<string | null>(null);
+  // grupo e diario (carregam quando a aba abre)
+  protected readonly party = signal<Party | null>(null);
+  protected readonly chest = signal<Inventory | null>(null);
+  protected readonly journal = signal<JournalEntry[]>([]);
+  protected readonly openEntry = signal<string | null>(null);
+  protected newPartyName = '';
+  protected addMemberId = '';
+  protected entryName = '';
+  protected entryText = '';
+  protected entryType: EntryType = 'PERSON';
+  protected entryVisible = false;
+  protected readonly entryTypes: { key: EntryType; label: string }[] = [
+    { key: 'PERSON', label: 'Pessoa' }, { key: 'PLACE', label: 'Lugar' }, { key: 'HISTORICAL_FACT', label: 'Fato' }, { key: 'OTHER', label: 'Outro' }];
+  /** Personagens da mesa que ainda nao estao no grupo (o mestre poe). */
+  protected readonly outsideParty = computed(() => {
+    const ids = new Set(this.party()?.characterIds ?? []);
+    return this.characters().filter(c => !ids.has(c.characterId));
+  });
   protected newCharacter = '';
   protected text = '';
   protected readonly dice = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'];
@@ -77,7 +95,68 @@ export class GamePage implements OnInit, OnDestroy {
   ngOnDestroy(): void { this.live.disconnect(); }
 
   // ---------------- navegacao (igual ao PC: clicar de novo fecha o painel) ----------------
-  toggle(key: string): void { this.open.set(this.open() === key ? null : key); }
+  toggle(key: string): void {
+    this.open.set(this.open() === key ? null : key);
+    if (this.open() === 'grupo') this.loadParty();
+    if (this.open() === 'diario') this.loadJournal();
+  }
+
+  // ---------------- grupo ----------------
+  async loadParty(): Promise<void> {
+    await this.run(async () => {
+      const list = await this.api.parties(this.campaign()!.id);
+      const p = list[0] ?? null;
+      this.party.set(p);
+      this.chest.set(null);
+      if (!p) return;
+      // o bau aparece pelo inventario de um membro: um meu, ou (mestre) qualquer um
+      const mineIds = new Set(this.characters().filter(c => this.mine(c)).map(c => c.characterId));
+      const actor = p.members.find(m => mineIds.has(m.characterId)) ?? (this.master() ? p.members[0] : undefined);
+      if (actor) this.chest.set((await this.api.inventories(actor.characterId)).find(i => i.ownerType === 'PARTY') ?? null);
+    });
+  }
+  async createParty(): Promise<void> {
+    const name = this.newPartyName.trim() || 'Grupo';
+    await this.run(async () => { await this.api.createParty(this.campaign()!.id, name); this.newPartyName = ''; await this.loadParty(); });
+  }
+  async addMember(): Promise<void> {
+    const p = this.party();
+    if (!p || !this.addMemberId) return;
+    await this.run(async () => { await this.api.addToParty(p.partyId, this.addMemberId); this.addMemberId = ''; await this.loadParty(); });
+  }
+  async removeMember(characterId: string): Promise<void> {
+    const p = this.party();
+    if (!p) return;
+    await this.run(async () => { await this.api.removeFromParty(p.partyId, characterId); await this.loadParty(); });
+  }
+  protected coinsText(inv: Inventory): string {
+    const order = ['PP', 'GP', 'EP', 'SP', 'CP'];
+    const c = inv.coins ?? {};
+    const parts = order.filter(k => (c[k] ?? 0) > 0).map(k => c[k] + ' ' + k.toLowerCase());
+    return parts.length ? parts.join(', ') : 'nenhuma';
+  }
+
+  // ---------------- diario ----------------
+  async loadJournal(): Promise<void> {
+    await this.run(async () => this.journal.set(await this.api.journal(this.campaign()!.id)));
+  }
+  async addEntry(): Promise<void> {
+    const name = this.entryName.trim();
+    if (!name) return;
+    await this.run(async () => {
+      await this.api.addJournal(this.campaign()!.id, { entryName: name, information: this.entryText.trim(), type: this.entryType, visible: this.entryVisible });
+      this.entryName = ''; this.entryText = ''; this.entryVisible = false;
+      await this.loadJournal();
+    });
+  }
+  async toggleEntry(e: JournalEntry): Promise<void> {
+    await this.run(async () => { await this.api.journalVisibility(e.id, !e.visible); await this.loadJournal(); });
+  }
+  async deleteEntry(e: JournalEntry): Promise<void> {
+    if (!confirm('Apagar "' + e.entryName + '" do diário?')) return;
+    await this.run(async () => { await this.api.deleteJournal(e.id); await this.loadJournal(); });
+  }
+  protected typeLabel(t: EntryType): string { return this.entryTypes.find(x => x.key === t)?.label ?? 'Outro'; }
 
   // ---------------- eventos ao vivo ----------------
   private onEvent(e: LiveEvent): void {

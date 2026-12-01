@@ -63,3 +63,18 @@ export interface Invite {
   masterName: string | null;
   role: 'MASTER' | 'PLAYER' | 'SPECTATOR';
 }
+
+/** Grupo da campanha (membros com o dono de cada personagem). */
+export interface PartyMember { characterId: string; name: string; ownerName: string; }
+export interface Party { partyId: string; name: string; campaignId: string; characterIds: string[]; maxSize?: number; members: PartyMember[]; }
+
+/** Inventario (do personagem, do grupo ou de um PdM). */
+export interface InventoryEntry { itemId: string; name: string; quantity: number; priceGp?: number; rarity?: string; }
+export interface Inventory {
+  inventoryId: string; ownerType: 'CHARACTER' | 'PARTY' | 'NPC'; ownerId: string; ownerName: string;
+  moneyGp?: number; coins?: Record<string, number>; entries: InventoryEntry[];
+}
+
+/** Pagina do diario (enciclopedia da campanha). */
+export type EntryType = 'PERSON' | 'PLACE' | 'HISTORICAL_FACT' | 'OTHER';
+export interface JournalEntry { id: string; entryName: string; information: string; type: EntryType; visible: boolean; }

@@ -84,9 +84,98 @@
               }
             </section>
           }
+          @case ('grupo') {
+            @if (party(); as p) {
+              <section class="panel-card">
+                <h3 class="label-section">{{ p.name }}</h3>
+                <div class="list-view" data-vazio="Ninguém no grupo ainda.">
+                  @for (m of p.members; track m.characterId) {
+                    <div class="list-cell">
+                      <cz-icon name="party" /> {{ m.name }} <span class="label-muted">· {{ m.ownerName }}</span>
+                      @if (master()) { <span class="grow"></span><button class="chip" (click)="removeMember(m.characterId)" title="Tirar do grupo">Tirar</button> }
+                    </div>
+                  }
+                </div>
+                @if (master() && outsideParty().length) {
+                  <form class="row" (ngSubmit)="addMember()">
+                    <select name="addMemberId" [(ngModel)]="addMemberId" class="grow-input">
+                      <option value="">Pôr no grupo...</option>
+                      @for (c of outsideParty(); track c.characterId) { <option [value]="c.characterId">{{ c.name }}</option> }
+                    </select>
+                    <button class="button button-primary" type="submit" [disabled]="!addMemberId"><cz-icon name="add" /> Pôr</button>
+                  </form>
+                }
+              </section>
+              <section class="panel-card">
+                <h3 class="label-section">Baú do grupo</h3>
+                @if (chest(); as inv) {
+                  <p class="label-muted">Moedas: {{ coinsText(inv) }}</p>
+                  <div class="list-view" data-vazio="Nada no baú do grupo.">
+                    @for (it of inv.entries; track it.itemId) {
+                      <div class="list-cell">{{ it.name }} @if (it.quantity > 1) { <span class="label-muted">× {{ it.quantity }}</span> }</div>
+                    }
+                  </div>
+                } @else {
+                  <p class="label-muted hint">O baú aparece quando um personagem seu está no grupo.</p>
+                }
+              </section>
+            } @else {
+              <section class="panel-card">
+                <h3 class="label-section">Grupo</h3>
+                @if (master()) {
+                  <p class="label-muted hint">Esta mesa ainda não tem grupo. Crie e depois ponha os personagens.</p>
+                  <form class="row" (ngSubmit)="createParty()">
+                    <input type="text" name="newPartyName" [(ngModel)]="newPartyName" placeholder="Nome do grupo" class="grow-input">
+                    <button class="button button-primary" type="submit"><cz-icon name="add" /> Criar grupo</button>
+                  </form>
+                } @else {
+                  <p class="label-muted">O mestre ainda não montou o grupo desta mesa.</p>
+                }
+              </section>
+            }
+          }
+          @case ('diario') {
+            <section class="panel-card">
+              <h3 class="label-section">Diário da campanha</h3>
+              <div class="list-view" data-vazio="Nada no diário ainda.">
+                @for (e of journal(); track e.id) {
+                  <div class="list-cell journal-cell" (click)="openEntry.set(openEntry() === e.id ? null : e.id)">
+                    <div class="row journal-head">
+                      <cz-icon name="journal" /> <b>{{ e.entryName }}</b> <span class="label-muted">· {{ typeLabel(e.type) }}</span>
+                      @if (master()) {
+                        <span class="grow"></span>
+                        <button class="chip" (click)="$event.stopPropagation(); toggleEntry(e)"
+                                [title]="e.visible ? 'Esconder dos jogadores' : 'Mostrar aos jogadores'">{{ e.visible ? 'Visível' : 'Oculta' }}</button>
+                        <button class="chip" (click)="$event.stopPropagation(); deleteEntry(e)" title="Apagar">Apagar</button>
+                      }
+                    </div>
+                    @if (openEntry() === e.id) { <p class="journal-text">{{ e.information || '(sem texto)' }}</p> }
+                  </div>
+                }
+              </div>
+            </section>
+            @if (master()) {
+              <section class="panel-card">
+                <h3 class="label-section">Nova página</h3>
+                <form class="stack" (ngSubmit)="addEntry()">
+                  <div class="row">
+                    <input type="text" name="entryName" [(ngModel)]="entryName" placeholder="Nome (pessoa, lugar, fato...)" class="grow-input">
+                    <select name="entryType" [(ngModel)]="entryType">
+                      @for (t of entryTypes; track t.key) { <option [value]="t.key">{{ t.label }}</option> }
+                    </select>
+                  </div>
+                  <textarea name="entryText" [(ngModel)]="entryText" rows="4" placeholder="O que se sabe"></textarea>
+                  <label class="row"><input type="checkbox" name="entryVisible" [(ngModel)]="entryVisible"> Visível aos jogadores</label>
+                  <button class="button button-primary" type="submit" [disabled]="!entryName.trim()"><cz-icon name="add" /> Pôr no diário</button>
+                </form>
+              </section>
+            }
+          }
           @default {
             <section class="panel-card">
-              <p class="label-muted">Esta parte ainda vai chegar no site. Por enquanto ela existe no programa de PC e na tela /mesa.</p>
+              <h3 class="label-section">Som</h3>
+              <p class="label-muted">A música e os sons da mesa ficam no programa de PC (aba Som), com quem conduz o jogo.
+                No site eles ainda não tocam.</p>
             </section>
           }
         }
