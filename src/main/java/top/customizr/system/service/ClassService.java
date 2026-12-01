@@ -646,10 +646,12 @@ public class ClassService {
         }
 
         String reference = node.asText().trim();
-        // "bless" e do PHB (fonte padrao do 5etools); "#c" no fim so diz que e truque
+        // "bless" e "bless|" sao do PHB (fonte padrao do 5etools); "#c" no fim so diz que e truque
         String spellReference = reference.replaceFirst("#.*$", "").trim();
         if (!spellReference.contains("|") && !spellReference.contains("=")) {
             spellReference += "|PHB";
+        } else if (spellReference.endsWith("|")) {
+            spellReference += "PHB";
         }
         int separator = spellReference.lastIndexOf('|');
         if (separator <= 0 || separator == spellReference.length() - 1) {

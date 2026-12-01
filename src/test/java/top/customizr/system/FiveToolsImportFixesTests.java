@@ -92,6 +92,50 @@ class FiveToolsImportFixesTests {
     }
 
     @Test
+    void copiedClassWithItsOwnListGetsOnlyTheFeaturesInThatList() throws Exception {
+        classService.importClasses(json.readTree("""
+                {
+                  "class": [
+                    {"name": "Guard%1$s", "source": "New", "edition": "one", "hd": {"number": 1, "faces": 10}, "subclassUnlockLevel": 3,
+                     "classFeatures": ["Shield|Guard%1$s|New|1", "Oath|Guard%1$s|New|2"]},
+                    {"name": "Dark Guard%1$s", "source": "Skin", "_copy": {"name": "Guard%1$s", "source": "New"},
+                     "classFeatures": ["Shield|Guard%1$s|New|1", "Dark Oath|Dark Guard%1$s|Skin|2"]}
+                  ],
+                  "classFeature": [
+                    {"name": "Shield", "source": "New", "className": "Guard%1$s", "classSource": "New", "level": 1,
+                     "entries": [{"type": "refClassFeature", "classFeature": "Shield Wall|Guard%1$s|New|1"}]},
+                    {"name": "Shield Wall", "source": "New", "className": "Guard%1$s", "classSource": "New", "level": 1, "entries": ["A wall."]},
+                    {"name": "Oath", "source": "New", "className": "Guard%1$s", "classSource": "New", "level": 2, "entries": ["An oath."]},
+                    {"name": "Dark Oath", "source": "Skin", "className": "Dark Guard%1$s", "classSource": "Skin", "level": 2, "entries": ["A dark oath."]}
+                  ]
+                }
+                """.formatted(tag)));
+
+        var names = classes.findByClassNameAndSourceCode("Dark Guard" + tag, "Skin").orElseThrow().getFeatures().stream()
+                .map(g -> g.getFeature().getName()).sorted().toList();
+        assertEquals(List.of("Dark Oath", "Shield", "Shield Wall"), names, "a Oath foi trocada; a citada no texto vem junto");
+    }
+
+    @Test
+    void copiedFeatureCanReplaceAPartOfItsText() throws Exception {
+        var file = (tools.jackson.databind.node.ObjectNode) classFile();
+        ((tools.jackson.databind.node.ArrayNode) file.path("subclassFeature")).add(json.readTree("""
+                {"name": "Moon Blade", "source": "Old", "className": "Hero%1$s", "classSource": "New", "subclassShortName": "Moon",
+                 "subclassSource": "Old", "level": 3,
+                 "_copy": {"name": "Moon Blade", "source": "Old", "className": "Hero%1$s", "classSource": "Old",
+                           "subclassShortName": "Moon", "subclassSource": "Old", "level": 2,
+                           "_mod": {"entries": {"mode": "replaceArr", "replace": {"index": 0}, "items": ["A silver blade."]}}}}
+                """.formatted(tag)));
+
+        classService.importClasses(file);
+
+        String text = subclass("New", "Moon").getFeatures().stream().map(g -> g.getFeature())
+                .filter(f -> f.getName().equals("Moon Blade")).findFirst().orElseThrow().getDescription();
+        assertEquals("[\"A silver blade.\"]", text);
+        assertEquals(3, levels(subclass("New", "Moon")).size(), "sem repetir a original");
+    }
+
+    @Test
     void optionalClassFeaturesAreAChoice() throws Exception {
         classService.importClasses(classFile());
 
@@ -153,6 +197,8 @@ class FiveToolsImportFixesTests {
         spellImportService.importSpells(json.readTree("{\"spell\":[" + spell("Glow" + tag, "PHB", "It glows.") + "]}"));
         assertNotNull(phb);
 
+        classService.importClasses(json.readTree(classFile().toString().replace("glow" + tag + "#c", "glow" + tag + "|")));
+        assertEquals(1, subclass("Old", "Moon").getSpells().size(), "\"glow|\" tambem");
         classService.importClasses(classFile());
 
         for (String source : List.of("Old", "New")) {

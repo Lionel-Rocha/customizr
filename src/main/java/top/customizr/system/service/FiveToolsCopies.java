@@ -65,10 +65,17 @@ final class FiveToolsCopies {
         missing.addAll(subclasses.missing());
         missing.addAll(features.missing());
 
-        // classe copiada: leva tambem as habilidades da classe de origem (as opcionais ficam so na original)
+        // classe copiada: leva tambem as habilidades da classe de origem
         List<JsonNode> classFeatures = new ArrayList<>(list(out, "classFeature"));
         for (JsonNode copy : rawClasses) {
-            if (!copy.has("_copy") || classCopier.find(copy) == null) continue;
+            JsonNode full = copy.has("_copy") ? classCopier.find(copy) : null;
+            if (full == null) continue;
+            if (full.path("classFeatures").isArray() && !full.path("classFeatures").isEmpty()) {
+                // so as da lista dela: o Death Knight troca parte das habilidades do Paladin
+                addCitedClassFeatures(full, list(payload, "classFeature"), classFeatures);
+                continue;
+            }
+            // sem lista: todas as da origem, menos as opcionais
             Set<String> have = new HashSet<>();
             for (JsonNode f : classFeatures) {
                 if (ofClass(f, text(copy, "name"), text(copy, "source"))) have.add(grantKey(f));
@@ -105,21 +112,51 @@ final class FiveToolsCopies {
         return new ResolvedClasses(out, missing);
     }
 
+    private static void addCitedClassFeatures(JsonNode dndClass, List<JsonNode> original, List<JsonNode> features) {
+        Map<String, JsonNode> byKey = new HashMap<>();
+        for (JsonNode f : original) {
+            byKey.putIfAbsent(key(text(f, "name"), text(f, "className"), text(f, "classSource"), text(f, "level"),
+                    text(f, "source")), f);
+        }
+        Set<String> have = new HashSet<>();
+        for (JsonNode f : features) {
+            if (ofClass(f, text(dndClass, "name"), text(dndClass, "source"))) have.add(grantKey(f));
+        }
+        Deque<String> pending = references(dndClass.path("classFeatures"), "classFeature");
+        Set<String> seen = new HashSet<>();
+        while (!pending.isEmpty()) {
+            String key = classReferenceKey(pending.poll());
+            JsonNode cited = key == null || !seen.add(key) ? null : byKey.get(key);
+            if (cited == null) continue;
+            collectCited(cited.path("entries"), "refClassFeature", "classFeature", pending);
+            if (ofClass(cited, text(dndClass, "name"), text(dndClass, "source")) || !have.add(grantKey(cited))) continue;
+            ObjectNode clone = (ObjectNode) cited.deepCopy();
+            clone.put("className", text(dndClass, "name"));
+            clone.put("classSource", text(dndClass, "source"));
+            features.add(clone);
+        }
+    }
+
+    private static Deque<String> references(JsonNode list, String field) {
+        Deque<String> out = new ArrayDeque<>();
+        for (JsonNode ref : list) {
+            String reference = ref.isTextual() ? ref.asText() : text(ref, field);
+            if (reference != null) out.add(reference);
+        }
+        return out;
+    }
+
     private static void addCitedFeatures(JsonNode subclass, int minLevel, Map<String, JsonNode> byKey,
                                          List<JsonNode> features) {
         Set<String> have = new HashSet<>();
         for (JsonNode f : features) if (ofSubclass(f, subclass)) have.add(grantKey(f));
-        Deque<String> pending = new ArrayDeque<>();
-        for (JsonNode ref : subclass.path("subclassFeatures")) {
-            String reference = ref.isTextual() ? ref.asText() : text(ref, "subclassFeature");
-            if (reference != null) pending.add(reference);
-        }
+        Deque<String> pending = references(subclass.path("subclassFeatures"), "subclassFeature");
         Set<String> seen = new HashSet<>();
         while (!pending.isEmpty()) {
             String key = referenceKey(pending.poll());
             JsonNode cited = key == null || !seen.add(key) ? null : byKey.get(key);
             if (cited == null) continue;
-            collectCited(cited.path("entries"), pending);
+            collectCited(cited.path("entries"), "refSubclassFeature", "subclassFeature", pending);
             if (ofSubclass(cited, subclass)) continue;
             ObjectNode clone = (ObjectNode) cited.deepCopy();
             clone.put("className", text(subclass, "className"));
@@ -131,14 +168,22 @@ final class FiveToolsCopies {
         }
     }
 
-    /** Habilidades citadas dentro do texto de outra ({@code refSubclassFeature}). */
-    private static void collectCited(JsonNode node, Deque<String> pending) {
-        if (node.isObject() && "refSubclassFeature".equals(text(node, "type")) && text(node, "subclassFeature") != null) {
-            pending.add(text(node, "subclassFeature"));
+    /** Habilidades citadas dentro do texto de outra ({@code refClassFeature} e {@code refSubclassFeature}). */
+    private static void collectCited(JsonNode node, String type, String field, Deque<String> pending) {
+        if (node.isObject() && type.equals(text(node, "type")) && text(node, field) != null) {
+            pending.add(text(node, field));
         }
         if (node.isObject() || node.isArray()) {
-            for (JsonNode child : node) collectCited(child, pending);
+            for (JsonNode child : node) collectCited(child, type, field, pending);
         }
+    }
+
+    /** {@code nome|classe|fonte da classe|nivel|fonte}; fonte da classe vazia e o PHB. */
+    private static String classReferenceKey(String reference) {
+        String[] p = reference.split("\\|", -1);
+        if (p.length < 4) return null;
+        String classSource = p[2].isBlank() ? "PHB" : p[2];
+        return key(p[0], p[1], classSource, p[3], p.length > 4 && !p[4].isBlank() ? p[4] : classSource);
     }
 
     /** {@code nome|classe|fonte da classe|subclasse|fonte da subclasse|nivel|fonte}; fonte vazia e o PHB. */
@@ -252,11 +297,37 @@ final class FiveToolsCopies {
                 if (field.getValue().isNull()) out.remove(field.getKey());   // null tira o campo da base
                 else out.set(field.getKey(), field.getValue().deepCopy());
             }
-            // das mudancas do _mod, so "remove" mexe em campo que a gente guarda (as outras trocam pedacos do texto)
+            // mudancas do _mod: tira um campo ou troca um pedaco da lista (pelo numero ou pelo nome); as outras so
+            // mexem em palavras do texto
             for (var mod : copy.path("_copy").path("_mod").properties()) {
-                if ("remove".equals(mod.getValue().isTextual() ? mod.getValue().asText() : null)) out.remove(mod.getKey());
+                if (mod.getValue().isTextual() && "remove".equals(mod.getValue().asText())) {
+                    out.remove(mod.getKey());
+                } else if (mod.getValue().isArray()) {
+                    for (JsonNode change : mod.getValue()) replaceInList(out, mod.getKey(), change);
+                } else {
+                    replaceInList(out, mod.getKey(), mod.getValue());
+                }
             }
             return out;
+        }
+
+        private static void replaceInList(ObjectNode out, String field, JsonNode change) {
+            JsonNode current = out.get(field);
+            if (!"replaceArr".equals(text(change, "mode")) || current == null || !current.isArray()) return;
+            JsonNode target = change.path("replace");
+            ArrayNode changed = JsonNodeFactory.instance.arrayNode();
+            for (int i = 0; i < current.size(); i++) {
+                boolean match = target.isTextual() ? target.asText().equals(text(current.get(i), "name"))
+                        : target.path("index").asInt(-1) == i;
+                if (!match) {
+                    changed.add(current.get(i));
+                } else if (change.path("items").isArray()) {
+                    change.path("items").forEach(item -> changed.add(item.deepCopy()));
+                } else if (change.has("items")) {
+                    changed.add(change.get("items").deepCopy());
+                }
+            }
+            out.set(field, changed);
         }
     }
 }
