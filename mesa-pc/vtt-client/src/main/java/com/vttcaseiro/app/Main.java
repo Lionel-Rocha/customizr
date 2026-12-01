@@ -3593,17 +3593,25 @@ public class Main extends Application {
         }
         boolean keepView = keepViewOnce;
         keepViewOnce = false;
+        MapView built = mapView;
+        double zoomBefore = built.getZoom();
         javafx.animation.PauseTransition fitLater = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
         fitLater.setOnFinished(ev -> {
             // mapa maior que a tela (mapa-mundo): comeca mostrando ele inteiro
             if (keepView) return; // a mesma cena de antes: fica onde estava
-            javafx.scene.image.Image bg = mapView.backgroundImage();
-            if (bg != null && (mapView.mapWidth() > mapView.getWidth() * 1.3 || mapView.mapHeight() > mapView.getHeight() * 1.3)) {
-                mapView.fitToView();
-            }
+            fitNewMap(built, zoomBefore);
         });
         fitLater.play();
         return stack;
+    }
+
+    /** So no mapa que pediu, e se ninguem mexeu no zoom (num PC lento isto roda bem depois de o mapa abrir). */
+    void fitNewMap(MapView built, double zoomBefore) {
+        if (mapView != built || built.getZoom() != zoomBefore) return;
+        if (built.backgroundImage() != null
+                && (built.mapWidth() > built.getWidth() * 1.3 || built.mapHeight() > built.getHeight() * 1.3)) {
+            built.fitToView();
+        }
     }
 
     private VBox buildFloatingToolbar() {

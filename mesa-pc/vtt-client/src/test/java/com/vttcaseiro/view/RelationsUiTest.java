@@ -154,12 +154,14 @@ class RelationsUiTest {
         });
         Thread.sleep(400);
         onFx(() -> {
-            var shot = scene().snapshot(null);
-            BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
-            for (int y = 0; y < o.getHeight(); y++) {
-                for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+            if (Boolean.getBoolean("vtt.fotos")) { // so pra olhar
+                var shot = scene().snapshot(null);
+                BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < o.getHeight(); y++) {
+                    for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+                }
+                javax.imageio.ImageIO.write(o, "png", new java.io.File("target/relacoes.png"));
             }
-            javax.imageio.ImageIO.write(o, "png", new java.io.File("target/relacoes.png"));
 
             assertNotNull(person("Vulto"));
             assertEquals(3, lines(), "2 ligacoes + a da faccao");

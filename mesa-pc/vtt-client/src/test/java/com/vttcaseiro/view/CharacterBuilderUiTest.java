@@ -109,6 +109,7 @@ class CharacterBuilderUiTest {
 
     /** Foto de cada passo em target/ (pra olhar como ficou). */
     private void snap(String name) {
+        if (!Boolean.getBoolean("vtt.fotos")) return; // so com -Dvtt.fotos=true
         WritableImage shot = view.getStage().getScene().snapshot(null);
         BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < o.getHeight(); y++) {

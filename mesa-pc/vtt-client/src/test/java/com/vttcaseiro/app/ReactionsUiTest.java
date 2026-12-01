@@ -132,12 +132,14 @@ class ReactionsUiTest {
                 table.setReactionUsed(scenes.getScene().getTokens().get(1), true);
                 assertNotNull(reaction(queue, "Reações: 1/2"));
 
-                var shot = stage.getScene().snapshot(null);
-                BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
-                for (int y = 0; y < o.getHeight(); y++) {
-                    for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+                if (Boolean.getBoolean("vtt.fotos")) { // so pra olhar
+                    var shot = stage.getScene().snapshot(null);
+                    BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    for (int y = 0; y < o.getHeight(); y++) {
+                        for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+                    }
+                    javax.imageio.ImageIO.write(o, "png", new java.io.File("target/reacoes.png"));
                 }
-                javax.imageio.ImageIO.write(o, "png", new java.io.File("target/reacoes.png"));
 
                 table.nextTurn();
                 assertNotNull(reaction(queue, "Reações: 2/2"), "comecou o turno do grupo");

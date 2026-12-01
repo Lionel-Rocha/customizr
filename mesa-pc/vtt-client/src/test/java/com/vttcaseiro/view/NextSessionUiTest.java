@@ -102,7 +102,9 @@ class NextSessionUiTest {
         return (T) n;
     }
 
+    /** So pra olhar, com -Dvtt.fotos=true. */
     private void snap(String name) {
+        if (!Boolean.getBoolean("vtt.fotos")) return;
         lookup("x");
         WritableImage shot = view.getStage().getScene().snapshot(null);
         BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);

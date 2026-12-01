@@ -123,12 +123,14 @@ class DowntimeUiTest {
         });
         Thread.sleep(400);
         onFx(() -> {
-            var shot = view.getStage().getScene().snapshot(null);
-            BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
-            for (int y = 0; y < o.getHeight(); y++) {
-                for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+            if (Boolean.getBoolean("vtt.fotos")) { // so pra olhar
+                var shot = view.getStage().getScene().snapshot(null);
+                BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < o.getHeight(); y++) {
+                    for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+                }
+                javax.imageio.ImageIO.write(o, "png", new java.io.File("target/entre-aventuras.png"));
             }
-            javax.imageio.ImageIO.write(o, "png", new java.io.File("target/entre-aventuras.png"));
             assertEquals("Entre aventuras", view.tabs().getSelectionModel().getSelectedItem().getText(), "continua na aba");
             view.getStage().close();
 

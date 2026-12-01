@@ -92,7 +92,9 @@ class FloorUiTest {
         return out;
     }
 
+    /** So pra olhar, com -Dvtt.fotos=true. */
     private static void snap(Scene scene, String name) throws Exception {
+        if (!Boolean.getBoolean("vtt.fotos")) return;
         var shot = scene.snapshot(null);
         BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < o.getHeight(); y++) {
@@ -150,6 +152,16 @@ class FloorUiTest {
                 scenes.replaceScene(s);
                 MapView map = (MapView) field("mapView").get(main);
                 assertEquals(1400, map.mapWidth());
+
+                // o ajuste de mapa grande atrasou (PC lento): nao tira o zoom escolhido nem mexe em outro mapa
+                double before = map.getZoom();
+                map.applyView(700, 420, 1.4);
+                main.fitNewMap(map, before);
+                assertEquals(1.4, map.getZoom(), 0.001);
+                main.fitNewMap(new MapView(new SceneModel()), 1.4);
+                assertEquals(1.4, map.getZoom(), 0.001);
+                main.fitNewMap(map, 1.4);
+                assertTrue(map.getZoom() < 1.4, "sem ninguem mexer, continua mostrando o mapa inteiro");
 
                 lyra.setOwnerId("ana");
                 lyra.setX(280);

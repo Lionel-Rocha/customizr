@@ -83,7 +83,9 @@ class ProgressUiTest {
         m.invoke(main);
     }
 
+    /** So pra olhar, com -Dvtt.fotos=true. */
     private static void snap(Scene scene, String name) throws Exception {
+        if (!Boolean.getBoolean("vtt.fotos")) return;
         var shot = scene.snapshot(null);
         BufferedImage o = new BufferedImage((int) shot.getWidth(), (int) shot.getHeight(), BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < o.getHeight(); y++) {
