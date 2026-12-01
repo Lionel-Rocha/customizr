@@ -634,6 +634,14 @@ e as do grupo, todas marcadas; desmarque quem fica de vigia). Curto: gasta dados
 os recursos de descanso curto. Longo: PV, dados de vida, espacos de magia, recursos e -1 de exaustao. O chat mostra o
 que cada um recuperou ("Lyra: +14 PV, 1 dado de vida, 3 espacos de magia, Rage").
 
+### Reacoes no combate
+
+Cada cartao da fila de turnos mostra se a **reacao** esta livre ou usada (monstros em grupo: "Reacoes: 2/3"). Quem
+controla o token clica pra marcar ou devolver; tambem da no menu do token na iniciativa. Ela **volta sozinha no comeco do
+turno** da criatura, e todas voltam quando um combate comeca ou termina. Todo mundo ve, e o chat avisa quem usou (token
+oculto: so o mestre). No navegador fica em **Combate**. Na mesa online, cada jogador so muda a dos proprios tokens (o
+servidor confere), e o mestre muda qualquer uma.
+
 ### Relogio do turno
 
 Combate > icone do relogio (mestre): quanto tempo cada um tem pra jogar (30 s a 5 min, ou outro). Aparece na fila de

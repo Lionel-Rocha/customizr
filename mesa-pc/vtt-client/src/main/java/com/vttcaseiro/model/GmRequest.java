@@ -11,7 +11,8 @@ import java.util.List;
  *
  * kind: "damage" (amount + damageType nos tokens), "heal" (amount) ou
  * "save" (os tokens rolam ability contra dc; amount = dano rolado, half =
- * metade pra quem passa).
+ * metade pra quem passa). "reaction" e a reacao do token do proprio
+ * jogador (o servidor confere): amount 1 = usou, 0 = ainda tem.
  */
 public class GmRequest {
     private String kind;
@@ -56,6 +57,12 @@ public class GmRequest {
         r.ability = ability;
         r.dc = dc;
         r.half = half;
+        return r;
+    }
+
+    public static GmRequest reaction(String tokenId, boolean used) {
+        GmRequest r = damage(List.of(tokenId), used ? 1 : 0, null, null);
+        r.kind = "reaction";
         return r;
     }
 

@@ -55,6 +55,24 @@ public class Encounter {
     public String getCurrentTokenId() { return currentTokenId; }
     public void setCurrentTokenId(String id) { this.currentTokenId = id; }
 
+    /** Ids dos tokens que ja usaram a reacao (volta no comeco do turno de cada um). */
+    private List<String> reactionsUsed = new ArrayList<>();
+
+    public boolean isReactionUsed(String tokenId) {
+        return reactionsUsed != null && reactionsUsed.contains(tokenId);
+    }
+
+    /** @return mudou alguma coisa? */
+    public boolean setReactionUsed(String tokenId, boolean used) {
+        if (tokenId == null || used == isReactionUsed(tokenId)) return false;
+        if (reactionsUsed == null) reactionsUsed = new ArrayList<>(); // cena salva antes disto existir
+        return used ? reactionsUsed.add(tokenId) : reactionsUsed.remove(tokenId);
+    }
+
+    public void clearReactions() {
+        reactionsUsed = new ArrayList<>();
+    }
+
     /** Relogio do turno: segundos por turno (0 = desligado), pausado e quantas vezes o mestre reiniciou. */
     private int turnSeconds;
     private boolean timerPaused;

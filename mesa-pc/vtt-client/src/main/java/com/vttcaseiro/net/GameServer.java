@@ -738,6 +738,8 @@ public class GameServer {
                             .filter(c -> c != from && c.getSession() != null && c.isGm()).findFirst();
                     if (msg.gmRequest == null) {
                         // nada
+                    } else if ("reaction".equals(msg.gmRequest.getKind()) && !ownReaction(from, msg.gmRequest)) {
+                        from.send(NetMessage.chat("servidor", "Você só muda a reação dos seus tokens."));
                     } else if (gm.isPresent()) {
                         gm.get().send(msg);
                     } else {
@@ -1324,6 +1326,12 @@ public class GameServer {
         copy.getObjects().removeIf(com.vttcaseiro.model.MapObject::isHidden);
         copy.getZones().removeIf(z -> !z.isVisibleToPlayers()); // armadilha secreta nem sai do servidor
         return copy;
+    }
+
+    /** A reacao e de um token so, desta cena, que este jogador controla? */
+    private boolean ownReaction(ClientHandler c, com.vttcaseiro.model.GmRequest request) {
+        return request.getTokenIds().size() == 1 && scene.findToken(request.getTokenIds().get(0))
+                .map(t -> !t.isHiddenFromPlayers() && controls(c, t)).orElse(false);
     }
 
     private boolean controls(ClientHandler c, TokenModel t) {

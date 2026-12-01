@@ -67,6 +67,7 @@ public final class EncounterService {
         e.setActive(!order.isEmpty());
         e.setRound(order.isEmpty() ? 0 : 1);
         e.setCurrentTokenId(order.isEmpty() ? null : order.get(0).getId());
+        e.clearReactions();
         return order.isEmpty() ? Optional.empty() : Optional.of(order.get(0));
     }
 
@@ -110,6 +111,8 @@ public final class EncounterService {
         }
         TokenModel current = order.get(nextIdx);
         e.setCurrentTokenId(current.getId());
+        // comecou o turno dele (ou do grupo inteiro): a reacao volta
+        for (TokenModel t : turnGroup(scene, current)) e.setReactionUsed(t.getId(), false);
         return new TurnResult(current, e.getRound(), newRound, expired);
     }
 
@@ -119,6 +122,15 @@ public final class EncounterService {
         e.setRound(0);
         e.setCurrentTokenId(null);
         e.getTimedEffects().clear();
+        e.clearReactions();
+    }
+
+    /** Quem joga no mesmo turno que o token: o grupo dele, ou so ele. */
+    public static List<TokenModel> turnGroup(SceneModel scene, TokenModel token) {
+        for (List<TokenModel> group : groupedOrder(scene)) {
+            if (group.stream().anyMatch(t -> t.getId().equals(token.getId()))) return group;
+        }
+        return List.of(token);
     }
 
     public static Encounter.TimedEffect addTimedEffect(SceneModel scene, TokenModel token, String name, int rounds) {

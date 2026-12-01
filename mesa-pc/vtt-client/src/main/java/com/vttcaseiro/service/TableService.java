@@ -598,6 +598,37 @@ public class TableService {
         publishEncounter();
     }
 
+    /**
+     * Marca a reacao do token como usada (ou devolve). O encontro e do mestre: o jogador pede, e so pros tokens que
+     * controla (o servidor confere de novo).
+     */
+    public void setReactionUsed(TokenModel token, boolean used) {
+        if (!scene().getEncounter().isActive()) {
+            port.error("A reação só é contada durante o combate.");
+            return;
+        }
+        if (!canControl(token)) {
+            port.error("Você só muda a reação dos seus tokens.");
+            return;
+        }
+        if (port.isConnected() && !port.isGm()) {
+            if (scene().getEncounter().isReactionUsed(token.getId()) != used) {
+                port.requestGm(com.vttcaseiro.model.GmRequest.reaction(token.getId(), used));
+            }
+            return;
+        }
+        applyReaction(token, used);
+    }
+
+    private void applyReaction(TokenModel token, boolean used) {
+        Encounter e = scene().getEncounter();
+        if (!e.isActive() || !e.setReactionUsed(token.getId(), used)) return;
+        String text = token.getName() + (used ? " usou a reação." : " recuperou a reação.");
+        if (token.isHiddenFromPlayers()) port.announceGm(text);
+        else port.announce(text);
+        publishEncounter();
+    }
+
     /** "Bencao" por 10 rodadas no token (aparece nos efeitos e vence sozinho). */
     public void addTimedEffect(TokenModel token, String name, int rounds) {
         if (name == null || name.isBlank()) return;
@@ -940,6 +971,7 @@ public class TableService {
             case "heal" -> {
                 for (TokenModel t : targets) heal(t, amount);
             }
+            case "reaction" -> applyReaction(targets.get(0), amount > 0);
             case "effect" -> {
                 String name = req.getLabel() == null ? "" : req.getLabel().strip();
                 if (name.isEmpty() || name.length() > 80) return;

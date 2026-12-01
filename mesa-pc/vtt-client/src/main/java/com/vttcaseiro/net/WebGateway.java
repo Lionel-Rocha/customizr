@@ -665,6 +665,7 @@ public class WebGateway {
                 case "web_hp" -> { session.webHp(o); return null; }
                 case "web_import" -> { session.webImport(o); return null; }
                 case "web_gm" -> { session.webGm(o); return null; }
+                case "web_reaction" -> { session.webReaction(o); return null; }
                 default -> { }
             }
         }

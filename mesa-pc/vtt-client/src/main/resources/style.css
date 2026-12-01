@@ -1387,6 +1387,12 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+.turn-reaction {
+    -fx-font-size: 10px;
+}
+.turn-reaction-free { -fx-text-fill: -c-success; }
+.turn-reaction-used { -fx-text-fill: -c-muted; }
+.turn-reaction:hover { -fx-underline: true; }
 .turn-more {
     -fx-text-fill: -c-muted;
     -fx-font-size: 12px;

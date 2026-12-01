@@ -369,6 +369,12 @@ final class WebSession implements TableService.Port {
         }
     }
 
+    /** Reacao de um token (as regras de quem pode sao as do programa). */
+    synchronized void webReaction(JsonObject o) {
+        boolean used = o.has("used") && o.get("used").getAsBoolean();
+        scene().findToken(str(o, "tokenId")).ifPresent(t -> table.setReactionUsed(t, used));
+    }
+
     /** Numeros a mais pra ficha web: magias e espacos (o resto esta em WebGateway.derived). */
     static void addSpells(JsonObject d, CharacterSheet s) {
         JsonArray spells = new JsonArray();

@@ -829,6 +829,7 @@ public class Main extends Application {
         @Override
         public void requestGm(com.vttcaseiro.model.GmRequest request) {
             networkService.sendGmRequest(request);
+            if ("reaction".equals(request.getKind())) return; // aparece no chat quando o mestre aplica
             logEntries.add(LogEntry.system("Pedido enviado ao mestre: " + request.getKind()
                     + (request.getAmount() > 0 ? " " + request.getAmount() : "")
                     + " em " + request.getTokenIds().size() + " alvo(s)."));
@@ -11647,6 +11648,42 @@ public class Main extends Application {
         return n.replaceAll("\\s*#?\\d+$", "").strip();
     }
 
+    /** "Reação livre/usada" no cartao do turno (grupo de monstros: quantas sobram). Quem controla o token clica e muda. */
+    private Label reactionLabel(TokenModel first) {
+        com.vttcaseiro.model.Encounter enc = sceneService.getScene().getEncounter();
+        List<TokenModel> group = EncounterService.turnGroup(sceneService.getScene(), first);
+        long free = group.stream().filter(t -> !enc.isReactionUsed(t.getId())).count();
+        Label label = new Label(group.size() > 1 ? "Reações: " + free + "/" + group.size()
+                : free > 0 ? "Reação livre" : "Reação usada");
+        label.getStyleClass().addAll("turn-reaction", free > 0 ? "turn-reaction-free" : "turn-reaction-used");
+        label.setMinWidth(Region.USE_PREF_SIZE);
+        List<TokenModel> mine = group.stream().filter(table::canControl).toList();
+        if (mine.isEmpty()) return label;
+        label.setTooltip(new Tooltip(group.size() > 1 ? "Clique pra marcar a reação de cada um."
+                : "Clique pra marcar ou devolver. Volta sozinha no começo do turno."));
+        label.setCursor(javafx.scene.Cursor.HAND);
+        label.setOnMouseClicked(e -> {
+            e.consume(); // o clique no cartao centraliza o token
+            if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            if (group.size() == 1) table.setReactionUsed(first, !enc.isReactionUsed(first.getId()));
+            else reactionMenu(mine).show(label, e.getScreenX(), e.getScreenY());
+        });
+        return label;
+    }
+
+    private javafx.scene.control.ContextMenu reactionMenu(List<TokenModel> tokens) {
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+        for (TokenModel t : tokens) menu.getItems().add(reactionItem(t, t.getName() + ": reação usada"));
+        return menu;
+    }
+
+    private javafx.scene.control.CheckMenuItem reactionItem(TokenModel t, String text) {
+        javafx.scene.control.CheckMenuItem item = new javafx.scene.control.CheckMenuItem(text);
+        item.setSelected(sceneService.getScene().getEncounter().isReactionUsed(t.getId()));
+        item.setOnAction(e -> table.setReactionUsed(t, item.isSelected()));
+        return item;
+    }
+
     private javafx.scene.Node turnCard(TokenModel t, boolean current) {
         double size = current ? 46 : 34;
         StackPane face = new StackPane();
@@ -11692,6 +11729,7 @@ public class Main extends Application {
             cond.setMaxWidth(current ? 130 : 96);
             info.getChildren().add(cond);
         }
+        info.getChildren().add(reactionLabel(t));
         if (t.isHiddenFromPlayers()) face.setOpacity(0.55); // escondido: so o mestre ve, meio apagado
         HBox card = new HBox(6, face, info);
         card.setAlignment(Pos.CENTER_LEFT);
@@ -11861,6 +11899,9 @@ public class Main extends Application {
 
     private javafx.scene.control.ContextMenu initiativeMenu(TokenModel token) {
         javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+        if (sceneService.getScene().getEncounter().isActive() && table.canControl(token)) {
+            menu.getItems().addAll(reactionItem(token, "Reação usada"), new javafx.scene.control.SeparatorMenuItem());
+        }
         javafx.scene.control.MenuItem edit = new javafx.scene.control.MenuItem("Editar...");
         edit.setOnAction(e -> editTrackerEntry(token));
         javafx.scene.control.MenuItem mod = new javafx.scene.control.MenuItem("Modificador...");
@@ -13324,7 +13365,7 @@ public class Main extends Application {
         @Override
         public void onGmRequest(String player, com.vttcaseiro.model.GmRequest request) {
             onTable(() -> {
-                if (!approveRequests) {
+                if (!approveRequests || "reaction".equals(request.getKind())) {
                     table.handleGmRequest(request, player);
                     return;
                 }
