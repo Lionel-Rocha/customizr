@@ -4556,6 +4556,8 @@ public class Main extends Application {
         saveItem.setOnAction(e -> onSaveLastCharacter());
         javafx.scene.control.MenuItem templatesItem = new javafx.scene.control.MenuItem("Modelos de ficha (PDF editável)...");
         templatesItem.setOnAction(e -> showTemplateManager());
+        javafx.scene.control.MenuItem deletedItem = new javafx.scene.control.MenuItem("Recuperar ficha apagada...");
+        deletedItem.setOnAction(e -> onRecoverDeletedSheet());
         javafx.scene.control.MenuItem toVaultItem = new javafx.scene.control.MenuItem("Guardar ficha aberta no meu cofre");
         toVaultItem.setOnAction(e -> {
             if (lastOpenedCharacter == null) showError("Abra uma ficha primeiro (clique duplo na lista).");
@@ -4563,7 +4565,7 @@ public class Main extends Application {
         });
         javafx.scene.control.MenuItem fromVaultItem = new javafx.scene.control.MenuItem("Trazer do meu cofre...");
         fromVaultItem.setOnAction(e -> onBringFromVault());
-        moreChar.getItems().addAll(exportItem, saveItem, templatesItem, new javafx.scene.control.SeparatorMenuItem(),
+        moreChar.getItems().addAll(exportItem, saveItem, templatesItem, deletedItem, new javafx.scene.control.SeparatorMenuItem(),
                 toVaultItem, fromVaultItem);
         moreChar.setGraphic(com.vttcaseiro.view.Icons.icon("more", 14));
         moreChar.setTooltip(new Tooltip("Exportar, salvar agora, modelos de ficha"));
@@ -9850,7 +9852,9 @@ public class Main extends Application {
                 showError("Não deu pra abrir a ficha: " + ex.getMessage());
             }
         });
-        m.getItems().addAll(open, ren, dup, vaultItem);
+        javafx.scene.control.MenuItem history = new javafx.scene.control.MenuItem("Versões anteriores...");
+        history.setOnAction(e -> onSheetHistory(name));
+        m.getItems().addAll(open, ren, dup, vaultItem, history);
         if (networkService.isGm() || !networkService.isConnected()) {
             boolean hidden = false;
             try {
@@ -9926,9 +9930,67 @@ public class Main extends Application {
         });
     }
 
+    /** Versoes antigas da ficha: mostra o que mudaria e volta pra escolhida. */
+    void onSheetHistory(String name) {
+        CharacterSheet current;
+        try {
+            CharacterSheetView view = openViewFor(name);
+            if (view != null) view.reload(null); // grava o que ainda nao foi salvo
+            current = view != null ? view.getSheet() : characterService.open(name);
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra abrir a ficha: " + ex.getMessage());
+            return;
+        }
+        if (!table.canEditSheet(current)) {
+            showError("Só o dono da ficha e o mestre podem voltar pra uma versão anterior.");
+            return;
+        }
+        com.vttcaseiro.view.SheetHistoryDialog.choose(stage, current, characterService).ifPresent(version -> {
+            try {
+                // outra pessoa pode ter mudado a ficha enquanto a janela estava aberta: vale a de agora
+                CharacterSheet now = characterService.findById(current.getId())
+                        .orElseThrow(() -> new IOException("A ficha não está mais nesta mesa."));
+                if (!table.canEditSheet(now)) throw new IOException("Essa ficha não é mais sua.");
+                CharacterSheet restored = characterService.restore(now, version);
+                showRestoredSheet(restored);
+                logEntries.add(LogEntry.system("Ficha de " + restored.getName() + " voltou pra versão de "
+                        + com.vttcaseiro.view.SheetHistoryDialog.when(version) + ". A de antes também ficou guardada."));
+            } catch (IOException | RuntimeException ex) {
+                showError("Não deu pra voltar pra essa versão: " + ex.getMessage());
+            }
+        });
+    }
+
+    /** A ficha trocou por uma do historico: atualiza janelas, lista, mesa online e tokens. */
+    private void showRestoredSheet(CharacterSheet sheet) {
+        CharacterSheetView view = openSheetViews.get(sheet.getId());
+        if (view != null) view.reload(sheet);
+        var template = templateViews.get(sheet.getId());
+        if (template != null && sheet.usesTemplate()) template.reload(sheet.getTemplate(), sheet.getTemplateValues());
+        if (lastOpenedCharacter != null && sheet.getId().equals(lastOpenedCharacter.getId())) lastOpenedCharacter = sheet;
+        refreshCharacterList();
+        shareNewSheet(sheet);
+        updateVaultCopy(sheet);
+        table.pushSheetToTokens(sheet);
+    }
+
+    void onRecoverDeletedSheet() {
+        List<com.vttcaseiro.library.SheetHistory.Deleted> deleted = characterService.deleted().stream()
+                .filter(d -> table.canEditSheet(d.sheet())).toList();
+        com.vttcaseiro.view.SheetHistoryDialog.chooseDeleted(stage, deleted).ifPresent(d -> {
+            try {
+                CharacterSheet sheet = characterService.recover(d);
+                showRestoredSheet(sheet);
+                logEntries.add(LogEntry.system("Ficha recuperada: " + sheet.getName()));
+            } catch (IOException | RuntimeException ex) {
+                showError("Não deu pra recuperar a ficha: " + ex.getMessage());
+            }
+        });
+    }
+
     private void onDeleteCharacter(String name) {
-        if (!confirmDelete("Apagar a ficha \"" + sheetLabel(name) + "\" desta mesa?\n\nNão dá pra desfazer (os backups "
-                + "automáticos da mesa ainda têm a ficha). Tokens dela continuam no mapa.")) return;
+        if (!confirmDelete("Apagar a ficha \"" + sheetLabel(name) + "\" desta mesa?\n\nDá pra trazer de volta em "
+                + "Fichas > Mais > \"Recuperar ficha apagada...\". Tokens dela continuam no mapa.")) return;
         try {
             CharacterSheetView view = openViewFor(name);
             if (view != null) {

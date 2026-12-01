@@ -53,6 +53,7 @@ public class LibraryStorage implements MesaRepository {
     private final Path sourceConfigFile;
     private final Path compendiumFile;
     private final ImageAssetStore imageAssetStore;
+    private final SheetHistory sheetHistory;
 
     public LibraryStorage(Path root) throws IOException {
         this.root = root;
@@ -67,7 +68,11 @@ public class LibraryStorage implements MesaRepository {
         Files.createDirectories(charactersDir);
         Files.createDirectories(mobsDir);
         this.imageAssetStore = new ImageAssetStore(root);
+        this.sheetHistory = new SheetHistory(root, charactersDir);
     }
+
+    @Override
+    public SheetHistory getSheetHistory() { return sheetHistory; }
 
     @Override
     public ImageAssetStore getImageAssetStore() { return imageAssetStore; }

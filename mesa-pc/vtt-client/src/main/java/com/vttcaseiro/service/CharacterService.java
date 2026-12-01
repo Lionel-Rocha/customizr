@@ -3,6 +3,7 @@ package com.vttcaseiro.service;
 import com.vttcaseiro.app.Log;
 import com.vttcaseiro.character.CharacterSheet;
 import com.vttcaseiro.character.CharacterTrait;
+import com.vttcaseiro.library.SheetHistory;
 import com.vttcaseiro.repository.MesaRepository;
 
 import java.io.IOException;
@@ -61,6 +62,7 @@ public class CharacterService {
 
     /** Grava no arquivo {@code target} e, se ela mudou de nome, tira o arquivo antigo (so depois de gravar o novo). */
     private void write(CharacterSheet sheet, String current, String target) throws IOException {
+        repository.getSheetHistory().beforeSave(sheet, current);
         repository.saveCharacter(sheet, target);
         savedNames.put(sheet.getId(), target);
         openCharacters.put(sheet.getId(), sheet);
@@ -168,6 +170,8 @@ public class CharacterService {
     /** Apaga a ficha da mesa (o arquivo). Tokens ligados a ela ficam no mapa, so sem ficha. */
     public void delete(String name) throws IOException {
         if (name == null || !list().contains(name)) throw new IOException("Ficha não encontrada: " + name);
+        String id = idIn(name);
+        if (id != null) repository.getSheetHistory().keepNow(id, name); // da pra recuperar depois
         repository.deleteCharacter(name);
         savedNames.entrySet().removeIf(e -> {
             if (!name.equals(MesaRepository.fileNameOf(e.getValue()))) return false;
@@ -214,6 +218,7 @@ public class CharacterService {
 
     /** Apaga a copia local da ficha com esse id (o mestre escondeu dos jogadores). Devolve o nome, ou null. */
     public String removeById(String characterId) throws IOException {
+        repository.getSheetHistory().forget(characterId); // escondida: as versoes antigas tambem saem daqui
         Optional<CharacterSheet> s = findById(characterId);
         if (s.isEmpty()) return null;
         String saved = currentFile(characterId);
@@ -222,6 +227,51 @@ public class CharacterService {
         savedNames.remove(characterId);
         openCharacters.remove(characterId);
         return name;
+    }
+
+    /** Versoes guardadas da ficha, da mais nova pra mais velha. */
+    public List<SheetHistory.Version> versions(CharacterSheet sheet) {
+        return repository.getSheetHistory().versions(sheet.getId());
+    }
+
+    public CharacterSheet loadVersion(SheetHistory.Version version) throws IOException {
+        return repository.getSheetHistory().load(version);
+    }
+
+    /**
+     * Volta a ficha pra uma versao antiga (a de agora fica no historico). O nome, o dono e se ela esta escondida
+     * continuam como estao hoje. Devolve a ficha que passou a valer.
+     */
+    public CharacterSheet restore(CharacterSheet current, SheetHistory.Version version) throws IOException {
+        CharacterSheet old = loadVersion(version);
+        if (!old.getId().equals(current.getId())) throw new IOException("Esta versão é de outra ficha.");
+        repository.getSheetHistory().keepNow(current.getId(), currentFile(current.getId()));
+        old.setName(current.getName());
+        old.setPlayerName(current.getPlayerName());
+        old.setOwnerPlayerId(current.getOwnerPlayerId());
+        old.setHiddenFromPlayers(current.isHiddenFromPlayers());
+        save(old);
+        log.info("Ficha voltou pra uma versao antiga: " + old.getName());
+        return old;
+    }
+
+    /** Fichas apagadas que ainda dao pra recuperar. */
+    public List<SheetHistory.Deleted> deleted() {
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        for (String file : list()) {
+            String id = idIn(file);
+            if (id != null) existing.add(id);
+        }
+        return repository.getSheetHistory().deleted(existing);
+    }
+
+    /** Traz de volta uma ficha apagada. Se o nome ja tem dono, as duas ficam ("Lyra" e "Lyra 2"). */
+    public CharacterSheet recover(SheetHistory.Deleted deleted) throws IOException {
+        CharacterSheet sheet = loadVersion(deleted.version());
+        if (findById(sheet.getId()).isPresent()) throw new IOException("Essa ficha já está na mesa.");
+        storeFromNetwork(sheet);
+        log.info("Ficha recuperada: " + sheet.getName());
+        return sheet;
     }
 
     public List<String> list() {

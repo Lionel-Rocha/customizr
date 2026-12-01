@@ -59,6 +59,9 @@ public interface MesaRepository {
     /** Apaga o arquivo do monstro com esse nome (sem erro se nao existir). */
     void deleteMob(String name) throws IOException;
 
+    /** Versoes antigas das fichas desta mesa. */
+    com.vttcaseiro.library.SheetHistory getSheetHistory();
+
     /** Nome do arquivo que um nome de ficha/cena/monstro vira (acentos e simbolos viram "_"). As listas mostram isso. */
     static String fileNameOf(String name) {
         return com.vttcaseiro.library.LibraryStorage.safeFileName(name == null ? "" : name);

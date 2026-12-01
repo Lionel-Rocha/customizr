@@ -40,9 +40,9 @@ public final class AutoBackup {
         return mesaRoot.resolve(DIR);
     }
 
-    /** Entra no backup automatico? (fora: a propria pasta de backups e as imagens/sons) */
+    /** Entra no backup automatico? (fora: a propria pasta de backups, o historico das fichas e as imagens/sons) */
     static boolean included(String relative) {
-        return !relative.startsWith(DIR + "/") && !relative.startsWith("assets/") && !relative.endsWith(".part");
+        return !relative.startsWith(DIR + "/") && !relative.startsWith(SheetHistory.DIR + "/") && !relative.startsWith("assets/") && !relative.endsWith(".part");
     }
 
     /** Ultima mudanca em algum arquivo da mesa (sem contar backups e assets); 0 se nao tem nada. */

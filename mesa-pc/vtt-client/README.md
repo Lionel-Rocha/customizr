@@ -689,6 +689,19 @@ Depois de "Dano nos alvos", "Metade" ou "Curar" no cartao de uma rolagem, aparec
 "Dano aplicado: Goblin 12 → 4 PV" com o botao **Desfazer**, que volta os PV de antes. Ctrl+Z tambem desfaz. Vale pros
 tokens que voce mesmo mexeu (o pedido que vai pro mestre, o mestre e quem desfaz).
 
+### Historico das fichas
+
+O programa guarda sozinho as versoes antigas de cada ficha (pasta `historico-fichas` da mesa): no maximo uma a cada 5
+minutos, mais a primeira de cada vez que o programa abre e a de quando some muita coisa de uma vez. Ficam as 20 mais
+novas e a ultima de cada um dos ultimos 30 dias.
+
+- **Fichas > botao direito na ficha > "Versoes anteriores..."**: mostra o que muda (nivel, PV, atributos,
+  caracteristicas, magias, itens...) e volta pra versao escolhida. A de agora tambem fica guardada. O nome, o dono e se
+  ela esta escondida nao mudam. Na mesa online, so o dono e o mestre podem.
+- **Fichas > Mais > "Recuperar ficha apagada..."**: a ficha volta como estava, ainda ligada aos tokens dela.
+- Ficha que o mestre **esconde** some do computador dos outros jogadores com o historico junto.
+- O historico vai no backup completo (exportar mesa), mas nao no automatico.
+
 ### Cofre de personagens (levar a ficha pra qualquer mesa)
 
 Suas fichas guardadas no seu computador, fora das mesas: **Fichas > Mais > "Guardar ficha aberta no meu cofre"** (ou
