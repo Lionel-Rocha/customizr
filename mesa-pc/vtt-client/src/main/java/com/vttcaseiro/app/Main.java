@@ -5536,6 +5536,11 @@ public class Main extends Application {
         }
 
         @Override
+        public void announce(String text) {
+            Main.this.announce(text);
+        }
+
+        @Override
         public void pickClimate() {
             onWorldClimate();
         }

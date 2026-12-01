@@ -1,6 +1,7 @@
 package com.vttcaseiro.view;
 
 import com.vttcaseiro.model.Campaign;
+import com.vttcaseiro.model.DowntimeActivity;
 import com.vttcaseiro.model.ProgressTracker;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
@@ -60,8 +61,10 @@ public final class CampaignView {
         if (owner != null) stage.initOwner(owner);
         stage.setTitle(gm ? "Campanha (mestre)" : "Campanha");
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        // as abas sao refeitas quando algo muda: sem a animacao, o alto nao fica espremido a cada vez
+        tabs.setStyle("-fx-open-tab-animation: NONE; -fx-close-tab-animation: NONE;");
         rebuild();
-        Scene sc = new Scene(tabs, 900, 640);
+        Scene sc = new Scene(tabs, 1180, 680);
         stage.setScene(sc);
     }
 
@@ -105,6 +108,7 @@ public final class CampaignView {
                 new Tab("Linha do tempo", timelineTab()),
                 new Tab("Missões", adventuresTab()),
                 new Tab("Progresso", progressTab()),
+                new Tab("Entre aventuras", downtimeTab()),
                 new Tab("Próxima sessão", nextSessionTab()),
                 new Tab("Sessões", sessionsTab()));
         if (gm) {
@@ -1009,6 +1013,156 @@ public final class CampaignView {
         return box;
     }
 
+    // ================================================================ Entre aventuras
+
+    private boolean downtimeMovesCalendar = true;
+
+    private Node downtimeTab() {
+        Node list = masterDetail(data.getDowntime(),
+                a -> eye(a.visible) + (a.character.isBlank() ? "" : a.character + ": ")
+                        + (a.title.isBlank() ? a.kind : a.title) + "  •  " + a.progressText(),
+                this::downtimeEditor, DowntimeActivity::new, "Atividade", "Nenhuma atividade entre aventuras.");
+        if (!gm) return list;
+        javafx.scene.control.Spinner<Integer> days = number(1, DowntimeActivity.MAX_DAYS, 7, v -> { }, () -> { });
+        days.setId("downtimeDays");
+        CheckBox calendar = new CheckBox("Andar o calendário junto");
+        calendar.setSelected(downtimeMovesCalendar);
+        calendar.selectedProperty().addListener((o, a, b) -> downtimeMovesCalendar = b);
+        Button pass = new Button("Passar os dias pra todos");
+        pass.setId("downtimePass");
+        pass.setOnAction(e -> passDowntime(days.getValue()));
+        HBox bar = new HBox(8, new Label("Dias"), days, pass, calendar);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(10, 10, 0, 10));
+        VBox all = new VBox(bar, list);
+        VBox.setVgrow(list, Priority.ALWAYS);
+        return all;
+    }
+
+    private void passDowntime(int days) {
+        List<DowntimeActivity> ended = DowntimeActivity.pass(data.getDowntime(), days);
+        Campaign.Calendar c = data.getCalendar();
+        long from = c.absoluteMinute();
+        if (downtimeMovesCalendar) c.advanceMinutes(days * 1440L);
+        changed();
+        if (actions != null) {
+            for (DowntimeActivity a : ended) {
+                if (a.visible) actions.announce((a.character.isBlank() ? "" : a.character + ": ") + "terminou "
+                        + (a.title.isBlank() ? a.kind.toLowerCase() : "\"" + a.title + "\"") + ".");
+            }
+            if (downtimeMovesCalendar) actions.timeAdvanced(from, c.absoluteMinute());
+        }
+        reloadKeepingTab();
+    }
+
+    private Node downtimeEditor(DowntimeActivity a, Runnable refresh) {
+        VBox box = new VBox(8);
+        if (!gm) {
+            box.getChildren().addAll(title((a.character.isBlank() ? "" : a.character + ": ") + (a.title.isBlank() ? a.kind : a.title)),
+                    new Label(a.kind + "  •  " + a.progressText() + (a.getCost() > 0 ? "  •  " + num(a.getCost()) + " PO" : "")));
+            if (!a.description.isBlank()) box.getChildren().add(area(a.description, "", 3, v -> { }));
+            if (!a.result.isBlank()) box.getChildren().addAll(title("Resultado"), area(a.result, "", 4, v -> { }));
+            return box;
+        }
+        GridPane g = grid();
+        g.setHgap(8);
+        g.setVgap(6);
+        ComboBox<String> who = new ComboBox<>();
+        who.setEditable(true);
+        data.getPlayers().stream().map(p -> p.character.isBlank() ? p.player : p.character).filter(n -> !n.isBlank())
+                .distinct().forEach(who.getItems()::add);
+        who.getEditor().setText(a.character);
+        who.getEditor().textProperty().addListener((o, x, v) -> {
+            a.character = v == null ? "" : v;
+            refresh.run();
+            changed();
+        });
+        ComboBox<String> kind = new ComboBox<>();
+        kind.getItems().addAll(DowntimeActivity.KINDS);
+        kind.setValue(a.kind);
+        kind.valueProperty().addListener((o, x, v) -> {
+            a.kind = v;
+            refresh.run();
+            changed();
+        });
+        javafx.scene.control.Spinner<Integer> done = number(0, DowntimeActivity.MAX_DAYS, a.getDone(), a::setDone, () -> {
+            refresh.run();
+            changed();
+        });
+        javafx.scene.control.Spinner<Integer> days = number(1, DowntimeActivity.MAX_DAYS, a.getDays(), a::setDays, () -> {
+            refresh.run();
+            changed();
+        });
+        TextField cost = field(num(a.getCost()), v -> {
+            try {
+                a.setCost(Double.parseDouble(v.trim().replace(',', '.')));
+            } catch (NumberFormatException ignored) {
+                // digitando
+            }
+        });
+        cost.setId("downtimeCost");
+        g.addRow(0, new Label("Personagem"), who);
+        g.addRow(1, new Label("Tipo"), kind);
+        g.addRow(2, new Label("O quê"), field(a.title, v -> {
+            a.title = v;
+            refresh.run();
+        }));
+        g.addRow(3, new Label("Dias que leva"), days);
+        g.addRow(4, new Label("Dias já feitos"), done);
+        g.addRow(5, new Label("Custo (PO)"), cost);
+        Consumer<DowntimeActivity.Craft> use = c -> {
+            kind.setValue("Fabricação");
+            days.getValueFactory().setValue(c.days());
+            cost.setText(num(c.cost()));
+        };
+        javafx.scene.control.MenuButton craft = new javafx.scene.control.MenuButton("Calcular fabricação (5e)");
+        javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem("Item comum, pelo preço...");
+        item.setOnAction(e -> askNumber("Fabricar item", "Preço de compra (PO):").ifPresent(price ->
+                askNumber("Fabricar item", "Quantas pessoas trabalham nele:").ifPresent(people ->
+                        use.accept(DowntimeActivity.craftItem(price, (int) Math.max(1, Math.min(100, people)))))));
+        javafx.scene.control.MenuItem potion = new javafx.scene.control.MenuItem("Potion of Healing");
+        potion.setOnAction(e -> use.accept(DowntimeActivity.healingPotion()));
+        javafx.scene.control.Menu scrolls = new javafx.scene.control.Menu("Spell Scroll");
+        for (int i = 0; i <= 9; i++) {
+            int level = i;
+            javafx.scene.control.MenuItem m = new javafx.scene.control.MenuItem(i == 0 ? "Cantrip" : "Nível " + i);
+            m.setOnAction(e -> use.accept(DowntimeActivity.scroll(level)));
+            scrolls.getItems().add(m);
+        }
+        craft.getItems().addAll(item, potion, scrolls);
+        craft.setTooltip(new javafx.scene.control.Tooltip("Preenche dias e custo. Ferramentas e proficiência quem confere é o mestre."));
+        Label paid = muted("");
+        Button pay = new Button("Lançar custo no ouro");
+        pay.setId("downtimePay");
+        pay.setTooltip(new javafx.scene.control.Tooltip("Desconta no ouro da aba Jogadores (a ficha não muda)."));
+        pay.setDisable(a.paid);
+        if (a.paid) paid.setText("Custo já lançado.");
+        pay.setOnAction(e -> {
+            if (a.pay(data, today())) {
+                pay.setDisable(true);
+                paid.setText("Custo lançado na aba Jogadores.");
+                changed();
+            } else {
+                paid.setText(a.getCost() <= 0 ? "Ponha um custo primeiro."
+                        : "Não achei um só jogador com esse nome na aba Jogadores.");
+            }
+        });
+        CheckBox paused = new CheckBox("Parada (não anda quando os dias passam)");
+        paused.setSelected(a.paused);
+        paused.selectedProperty().addListener((o, x, v) -> {
+            a.paused = v;
+            refresh.run();
+            changed();
+        });
+        HBox money = new HBox(8, craft, pay);
+        box.getChildren().addAll(g, money, paid, paused,
+                title("Descrição"), area(a.description, "como ele está fazendo isso", 3, v -> a.description = v),
+                title("Resultado (os jogadores veem, se estiver visível)"), area(a.result, "o que conseguiu no fim", 3, v -> a.result = v),
+                title("Anotações do mestre"), area(a.gmNotes, "complicações, segredos...", 3, v -> a.gmNotes = v),
+                visibleBox(a.visible, v -> a.visible = v, refresh));
+        return box;
+    }
+
     // ================================================================ Progresso (relogios e desafios)
 
     private ProgressPanel.Actions progressActions;
@@ -1258,6 +1412,10 @@ public final class CampaignView {
 
         /** Liga no mapa o efeito que combina com esse tempo (ou desliga, com ceu limpo). */
         default void weatherToMap(Campaign.Calendar.DayWeather weather) {
+        }
+
+        /** Avisa no chat da mesa. */
+        default void announce(String text) {
         }
 
         /** Escolher um lugar de um mundo do Azgaar pra usar o clima dele. */

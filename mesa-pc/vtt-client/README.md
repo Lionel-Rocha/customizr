@@ -423,6 +423,18 @@ mestre avanca pelo painel do mapa ou pela Campanha, e da pra voltar ou desfazer.
 dois aparecem no chat (dos escondidos, so pro mestre). O programa nao rola nada sozinho: quem marca o resultado e o mestre.
 Cabem 4 em cima do mapa (menos numa tela pequena do navegador); todos ficam na Campanha (ou no cartao "Progresso" do navegador).
 
+### Entre aventuras
+
+**Campanha > Entre aventuras** acompanha treino, pesquisa, fabricacao, trabalho e outras atividades de cada personagem:
+quantos dias leva, quantos ja foram, quanto custa e o resultado (quem escreve e o mestre; nada e sorteado).
+
+- **Passar os dias pra todos** avanca todas as que nao estao paradas e, se quiser, o calendario junto. As visiveis que
+  terminam aparecem no chat.
+- **Calcular fabricacao (5e)** preenche dias e custo de um item comum, de uma Potion of Healing ou de um Spell Scroll
+  (SRD 5.2.1). Ferramentas e proficiencia quem confere e o mestre.
+- **Lancar custo no ouro** desconta uma vez no ouro da aba Jogadores (a ficha nao muda).
+- Jogadores so veem as visiveis, sem as anotacoes do mestre (no navegador, o cartao "Entre aventuras").
+
 ### Modelos de ficha (PDF editavel)
 
 Qualquer ficha em PDF **preenchivel** (a oficial do seu sistema: Old Dragon, Tormenta, 5e, o que for) vira um

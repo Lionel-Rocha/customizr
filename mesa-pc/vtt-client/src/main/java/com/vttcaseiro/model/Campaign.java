@@ -479,6 +479,7 @@ public class Campaign {
     /** Datas da proxima sessao e quem pode (todos veem). */
     private SessionPlan nextSession = new SessionPlan();
     private List<ProgressTracker> progress = new ArrayList<>();
+    private List<DowntimeActivity> downtime = new ArrayList<>();
     private Calendar calendar = new Calendar();
     private List<Npc> npcs = new ArrayList<>();
     private List<Faction> factions = new ArrayList<>();
@@ -510,6 +511,7 @@ public class Campaign {
     public List<Adventure> getAdventures() { return adventures == null ? adventures = new ArrayList<>() : adventures; }
     public SessionPlan getNextSession() { return nextSession == null ? nextSession = new SessionPlan() : nextSession; }
     public List<ProgressTracker> getProgress() { return progress == null ? progress = new ArrayList<>() : progress; }
+    public List<DowntimeActivity> getDowntime() { return downtime == null ? downtime = new ArrayList<>() : downtime; }
     public List<SessionLog> getSessions() { return sessions == null ? sessions = new ArrayList<>() : sessions; }
     public String getGmNotes() { return gmNotes == null ? "" : gmNotes; }
     public void setGmNotes(String notes) { this.gmNotes = clip(notes); }
@@ -563,6 +565,8 @@ public class Campaign {
         c.getAdventures().removeIf(a -> !a.visible);
         c.getAdventures().forEach(a -> a.gmNotes = "");
         c.getSessions().removeIf(s -> !s.visible);
+        c.getDowntime().removeIf(d -> !d.visible);
+        c.getDowntime().forEach(d -> d.gmNotes = "");
         c.getProgress().removeIf(t -> !t.visible);
         c.getProgress().forEach(ProgressTracker::hideSecrets);
         if (!c.getCalendar().visible) {
@@ -623,6 +627,8 @@ public class Campaign {
         }
         for (SessionLog s : getSessions()) s.summary = clip(s.summary);
         getNextSession().sanitize();
+        trim(getDowntime());
+        getDowntime().forEach(DowntimeActivity::sanitize);
         trim(getProgress());
         getProgress().forEach(ProgressTracker::sanitize);
         trim(getParcels());

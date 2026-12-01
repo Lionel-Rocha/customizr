@@ -275,6 +275,7 @@
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
         </div>
         <div class="card" id="progressCard" hidden><h3>PROGRESSO</h3><div id="progress"></div></div>
+        <div class="card" id="downtimeCard" hidden><h3>ENTRE AVENTURAS</h3><div id="downtime"></div></div>
         <div class="card" id="planCard" hidden><h3>PRÓXIMA SESSÃO</h3><div id="plan"></div></div>
         <div class="card"><h3>NA MESA</h3><div id="players"></div></div>
         <div class="card"><h3>DICAS</h3><div class="muted">
@@ -470,7 +471,8 @@ function handle(m) {
     case 'poll': renderPoll(m); break;
     case 'campaign_sync':
       S.plan = m.campaign && m.campaign.nextSession; renderPlan();
-      S.progress = (m.campaign && m.campaign.progress) || []; renderProgress(); break;
+      S.progress = (m.campaign && m.campaign.progress) || []; renderProgress();
+      renderDowntime((m.campaign && m.campaign.downtime) || []); break;
     case 'shops_sync': S.shops = m.shops || []; renderShops(); break;
     case 'handout_sync': {
       const isNew = !S.handouts[m.handout.id]; S.handouts[m.handout.id] = m.handout;
@@ -1879,6 +1881,15 @@ function progressRow(t, full) {
   if (full && t.description) info.append(el('div', { style: 'white-space:pre-wrap' }, t.description));
   row.append(info);
   return row;
+}
+function renderDowntime(list) {
+  $('downtimeCard').hidden = !list.length;
+  $('downtime').replaceChildren(...list.map(a => {
+    const out = el('div', { style: 'margin:6px 0' }, el('b', {}, (a.character ? a.character + ': ' : '') + (a.title || a.kind)));
+    out.append(el('div', { class: 'muted' }, a.done + ' de ' + a.days + ' dias' + (a.done >= a.days ? ' · pronto' : a.paused ? ' · parada' : '')));
+    if (a.result) out.append(el('div', { style: 'white-space:pre-wrap' }, a.result));
+    return out;
+  }));
 }
 function renderProgress() {
   const all = S.progress || [], map = all.filter(t => t.onMap);
