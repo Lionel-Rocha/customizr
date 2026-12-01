@@ -15,7 +15,13 @@ import java.util.UUID;
  * So o mestre ve as zonas; o servidor nem manda pro jogador, a nao ser as marcadas como visiveis (o terreno
  * dificil nasce visivel).
  */
-public class MapZone {
+public class MapZone implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     public static final String TRAP = "armadilha";
     public static final String PORTAL = "portal";
     public static final String DAMAGE = "dano";
@@ -42,6 +48,11 @@ public class MapZone {
     private boolean halfOnSave = true;
     /** Portal: nome da cena da mesa pra onde leva. */
     private String targetScene;
+    /** Portal/escada pra outro andar desta cena (null = nao muda de andar). */
+    private Integer targetFloor;
+
+    public Integer getTargetFloor() { return targetFloor; }
+    public void setTargetFloor(Integer floor) { this.targetFloor = floor == null || floor < 0 ? null : floor; }
     /** Aviso (e texto extra das outras): o que aparece. */
     private String text = "";
     /** Aviso: manda o texto tambem pro jogador que entrou. */

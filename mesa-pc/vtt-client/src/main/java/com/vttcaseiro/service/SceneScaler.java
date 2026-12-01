@@ -55,7 +55,10 @@ public final class SceneScaler {
             }
             d.setPoints(pts);
         }
-        scaleFog(scene, cell, newW, newH, sx, sy);
+        scaleFog(scene, scene.getFog(), cell, newW, newH, sx, sy);
+        for (SceneModel.Floor f : scene.getFloors()) {
+            if (f.id != 0) scaleFog(scene, scene.fogAt(f.id), cell, newW, newH, sx, sy);
+        }
     }
 
     private static double keep(double v, double max) {
@@ -63,8 +66,7 @@ public final class SceneScaler {
     }
 
     /** Cada casa nova fica revelada se o lugar dela no desenho ja estava. */
-    private static void scaleFog(SceneModel scene, double cell, double newW, double newH, double sx, double sy) {
-        Fog fog = scene.getFog();
+    private static void scaleFog(SceneModel scene, Fog fog, double cell, double newW, double newH, double sx, double sy) {
         if (fog == null || fog.revealedCount() == 0 || scene.getGrid().isHex()) return; // hexagono: fica como esta
         int cols = (int) Math.min(2000, Math.ceil(newW / cell)), rows = (int) Math.min(2000, Math.ceil(newH / cell));
         List<int[]> open = new ArrayList<>();

@@ -6,7 +6,13 @@ import java.util.UUID;
  * Luz fixa no mapa (tocha na parede, fogueira, vitral, lustre): luz plena ate um raio e penumbra alem dele, como as
  * fontes do Livro do Jogador 2024. Liga e apaga. So o mestre poe e mexe; o jogador ve so a luz.
  */
-public class MapLight {
+public class MapLight implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     public static final int MAX_FEET = 1000;
 
     private String id = UUID.randomUUID().toString();

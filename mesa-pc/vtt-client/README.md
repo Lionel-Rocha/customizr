@@ -433,6 +433,24 @@ depois tambem ve. Cada um pode esconder so pra si, e qualquer mestre encerra.
 - Encerrar volta a musica em loop que tocava antes (uma lista em sequencia e parada e nao volta). Se o mestre trocou a
   musica no meio, fica a que ele escolheu. Pelo navegador, encerrar a cena nao mexe na musica.
 
+### Andares na mesma cena
+
+Clique no nome da cena atual (no alto) > **Andares...** (ou em "Configurar cena"): ate 10 andares com o mesmo tamanho, a
+mesma grade e o mesmo combate. Cada um tem a sua imagem, paredes, luzes, objetos, pins, zonas, desenhos e neblina. Cenas
+sem andares continuam iguais.
+
+- O mestre troca de andar nos botoes da direita do mapa, e o que ele poe no mapa fica no andar da tela. **Botao direito no
+  token > Levar pro andar** move o token (ou todos os escolhidos).
+- **Escada**: crie uma zona de portal e escolha o **Andar**. Quem entra vai pro outro andar, no mesmo lugar (no programa de
+  quem hospeda, com essa cena aberta).
+- **Cada jogador ve o andar do token dele** (com tokens em varios andares, ele escolhe). Quem nao tem token ou so assiste
+  acompanha a maior parte do grupo. O servidor nao manda os tokens dos outros andares, e o jogador nao troca o proprio
+  andar. A TV so segue o mestre onde ha jogadores.
+- Paredes, luz, visao, auras, areas, terreno dificil e zonas valem so no proprio andar. A cor da luz da cena (clara,
+  penumbra ou escura) vale pra todos. Limpar paredes e neblina vale so no andar da tela; "apagar todos os desenhos" vale
+  pra cena toda, e os pings aparecem em todos os andares.
+- Os nomes e as imagens dos andares vao pro computador de todos, como a imagem do mapa, mas so aparecem pra quem esta la.
+
 ### Invocacoes e transformacoes
 
 Botao direito num token (so o mestre):

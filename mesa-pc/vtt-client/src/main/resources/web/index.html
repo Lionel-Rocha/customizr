@@ -97,6 +97,11 @@
     border: 2px solid var(--gold); border-radius: 14px; padding: 20px; text-align: center; font-size: 18px; font-weight: 700; z-index: 8; }
   #pauseBanner[hidden] { display: none; }
   #pauseBanner button { margin-top: 12px; }
+  #floorBar { position: absolute; right: 10px; top: 56px; display: flex; flex-direction: column; gap: 4px; z-index: 4; max-width: 40%;
+    background: #211915EE; border: 1px solid var(--border); border-radius: 10px; padding: 5px; }
+  #floorBar[hidden] { display: none; }
+  #floorBar button { padding: 4px 8px; font-size: 13px; overflow-wrap: anywhere; }
+  #floorBar button.on { border-color: var(--gold); color: var(--gold2); font-weight: 700; }
   /* so pra ver: os toques passam direto pro mapa */
   #mapProgress { position: absolute; right: 10px; bottom: 70px; max-width: min(240px, 55%); max-height: 45%; overflow: hidden;
     background: #211915EE; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; z-index: 4; pointer-events: none; }
@@ -218,6 +223,7 @@
       <div id="pinCard" class="hidden"></div>
       <div id="camBanner" class="hidden">O mestre está guiando a câmera</div>
       <div id="reconnectBanner" class="hidden"></div>
+      <div id="floorBar" hidden></div>
       <div id="mapProgress" hidden></div>
       <div id="story" hidden></div>
       <div id="pauseBanner" role="alert" hidden><div>Pausa. Vamos parar um pouco. Ninguém precisa explicar o motivo.</div>
@@ -482,7 +488,13 @@ function handle(m) {
       if (m.character && m.character.id) { m.character.__derived = m.derived; S.sheets[m.character.id] = m.character; renderSheet(); renderActionBar(); renderShops(); markDirty(); }
       break;
     case 'encounter_sync': S.encounter = m.encounter; if (S.scene) S.scene.encounter = m.encounter; renderEncounter(); markDirty(); break;
-    case 'fog_sync': if (S.scene) { S.scene.fog = m.fog; markDirty(); } break;
+    case 'fog_sync':
+      if (S.scene) {
+        if (m.fog && m.fog.floor) S.scene.floorFogs = (S.scene.floorFogs || []).filter(f => f.floor !== m.fog.floor).concat([m.fog]);
+        else S.scene.fog = m.fog;
+        markDirty();
+      }
+      break;
     case 'objects_sync': if (S.scene) { S.scene.objects = m.objects || []; markDirty(); } break;
     case 'pins_sync': if (S.scene) { S.scene.pins = m.pins || []; if (S.openPin && !S.scene.pins.some(p => p.id === S.openPin)) closePinCard(); markDirty(); } break;
     case 'walls_sync': if (S.scene) { S.scene.walls = m.walls || []; if (m.visionOn != null) S.scene.visionEnabled = m.visionOn; if (m.sceneDark != null) S.scene.dark = m.sceneDark; markDirty(); } break;
@@ -602,6 +614,43 @@ function animateDice(detail) {
   animateDice.h = setTimeout(() => { box.style.transition = 'opacity .6s'; box.style.opacity = 0; }, 2600);
 }
 
+// Andares (a mesma conta do FloorRules do programa): cada um ve o andar dos tokens dele; sem token, o da maior parte do grupo
+function floors() { const f = (S.scene && S.scene.floors) || []; return f.length > 1 ? f : []; }
+function floorOf(x) { const f = x.floor || 0; return floors().some(k => k.id === f) ? f : 0; }
+function myFloors() {
+  const all = floors();
+  if (!all.length) return [0];
+  if (S.gm) return all.map(f => f.id).sort((a, b) => a - b);
+  const seen = S.scene.tokens.filter(t => !t.hiddenFromPlayers);
+  const mine = S.spectator ? [] : seen.filter(isMine).map(floorOf);
+  if (mine.length) return [...new Set(mine)].sort((a, b) => a - b);
+  const count = {};
+  for (const t of seen) if (t.ownerId || t.characterSheetId) count[floorOf(t)] = (count[floorOf(t)] || 0) + 1;
+  let best = 0, most = 0;
+  for (const f of Object.keys(count).map(Number).sort((a, b) => a - b)) if (count[f] > most) { most = count[f]; best = f; }
+  return [best];
+}
+function viewFloor() {
+  if (!floors().length) return 0;
+  const can = myFloors();
+  if (!can.includes(S.floor)) S.floor = can[0];
+  return S.floor;
+}
+function onFloor(list) {
+  if (!floors().length) return list || [];
+  const f = viewFloor();
+  return (list || []).filter(x => floorOf(x) === f);
+}
+function renderFloors() {
+  const can = floors().length ? myFloors() : [], now = viewFloor();
+  const list = floors().filter(f => can.includes(f.id)).reverse(); // o de cima em cima
+  const key = JSON.stringify([now, list.map(f => [f.id, f.name])]);
+  if (key === S.floorsKey) return;
+  S.floorsKey = key;
+  $('floorBar').hidden = list.length < 2;
+  $('floorBar').replaceChildren(...list.map(f => el('button', { class: f.id === now ? 'on' : '',
+    onclick: () => { S.floor = f.id; markDirty(); } }, f.name || 'Andar ' + f.id)));
+}
 function token(id) { return S.scene ? S.scene.tokens.find(t => t.id === id) : null; }
 function upsertToken(t) {
   if (!S.scene || !t) return;
@@ -657,7 +706,7 @@ function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 function blocked(ax, ay, bx, by) {
-  return (S.scene.walls || []).some(w => (!w.door || !w.open) && crosses(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2));
+  return onFloor(S.scene.walls).some(w => (!w.door || !w.open) && crosses(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2));
 }
 // Grade hexagonal ("em pe"): mesma conta do GridSettings do programa.
 function hexCenter(g, q, r) {
@@ -710,7 +759,7 @@ function cellsBetween(x1, y1, x2, y2) {
 }
 /** Casas a mais por terreno dificil na linha reta (cada casa dentro de uma zona de terreno conta em dobro). */
 function terrainExtra(x1, y1, x2, y2, cells) {
-  const terr = ((S.scene && S.scene.zones) || []).filter(zn => zn.kind === 'terreno');
+  const terr = (S.scene ? onFloor(S.scene.zones) : []).filter(zn => zn.kind === 'terreno');
   if (!terr.length || cells <= 0) return 0;
   let extra = 0;
   for (let i = 1; i <= cells; i++) {
@@ -748,20 +797,20 @@ function centerOf(t) { const c = cell(); return [t.x + c * (t.widthCells || 1) /
  */
 function computeVision(w, h) {
   if (!S.scene || !S.scene.visionEnabled || S.gm) return null;
-  const sc = S.scene, walls = sc.walls || [];
+  const sc = S.scene, walls = onFloor(sc.walls);
   const ambient = sc.dark ? 'dark' : sc.dim ? 'dim' : 'bright';
   const sources = [];
-  for (const t of sc.tokens) {
+  for (const t of onFloor(sc.tokens)) {
     const reach = (t.lightFeet || 0) + (t.dimLightFeet || 0); if (reach <= 0) continue;
     const [cx, cy] = centerOf(t);
     sources.push({ cx, cy, poly: visionPolygon(cx, cy, walls, w, h), bright: feetToPx(t.lightFeet || 0), reach: feetToPx(reach) });
   }
-  for (const l of sc.lights || []) {
+  for (const l of onFloor(sc.lights)) {
     if (l.on === false) continue;
     const reach = (l.brightFeet || 0) + (l.dimFeet || 0); if (reach <= 0) continue;
     sources.push({ cx: l.x, cy: l.y, poly: visionPolygon(l.x, l.y, walls, w, h), bright: feetToPx(l.brightFeet || 0), reach: feetToPx(reach) });
   }
-  const viewers = sc.tokens.filter(isMine).map(t => {
+  const viewers = onFloor(sc.tokens).filter(isMine).map(t => {
     const [cx, cy] = centerOf(t);
     return { t, cx, cy, poly: visionPolygon(cx, cy, walls, w, h), dv: feetToPx(t.visionFeet || 0),
              sense: feetToPx(Math.max(t.truesightFeet || 0, t.blindsightFeet || 0)) };
@@ -852,15 +901,18 @@ function render(now) {
   if (!S.scene) return;
   const sc = S.scene, c = cell();
   const bg = image(sc, sc.backgroundImageAssetId, sc.backgroundImageData);
+  renderFloors();
+  const floorNow = viewFloor(), floorInfo = floors().find(f => f.id === floorNow);
+  const pic = floorNow === 0 ? bg : image(sc, floorInfo && floorInfo.imageAssetId, null);
   if (bg) { worldW = bg.naturalWidth; worldH = bg.naturalHeight; } else { worldW = c * 30; worldH = c * 20; }
   if (!S.view.init) { centerView(); S.view.init = true; }
   const z = S.view.zoom;
   ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * S.view.tx, dpr * S.view.ty);
 
-  if (bg) ctx.drawImage(bg, 0, 0); else { ctx.fillStyle = '#261D18'; ctx.fillRect(0, 0, worldW, worldH); }
+  if (pic) ctx.drawImage(pic, 0, 0, worldW, worldH); else { ctx.fillStyle = '#261D18'; ctx.fillRect(0, 0, worldW, worldH); }
   const g = sc.grid || {};
   // Objetos soltos (moveis, arvores...) por cima do fundo, embaixo da grade/desenhos/tokens
-  for (const o of sc.objects || []) {
+  for (const o of onFloor(sc.objects)) {
     const im = image(sc, o.assetId, null); if (!im) continue;
     ctx.save(); ctx.translate(o.x + o.width / 2, o.y + o.height / 2);
     if (o.rotation) ctx.rotate(o.rotation * Math.PI / 180);
@@ -881,7 +933,7 @@ function render(now) {
     ctx.stroke();
   }
   // Desenhos
-  for (const d of sc.drawings || []) {
+  for (const d of onFloor(sc.drawings)) {
     const p = d.points || []; if (p.length < 2) continue;
     ctx.strokeStyle = ctx.fillStyle = d.color || '#E2483F';
     if (d.kind === 'text') { ctx.font = 'bold 16px Segoe UI, sans-serif'; ctx.shadowColor = '#000'; ctx.shadowBlur = 3; ctx.fillText(d.text || '', p[0], p[1] - 4); ctx.shadowBlur = 0; continue; }
@@ -906,14 +958,14 @@ function render(now) {
   }
   // Zonas que o mestre deixou visiveis (terreno dificil, area marcada)
   const ZONE_COLORS = { armadilha: '#E8A23E', portal: '#5B9BEF', dano: '#E5534B', terreno: '#B08850', aviso: '#3FB968', som: '#B07CE8' };
-  for (const zn of sc.zones || []) {
+  for (const zn of onFloor(sc.zones)) {
     const col = ZONE_COLORS[zn.kind] || '#B08850';
     ctx.save(); ctx.fillStyle = col + '29'; ctx.fillRect(zn.x, zn.y, zn.width, zn.height);
     ctx.strokeStyle = col; ctx.lineWidth = 2 / z; ctx.setLineDash(zn.kind === 'terreno' ? [2 / z, 5 / z] : [8 / z, 5 / z]);
     ctx.strokeRect(zn.x, zn.y, zn.width, zn.height); ctx.restore();
   }
   // Portas (o jogador nao ve as paredes, so as portas)
-  for (const w of sc.walls || []) {
+  for (const w of onFloor(sc.walls)) {
     if (!w.door) continue;
     ctx.strokeStyle = w.open ? '#3FBE6E' : '#E0A040'; ctx.lineWidth = 6; ctx.setLineDash(w.open ? [8, 8] : []);
     ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke(); ctx.setLineDash([]);
@@ -922,7 +974,8 @@ function render(now) {
   S.lastVision = vis;
   // Memoria do explorado: casa cujo centro ja foi visto fica em penumbra (por cena).
   if (vis) {
-    if (S.exploredScene !== sc.name) { S.explored = new Set(); S.exploredScene = sc.name; }
+    if (S.exploredScene !== sc.name) { S.exploredBy = {}; S.exploredScene = sc.name; }
+    S.explored = S.exploredBy[floorNow] = S.exploredBy[floorNow] || new Set();
     if (g.type === 'hex') {
       for (const [q, r] of hexesCovering(g, worldW, worldH)) { const [hx, hy] = hexCenter(g, q, r); if (canSee(vis, hx, hy)) S.explored.add(q + ',' + r); }
     } else for (let col = 0; col * c < worldW; col++) for (let row = 0; row * c < worldH; row++) {
@@ -930,7 +983,7 @@ function render(now) {
     }
   }
   // Tokens (empilhados pela camada: maior por cima)
-  const stacked = sc.tokens.map((t, i) => [t, i]).sort((a, b) => ((a[0].layer || 0) - (b[0].layer || 0)) || (a[1] - b[1])).map(p => p[0]);
+  const stacked = onFloor(sc.tokens).map((t, i) => [t, i]).sort((a, b) => ((a[0].layer || 0) - (b[0].layer || 0)) || (a[1] - b[1])).map(p => p[0]);
   for (const t of stacked) {
     const mine = isMine(t), [cx, cy] = centerOf(t);
     if (!mine && !canSeeToken(vis, t)) continue;
@@ -1016,7 +1069,7 @@ function render(now) {
     }
   }
   // Neblina manual do mestre
-  const fog = sc.fog;
+  const fog = floorNow === 0 ? sc.fog : (sc.floorFogs || []).find(f => f.floor === floorNow);
   if (fog && fog.enabled) {
     const rev = new Set(fog.revealed || []);
     ctx.fillStyle = '#0B0C0E';
@@ -1069,7 +1122,7 @@ function render(now) {
   for (const id of [...S.targets]) if (!token(id)) S.targets.delete(id);
   $('targetsInfo').textContent = S.targets.size ? 'Alvos: ' + [...S.targets].map(id => (token(id) || {}).name).join(', ') : '';
   // Pins (pontos de informacao): mesmo tamanho na tela com qualquer zoom
-  for (const pin of sc.pins || []) {
+  for (const pin of onFloor(sc.pins)) {
     if (pin.hidden && !S.gm || !pinShown(pin)) continue;
     if (pin.kind === 'rotulo') { drawMapLabel(pin); continue; }
     const k = pinScale(pin) / z;
@@ -1217,7 +1270,7 @@ for (const [id, tool] of [['btnRuler', 'ruler'], ['btnPen', 'pen'], ['btnText', 
 }
 // Procurar lugar: os pins e rotulos que voce ve (sem acento nem maiuscula); escolher leva a tela ate la e marca um ping
 function fold(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
-function visiblePlaces() { return ((S.scene && S.scene.pins) || []).filter(p => (S.gm || !p.hidden) && p.title); }
+function visiblePlaces() { return (S.scene ? onFloor(S.scene.pins) : []).filter(p => (S.gm || !p.hidden) && p.title); }
 function refreshPlaceList() {
   const list = $('placeList'); list.replaceChildren();
   const seen = new Set();
@@ -1239,13 +1292,13 @@ $('placeSearch').addEventListener('change', e => goToPlace(e.target.value));
 $('placeSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); goToPlace(e.target.value); } });
 function newId() { return 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 function sendDrawing(d) {
-  const drawing = Object.assign({ id: newId(), color: $('drawColor').value.toUpperCase(), width: 3, ownerId: S.me.id }, d);
+  const drawing = Object.assign({ id: newId(), color: $('drawColor').value.toUpperCase(), width: 3, ownerId: S.me.id, floor: viewFloor() }, d);
   S.scene.drawings = (S.scene.drawings || []).concat([drawing]);
   send({ type: 'drawing_add', drawing }); markDirty();
 }
 function drawingNear(x, y) {
   let best = null, bd = 12 / S.view.zoom;
-  for (const d of S.scene.drawings || []) {
+  for (const d of onFloor(S.scene.drawings)) {
     const p = d.points || []; let dist = Infinity;
     const seg = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1, len = dx * dx + dy * dy;
       const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / len)); return Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy)); };
@@ -1294,7 +1347,7 @@ function toWorld(ev) {
 function tokenAt(x, y) {
   if (!S.scene) return null; const c = cell();
   let best = null, bestKey = null;
-  S.scene.tokens.forEach((t, i) => { // o de cima (maior camada; empate, o ultimo) ganha o toque
+  onFloor(S.scene.tokens).forEach((t, i) => { // o de cima (maior camada; empate, o ultimo) ganha o toque
     if (!(x >= t.x && x <= t.x + c * (t.widthCells || 1) && y >= t.y && y <= t.y + c * (t.heightCells || 1))) return;
     const key = [(t.layer || 0), i];
     if (!bestKey || key[0] > bestKey[0] || (key[0] === bestKey[0] && key[1] > bestKey[1])) { best = t; bestKey = key; }
@@ -1304,7 +1357,7 @@ function tokenAt(x, y) {
 function doorAt(x, y) {
   if (!S.scene) return null;
   let best = null, bd = 10 / S.view.zoom;
-  for (const w of S.scene.walls || []) {
+  for (const w of onFloor(S.scene.walls)) {
     if (!w.door) continue;
     const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = dx * dx + dy * dy;
     const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((x - w.x1) * dx + (y - w.y1) * dy) / len));
@@ -1366,7 +1419,7 @@ function renderPinView() {
   };
   const mark = () => $('pinView').classList.toggle('filtering', PINV.off.size > 0);
   const count = {};
-  for (const p of (S.scene && S.scene.pins) || []) if (S.gm || !p.hidden) count[pinKind(p)] = (count[pinKind(p)] || 0) + 1;
+  for (const p of S.scene ? onFloor(S.scene.pins) : []) if (S.gm || !p.hidden) count[pinKind(p)] = (count[pinKind(p)] || 0) + 1;
   const kinds = Object.keys(PIN_KINDS).filter(k => count[k] || PINV.off.has(k));
   const all = el('button', {}, 'Todos'), none = el('button', {}, 'Nenhum');
   all.onclick = () => { PINV.off.clear(); mark(); renderPinView(); markDirty(); };
@@ -1390,7 +1443,7 @@ $('pinView').addEventListener('toggle', () => {
 document.addEventListener('pointerdown', e => { if ($('pinView').open && !$('pinView').contains(e.target)) $('pinView').open = false; });
 function pinAt(x, y) {
   let best = null, bd = 20 / S.view.zoom * Math.max(1, PINV.pin);
-  for (const pin of (S.scene && S.scene.pins) || []) {
+  for (const pin of S.scene ? onFloor(S.scene.pins) : []) {
     if (pin.hidden && !S.gm || !pinShown(pin)) continue;
     if (pin.kind === 'rotulo') {
       // rotulo: dentro da caixa do texto

@@ -14,7 +14,13 @@ import java.util.UUID;
  * (string vazia ou null = sem dono especifico / so o mestre controla).
  * Fica pronto pra quando a Fase 2 (rede) decidir quem pode mover o que.
  */
-public class TokenModel {
+public class TokenModel implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     private String id;
     private String name;
     private String imagePath;
@@ -336,6 +342,7 @@ public class TokenModel {
             this.imagePath = other.imagePath;
             this.imageData = other.imageData;
         }
+        setFloor(other.floor);
         setForm(other.formId, other.formKeepsMind);
         setSummoner(other.summonerId, other.summonConcentration);
         this.name = other.name;

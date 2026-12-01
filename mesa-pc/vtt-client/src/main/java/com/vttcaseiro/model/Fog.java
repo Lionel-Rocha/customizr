@@ -13,6 +13,11 @@ import java.util.Set;
  */
 public class Fog {
     private boolean enabled;
+    /** De que andar da cena e esta neblina (0 = base). */
+    private int floor;
+
+    public int getFloor() { return floor; }
+    public void setFloor(int floor) { this.floor = Math.max(0, floor); }
     private List<String> revealed = new ArrayList<>();
     /** Cache de consulta (nao vai pro JSON). */
     private transient Set<String> index;

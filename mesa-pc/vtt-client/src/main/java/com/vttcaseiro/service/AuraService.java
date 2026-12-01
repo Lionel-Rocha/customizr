@@ -56,6 +56,7 @@ public final class AuraService {
                 for (TokenModel t : tokens) {
                     boolean self = t.getId().equals(src.getId());
                     if (self && !a.isIncludeSelf()) continue;
+                    if (!self && scene.floorOf(t) != scene.floorOf(src)) continue;
                     boolean sameSide = playerSide(t) == playerSide(src);
                     if (!self) {
                         if (Aura.ALLIES.equals(a.getTarget()) && !sameSide) continue;

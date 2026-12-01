@@ -23,7 +23,7 @@ public final class ZoneRules {
         List<MapZone> out = new ArrayList<>();
         double[] a = center(scene, t, oldX, oldY);
         double[] b = center(scene, t, t.getX(), t.getY());
-        for (MapZone z : scene.getZones()) {
+        for (MapZone z : scene.onFloor(scene.getZones(), scene.floorOf(t))) {
             if (z.isPlayersOnly() && (t.getOwnerId() == null || t.getOwnerId().isBlank())) continue;
             if (z.triggersOnEnter() && !z.contains(a[0], a[1]) && z.contains(b[0], b[1])) out.add(z);
         }
@@ -34,7 +34,7 @@ public final class ZoneRules {
     public static List<MapZone> damageAt(SceneModel scene, TokenModel t) {
         List<MapZone> out = new ArrayList<>();
         double[] c = center(scene, t, t.getX(), t.getY());
-        for (MapZone z : scene.getZones()) {
+        for (MapZone z : scene.onFloor(scene.getZones(), scene.floorOf(t))) {
             if (MapZone.DAMAGE.equals(z.getKind()) && !z.getDamage().isBlank() && z.contains(c[0], c[1])) out.add(z);
         }
         return out;
@@ -45,9 +45,13 @@ public final class ZoneRules {
      * sem contar a de saida) que cai numa zona de terreno conta mais uma.
      */
     public static long terrainExtra(SceneModel scene, double x1, double y1, double x2, double y2, long cells) {
+        return terrainExtra(scene, 0, x1, y1, x2, y2, cells);
+    }
+
+    public static long terrainExtra(SceneModel scene, int floor, double x1, double y1, double x2, double y2, long cells) {
         if (cells <= 0) return 0;
         List<MapZone> terrain = new ArrayList<>();
-        for (MapZone z : scene.getZones()) if (MapZone.TERRAIN.equals(z.getKind())) terrain.add(z);
+        for (MapZone z : scene.onFloor(scene.getZones(), floor)) if (MapZone.TERRAIN.equals(z.getKind())) terrain.add(z);
         if (terrain.isEmpty()) return 0;
         long extra = 0;
         for (long i = 1; i <= cells; i++) {
@@ -74,6 +78,7 @@ public final class ZoneRules {
             if (fromScene != null && fromScene.equals(z.getTargetScene())) back = z;
         }
         MapZone at = back != null ? back : any;
+        t.setFloor(at == null ? 0 : target.floorOf(at)); // o andar era da cena de onde saiu
         if (at == null) return null;
         double cell = Math.max(10, target.getGrid().getCellSize());
         // um pouco fora do portal (senao chega e ja dispara de volta): logo abaixo dele

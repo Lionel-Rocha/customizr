@@ -1387,6 +1387,18 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Andares ---------- */
+.floor-bar {
+    -fx-background-color: -c-surface;
+    -fx-background-radius: 12;
+    -fx-border-color: -c-border;
+    -fx-border-radius: 12;
+    -fx-padding: 6;
+    -fx-effect: dropshadow(gaussian, #00000088, 12, 0.15, 0, 3);
+}
+.floor-button { -fx-font-size: 12px; -fx-padding: 4 10 4 10; -fx-max-width: 150; }
+.floor-button-on { -fx-border-color: -c-accent; -fx-text-fill: -c-accent-text; -fx-font-weight: bold; }
+
 /* ---------- Cenas de historia ---------- */
 .story-view { -fx-background-color: black; }
 .story-words {

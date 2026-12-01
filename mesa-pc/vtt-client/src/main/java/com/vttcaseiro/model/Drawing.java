@@ -9,7 +9,13 @@ import java.util.UUID;
  * na cena (salvo com ela) e vai pela rede pra todos. Quem desenhou
  * ({@code ownerId}) e o mestre podem apagar.
  */
-public class Drawing {
+public class Drawing implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     public static final String PATH = "path";
     public static final String TEXT = "text";
     /** Formas: dois pontos (canto/centro e ponta). */

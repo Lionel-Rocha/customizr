@@ -79,8 +79,63 @@ public class MapView extends Pane {
         tokenLayer.getChildren().clear();
     }
 
+    // ---------------- andares: so aparece (e so da pra mexer em) o que e do andar mostrado
+
+    private int viewFloor;
+    private String lastFloorAsset;
+    private SafeImage.Loaded lastFloorImage;
+
+    public int getViewFloor() {
+        return viewFloor;
+    }
+
+    /** Mostra outro andar da cena. */
+    public void setViewFloor(int floor) {
+        int f = scene.knownFloor(floor);
+        if (f == viewFloor) return;
+        exploredByFloor.put(viewFloor, exploredCells);
+        exploredCells = exploredByFloor.computeIfAbsent(f, k -> new java.util.HashSet<>());
+        viewFloor = f;
+        selectedToken = null;
+        selectedIds.clear();
+        loadBackgroundImage();
+        redrawWalls();
+        redrawZones();
+        redrawObjects();
+        redrawPins();
+        redrawDrawings();
+        rebuildTokens(); // (tambem a neblina, as auras e a visao)
+        refreshSelection();
+    }
+
+    private <T extends com.vttcaseiro.model.OnFloor> java.util.List<T> here(java.util.List<T> all) {
+        return scene.onFloor(all, viewFloor);
+    }
+
+    /** Imagem do andar mostrado ({@code base} = a da cena); null = sem imagem. */
+    private SafeImage.Loaded floorImage(SafeImage.Loaded base) {
+        if (viewFloor == 0) return base;
+        String id = scene.findFloor(viewFloor).map(f -> f.imageAssetId).orElse(null);
+        if (id == null || imageAssetService == null) return null;
+        if (id.equals(lastFloorAsset) && lastFloorImage != null) return lastFloorImage;
+        try {
+            lastFloorImage = SafeImage.read(imageAssetService.readBytes(id));
+            lastFloorAsset = id;
+            return lastFloorImage;
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null; // ainda chegando pela rede
+        }
+    }
+
     /** A imagem de fundo desta cena acabou de chegar pela rede (ou mudou): redesenha o mapa com ela. */
     public void backgroundArrived(String assetId) {
+        if (assetId != null && viewFloor != 0
+                && scene.findFloor(viewFloor).map(f -> assetId.equals(f.imageAssetId)).orElse(false)) {
+            lastFloorAsset = null;
+            loadBackgroundImage();
+            redrawFog();
+            return;
+        }
         if (assetId == null || !assetId.equals(scene.getBackgroundImageAssetId())) return;
         if (assetId.equals(lastBackgroundAsset)) {
             lastBackgroundAsset = null; // a versao em cache pode ser de antes do arquivo existir
@@ -343,7 +398,7 @@ public class MapView extends Pane {
 
     public void redrawDrawings() {
         drawingLayer.getChildren().clear();
-        for (com.vttcaseiro.model.Drawing d : scene.getDrawings()) {
+        for (com.vttcaseiro.model.Drawing d : here(scene.getDrawings())) {
             javafx.scene.Node node = nodeFor(d);
             if (node != null) drawingLayer.getChildren().add(node);
         }
@@ -408,7 +463,7 @@ public class MapView extends Pane {
     public java.util.Optional<com.vttcaseiro.model.Drawing> drawingNear(double x, double y, double max) {
         com.vttcaseiro.model.Drawing best = null;
         double bestDist = max;
-        for (com.vttcaseiro.model.Drawing d : scene.getDrawings()) {
+        for (com.vttcaseiro.model.Drawing d : here(scene.getDrawings())) {
             double dist = d.distanceTo(x, y);
             if (dist <= bestDist) {
                 bestDist = dist;
@@ -560,7 +615,7 @@ public class MapView extends Pane {
         zoneLayer.getChildren().clear();
         boolean gm = isGmView();
         boolean editing = TOOL_ZONE.equals(wallTool);
-        for (com.vttcaseiro.model.MapZone z : scene.getZones()) {
+        for (com.vttcaseiro.model.MapZone z : here(scene.getZones())) {
             if (!gm && !z.isVisibleToPlayers()) continue;
             Color c = Color.web(zoneColor(z.getKind()));
             javafx.scene.shape.Rectangle r = new javafx.scene.shape.Rectangle(z.getX(), z.getY(), z.getWidth(), z.getHeight());
@@ -620,7 +675,8 @@ public class MapView extends Pane {
     /** Area que ESTA tela enxerga (null = sem restricao de visao). */
     private javafx.scene.shape.Shape visibleArea;
     /** Casas da grade que este jogador ja viu nesta cena (ficam em penumbra, sem tokens). */
-    private final java.util.Set<Long> exploredCells = new java.util.HashSet<>();
+    private java.util.Set<Long> exploredCells = new java.util.HashSet<>();
+    private final java.util.Map<Integer, java.util.Set<Long>> exploredByFloor = new java.util.HashMap<>();
 
     public int exploredCount() {
         return exploredCells.size();
@@ -862,7 +918,7 @@ public class MapView extends Pane {
     public void redrawWalls() {
         wallLayer.getChildren().clear();
         boolean gm = isGmView();
-        for (com.vttcaseiro.model.Wall w : scene.getWalls()) {
+        for (com.vttcaseiro.model.Wall w : here(scene.getWalls())) {
             // jogador nao ve paredes nem janelas (so a escuridao atras), e a porta secreta so quando aberta
             if (!gm && (!w.isDoor() || (w.isSecret() && !w.isOpen()))) continue;
             javafx.scene.shape.Line line = new javafx.scene.shape.Line(w.getX1(), w.getY1(), w.getX2(), w.getY2());
@@ -933,7 +989,7 @@ public class MapView extends Pane {
     private void redrawLights(boolean gm) {
         lightLayer.getChildren().clear();
         if (!gm) return;
-        for (com.vttcaseiro.model.MapLight l : scene.getLights()) {
+        for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
             javafx.scene.shape.Circle glow = new javafx.scene.shape.Circle(l.getX(), l.getY(), 13,
                     Color.web(l.isOn() ? "#FFCF7F" : "#8C7B6B", 0.35));
             javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(l.getX(), l.getY(), 7,
@@ -987,7 +1043,7 @@ public class MapView extends Pane {
     private double[] snapWallPoint(double x, double y) {
         double best = 10;
         double[] snapped = null;
-        for (com.vttcaseiro.model.Wall w : scene.getWalls()) {
+        for (com.vttcaseiro.model.Wall w : here(scene.getWalls())) {
             for (double[] p : new double[][]{{w.getX1(), w.getY1()}, {w.getX2(), w.getY2()}}) {
                 double d = Math.hypot(p[0] - x, p[1] - y);
                 if (d < best) {
@@ -1027,7 +1083,7 @@ public class MapView extends Pane {
         if (TOOL_WALL_ERASE.equals(wallTool)) {
             com.vttcaseiro.model.Wall nearest = null;
             double best = 10;
-            for (com.vttcaseiro.model.Wall w : scene.getWalls()) {
+            for (com.vttcaseiro.model.Wall w : here(scene.getWalls())) {
                 double d = w.distanceTo(p.getX(), p.getY());
                 if (d < best) {
                     best = d;
@@ -1076,7 +1132,7 @@ public class MapView extends Pane {
     }
 
     private javafx.scene.shape.Shape visionPolygon(double cx, double cy) {
-        double[] pts = com.vttcaseiro.vision.Visibility.polygon(cx, cy, scene.getWalls(),
+        double[] pts = com.vttcaseiro.vision.Visibility.polygon(cx, cy, here(scene.getWalls()),
                 mapW, mapH);
         javafx.scene.shape.Polygon poly = new javafx.scene.shape.Polygon(pts);
         return poly;
@@ -1116,7 +1172,7 @@ public class MapView extends Pane {
             return;
         }
         java.util.List<TokenModel> viewers = new java.util.ArrayList<>();
-        for (TokenModel t : scene.getTokens()) {
+        for (TokenModel t : here(scene.getTokens())) {
             boolean mine = playerScreen ? (t.getCharacterSheetId() != null || t.getOwnerId() != null)
                     : asPlayer ? perspectiveIds.contains(t.getId())
                     : gm ? (t.getCharacterSheetId() != null || t.getOwnerId() != null) : tokenActions.canControl(t);
@@ -1131,7 +1187,7 @@ public class MapView extends Pane {
         javafx.scene.shape.Shape dimLit = dark ? null : all;   // penumbra ou melhor
         if (ambient != com.vttcaseiro.vision.Perception.Light.BRIGHT) {
             // luz de qualquer token (a tocha do aliado) ilumina pra quem estiver vendo aquele lugar
-            for (TokenModel l : scene.getTokens()) {
+            for (TokenModel l : here(scene.getTokens())) {
                 if (l.lightReachFeet() <= 0) continue;
                 double[] c = centerOf(l);
                 javafx.scene.shape.Shape poly = visionPolygon(c[0], c[1]);
@@ -1141,7 +1197,7 @@ public class MapView extends Pane {
                         new javafx.scene.shape.Circle(c[0], c[1], feetToPx(l.lightReachFeet()))));
             }
             // luzes fixas do mapa acesas
-            for (com.vttcaseiro.model.MapLight l : scene.getLights()) {
+            for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
                 if (!l.isOn() || l.reachFeet() <= 0) continue;
                 javafx.scene.shape.Shape poly = visionPolygon(l.getX(), l.getY());
                 if (l.getBrightFeet() > 0) brightLit = union(brightLit, javafx.scene.shape.Shape.intersect(poly,
@@ -1158,7 +1214,7 @@ public class MapView extends Pane {
             // De fora, o calculo nao acha area nenhuma e a tela do jogador ficava toda preta.
             c = new double[]{Math.max(1, Math.min(mapW - 1, c[0])), Math.max(1, Math.min(mapH - 1, c[1]))};
             javafx.scene.shape.Shape sightPoly = new javafx.scene.shape.Polygon(com.vttcaseiro.vision.Visibility.polygon(
-                    c[0], c[1], scene.getWalls(), mapW, mapH));
+                    c[0], c[1], here(scene.getWalls()), mapW, mapH));
             javafx.scene.shape.Shape darkvision = t.getVisionFeet() > 0
                     ? new javafx.scene.shape.Circle(c[0], c[1], feetToPx(t.getVisionFeet())) : null;
             int senseFeet = Math.max(t.getTruesightFeet(), t.getBlindsightFeet());
@@ -1239,12 +1295,12 @@ public class MapView extends Pane {
 
     /** Jogador soltando o token: o caminho reto nao pode atravessar parede/porta fechada. */
     private boolean allowMove(TokenModel t, double[] xy) {
-        if (tokenActions == null || tokenActions.isGm() || scene.getWalls().isEmpty()) return true;
+        if (tokenActions == null || tokenActions.isGm() || here(scene.getWalls()).isEmpty()) return true;
         double[] from = centerOf(t);
         double cell = Math.max(10, scene.getGrid().getCellSize());
         double tx = xy[0] + cell * t.getWidthCells() / 2.0;
         double ty = xy[1] + cell * t.getHeightCells() / 2.0;
-        if (com.vttcaseiro.vision.Visibility.blocked(from[0], from[1], tx, ty, scene.getWalls())) {
+        if (com.vttcaseiro.vision.Visibility.blocked(from[0], from[1], tx, ty, here(scene.getWalls()))) {
             tokenActions.notice("Uma parede (ou porta fechada) bloqueia o caminho de " + t.getName() + ".");
             return false;
         }
@@ -1415,7 +1471,7 @@ public class MapView extends Pane {
         GraphicsContext gc = fogCanvas.getGraphicsContext2D();
         gc.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
         gc.clearRect(0, 0, mapW, mapH);
-        com.vttcaseiro.model.Fog fog = scene.getFog();
+        com.vttcaseiro.model.Fog fog = scene.fogAt(viewFloor);
         if (!fog.isEnabled()) return;
         boolean gm = isGmView() && perspectiveIds == null;
         gc.setFill(gm ? Color.rgb(0, 0, 0, 0.55) : Color.web("#0B0C0E"));
@@ -1580,7 +1636,7 @@ public class MapView extends Pane {
         objectLayer.getChildren().clear();
         boolean gm = isGmView();
         objectLayer.setMouseTransparent(!(objectEditing && gm));
-        for (com.vttcaseiro.model.MapObject o : scene.getObjects()) {
+        for (com.vttcaseiro.model.MapObject o : here(scene.getObjects())) {
             if (o.isHidden() && !gm) continue;
             objectLayer.getChildren().add(objectNode(o, gm));
         }
@@ -1761,7 +1817,7 @@ public class MapView extends Pane {
     public void redrawPins() {
         pinLayer.getChildren().clear();
         boolean gm = isGmView();
-        for (com.vttcaseiro.model.MapPin pin : scene.getPins()) {
+        for (com.vttcaseiro.model.MapPin pin : here(scene.getPins())) {
             if (pin.isHidden() && !gm || !PinView.shows(pin.getKind())) continue;
             javafx.scene.Node node = pinNode(pin, gm);
             node.getProperties().put("pin", pin);
@@ -1775,7 +1831,7 @@ public class MapView extends Pane {
         auraLayer.getChildren().clear();
         double cell = Math.max(1, scene.getGrid().getCellSize());
         double fpc = scene.getGrid().getFeetPerCell() > 0 ? scene.getGrid().getFeetPerCell() : 5;
-        for (TokenModel t : scene.getTokens()) {
+        for (TokenModel t : here(scene.getTokens())) {
             for (com.vttcaseiro.model.Aura a : t.getAuras()) {
                 if (a.getRadiusFeet() <= 0) continue;
                 double r = a.getRadiusFeet() / fpc * cell + cell * Math.max(t.getWidthCells(), t.getHeightCells()) / 2.0;
@@ -2071,7 +2127,7 @@ public class MapView extends Pane {
     public java.util.List<TokenModel> tokensInTemplate() {
         java.util.List<TokenModel> out = new java.util.ArrayList<>();
         if (templateGroup.getChildren().isEmpty() || !(templateGroup.getChildren().get(0) instanceof javafx.scene.shape.Shape shape)) return out;
-        for (TokenModel t : scene.getTokens()) {
+        for (TokenModel t : here(scene.getTokens())) {
             double[] c = centerOf(t);
             if (shape.contains(shape.parentToLocal(c[0], c[1]))) out.add(t);
         }
@@ -2234,7 +2290,9 @@ public class MapView extends Pane {
             }
         }
         // Sem imagem: um "tabuleiro em branco" com grade, pra ja dar pra jogar sem mapa.
-        backgroundView.setImage(loaded == null ? null : loaded.image());
+        SafeImage.Loaded shown = floorImage(loaded);
+        backgroundView.setImage(shown == null ? null : shown.image());
+        // o tamanho do mapa e sempre o da base: os andares ficam alinhados
         bgNativeW = loaded == null ? 0 : loaded.width();
         bgNativeH = loaded == null ? 0 : loaded.height();
         applyMapSize();
@@ -2279,9 +2337,12 @@ public class MapView extends Pane {
         if (g.hasCustomMapSize()) {
             w = g.getMapWidthCells() * cell;
             h = g.getMapHeightCells() * cell;
-        } else if (img != null) {
-            w = bgNativeW > 0 ? bgNativeW : img.getWidth();
-            h = bgNativeH > 0 ? bgNativeH : img.getHeight();
+        } else if (bgNativeW > 0 && bgNativeH > 0) {
+            w = bgNativeW;
+            h = bgNativeH;
+        } else if (img != null && viewFloor == 0) {
+            w = img.getWidth();
+            h = img.getHeight();
         } else {
             w = cell * BLANK_COLS;
             h = cell * BLANK_ROWS;
@@ -2291,7 +2352,7 @@ public class MapView extends Pane {
         if (!Double.isFinite(h) || h < 1) h = cell * BLANK_ROWS;
         w = Math.min(w, MAP_MAX_SIDE);
         h = Math.min(h, MAP_MAX_SIDE);
-        boolean stretch = img != null && (g.hasCustomMapSize() || img.getWidth() < w - 0.5 || img.getHeight() < h - 0.5);
+        boolean stretch = img != null && (viewFloor != 0 || g.hasCustomMapSize() || img.getWidth() < w - 0.5 || img.getHeight() < h - 0.5);
         backgroundView.setPreserveRatio(false);
         backgroundView.setFitWidth(stretch ? w : 0);
         backgroundView.setFitHeight(stretch ? h : 0);
@@ -2422,6 +2483,10 @@ public class MapView extends Pane {
         }
 
         default void openForm(TokenModel token) {
+        }
+
+        /** Mestre: leva o token (ou os escolhidos junto com ele) pra outro andar. */
+        default void moveToFloor(TokenModel token, int floor) {
         }
 
         /** Mestre: ver o mapa com a visao deste token (escuro, neblina, sem os ocultos). */
@@ -2687,7 +2752,7 @@ public class MapView extends Pane {
         drawAuras();
         updateEmptyStateVisibility();
         redrawFog();
-        java.util.List<TokenModel> stacked = new java.util.ArrayList<>(scene.getTokens());
+        java.util.List<TokenModel> stacked = new java.util.ArrayList<>(here(scene.getTokens()));
         stacked.sort(java.util.Comparator.comparingInt(TokenModel::getLayer)); // estavel: empate fica na ordem da cena
         for (TokenModel token : stacked) {
             if (playerScreen && token.isHiddenFromPlayers()) continue; // tela da TV: o oculto nem aparece
@@ -2785,6 +2850,19 @@ public class MapView extends Pane {
                     menuItem("Remover do mapa", () -> tokenActions.remove(token)));
             if (tokenActions.isGm()) {
                 menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+                if (scene.hasFloors()) {
+                    javafx.scene.control.Menu floors = new javafx.scene.control.Menu("Levar pro andar");
+                    java.util.List<com.vttcaseiro.model.SceneModel.Floor> all = scene.getFloors();
+                    java.util.Collections.reverse(all); // o de cima em cima
+                    for (com.vttcaseiro.model.SceneModel.Floor f : all) {
+                        javafx.scene.control.MenuItem item = menuItem(f.name.isBlank() ? "Andar " + f.id : f.name,
+                                () -> tokenActions.moveToFloor(token, f.id));
+                        item.setMnemonicParsing(false);
+                        item.setDisable(f.id == scene.floorOf(token));
+                        floors.getItems().add(item);
+                    }
+                    menu.getItems().add(floors);
+                }
                 menu.getItems().add(menuItem("Invocar criaturas...", () -> tokenActions.summon(token)));
                 int summons = tokenActions.summons(token);
                 if (summons > 0) {
@@ -3014,7 +3092,7 @@ public class MapView extends Pane {
             double[] a = path.get(i), b = path.get(i + 1);
             long seg = cellsBetween(a[0], a[1], b[0], b[1]);
             straight += seg;
-            extra += com.vttcaseiro.service.ZoneRules.terrainExtra(scene, a[0], a[1], b[0], b[1], seg);
+            extra += com.vttcaseiro.service.ZoneRules.terrainExtra(scene, viewFloor, a[0], a[1], b[0], b[1], seg);
         }
         if (dragWaypoints.isEmpty()) {
             if (dragPath != null) dragPath.setVisible(false);

@@ -15,11 +15,11 @@ import java.util.List;
  */
 public final class VisionCheck {
 
-    private record Eye(TokenModel token, double cx, double cy, double[] poly) {
+    private record Eye(TokenModel token, int floor, double cx, double cy, double[] poly) {
     }
 
     /** Fonte de luz (token que carrega luz ou luz fixa do mapa). */
-    private record Lamp(double cx, double cy, double[] poly, int brightFeet, int dimFeet) {
+    private record Lamp(int floor, double cx, double cy, double[] poly, int brightFeet, int dimFeet) {
     }
 
     private final Perception.Light ambient;
@@ -27,8 +27,10 @@ public final class VisionCheck {
     private final List<Lamp> lights = new ArrayList<>();
     private final double cell;
     private final double feetPerCell;
+    private final SceneModel scene;
 
-    private VisionCheck(Perception.Light ambient, double cell, double feetPerCell) {
+    private VisionCheck(SceneModel scene, Perception.Light ambient, double cell, double feetPerCell) {
+        this.scene = scene;
         this.ambient = ambient;
         this.cell = cell;
         this.feetPerCell = feetPerCell <= 0 ? 5 : feetPerCell;
@@ -51,23 +53,30 @@ public final class VisionCheck {
 
     public static VisionCheck of(SceneModel scene, List<TokenModel> viewerTokens) {
         double cellSize = Math.max(10, scene.getGrid().getCellSize());
-        VisionCheck vc = new VisionCheck(Perception.ambient(scene), cellSize, scene.getGrid().getFeetPerCell());
+        VisionCheck vc = new VisionCheck(scene, Perception.ambient(scene), cellSize, scene.getGrid().getFeetPerCell());
         double[] b = bounds(scene);
+        // cada andar tem as paredes dele
+        java.util.Map<Integer, List<com.vttcaseiro.model.Wall>> walls = new java.util.HashMap<>();
+        java.util.function.IntFunction<List<com.vttcaseiro.model.Wall>> wallsOf =
+                f -> walls.computeIfAbsent(f, k -> scene.onFloor(scene.getWalls(), k));
         for (TokenModel t : viewerTokens) {
             double[] c = vc.center(t);
-            vc.viewers.add(new Eye(t, c[0], c[1], Visibility.polygon(c[0], c[1], scene.getWalls(), b[0], b[1])));
+            int f = scene.floorOf(t);
+            vc.viewers.add(new Eye(t, f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1])));
         }
         if (vc.ambient != Perception.Light.BRIGHT) {
             for (TokenModel t : scene.getTokens()) {
                 if (t.lightReachFeet() <= 0) continue;
                 double[] c = vc.center(t);
-                vc.lights.add(new Lamp(c[0], c[1], Visibility.polygon(c[0], c[1], scene.getWalls(), b[0], b[1]),
+                int f = scene.floorOf(t);
+                vc.lights.add(new Lamp(f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]),
                         t.getLightFeet(), t.getDimLightFeet()));
             }
             // luzes fixas do mapa (tocha na parede, fogueira) acesas
             for (var l : scene.getLights()) {
                 if (!l.isOn() || l.reachFeet() <= 0) continue;
-                vc.lights.add(new Lamp(l.getX(), l.getY(), Visibility.polygon(l.getX(), l.getY(), scene.getWalls(), b[0], b[1]),
+                int f = scene.floorOf(l);
+                vc.lights.add(new Lamp(f, l.getX(), l.getY(), Visibility.polygon(l.getX(), l.getY(), wallsOf.apply(f), b[0], b[1]),
                         l.getBrightFeet(), l.getDimFeet()));
             }
         }
@@ -84,10 +93,14 @@ public final class VisionCheck {
 
     /** Luz que chega no ponto (fundo da cena + fontes com linha de visao ate ele). */
     public Perception.Light lightAt(double x, double y) {
+        return lightAt(x, y, 0);
+    }
+
+    public Perception.Light lightAt(double x, double y, int floor) {
         Perception.Light light = ambient;
         if (light == Perception.Light.BRIGHT) return light;
         for (Lamp l : lights) {
-            if (!Visibility.inside(l.poly(), x, y)) continue;
+            if (l.floor() != floor || !Visibility.inside(l.poly(), x, y)) continue;
             light = Perception.max(light, Perception.fromSource(l.brightFeet(), l.dimFeet(), feet(Math.hypot(x - l.cx(), y - l.cy()))));
             if (light == Perception.Light.BRIGHT) break;
         }
@@ -96,11 +109,15 @@ public final class VisionCheck {
 
     /** Como o ponto do chao e visto por estes tokens (o melhor entre eles). */
     public Perception.Light seenAt(double x, double y) {
+        return seenAt(x, y, 0);
+    }
+
+    public Perception.Light seenAt(double x, double y, int floor) {
         Perception.Light best = Perception.Light.DARK;
         Perception.Light light = null;
         for (Eye v : viewers) {
-            if (!Visibility.inside(v.poly(), x, y)) continue;
-            if (light == null) light = lightAt(x, y);
+            if (v.floor() != floor || !Visibility.inside(v.poly(), x, y)) continue;
+            if (light == null) light = lightAt(x, y, floor);
             double d = feet(Math.hypot(x - v.cx(), y - v.cy()));
             best = Perception.max(best, Perception.seen(light, d, v.token()));
             if (best == Perception.Light.BRIGHT) break;
@@ -110,7 +127,11 @@ public final class VisionCheck {
 
     /** O ponto e enxergado por algum dos tokens (luz plena ou penumbra)? */
     public boolean canSee(double x, double y) {
-        return seenAt(x, y) != Perception.Light.DARK;
+        return canSee(x, y, 0);
+    }
+
+    public boolean canSee(double x, double y, int floor) {
+        return seenAt(x, y, floor) != Perception.Light.DARK;
     }
 
     /**
@@ -119,14 +140,16 @@ public final class VisionCheck {
      */
     public boolean canSee(TokenModel t) {
         double[] c = center(t);
+        int floor = scene.floorOf(t);
         Perception.Light light = null;
         for (Eye v : viewers) {
             if (v.token() == t) return true;
+            if (v.floor() != floor) continue; // nem o sentido sismico atravessa o teto
             double horizontal = feet(Math.hypot(c[0] - v.cx(), c[1] - v.cy()));
             if (Perception.tremorsenses(v.token(), t, horizontal)) return true;
             if (!Visibility.inside(v.poly(), c[0], c[1])) continue;
             if (ambient != Perception.Light.BRIGHT && t.lightReachFeet() > 0) return true;   // a tocha na escuridao
-            if (light == null) light = lightAt(c[0], c[1]);
+            if (light == null) light = lightAt(c[0], c[1], floor);
             if (Perception.seen(light, Perception.distanceFeet(horizontal, v.token(), t), v.token()) != Perception.Light.DARK) {
                 return true;
             }

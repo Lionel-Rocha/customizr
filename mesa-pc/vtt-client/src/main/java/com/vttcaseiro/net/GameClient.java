@@ -625,6 +625,7 @@ public class GameClient {
                 joinDone.countDown();
                 if (msg.scene != null) {
                     requestImageIfMissing(msg.scene.getBackgroundImageAssetId());
+                    for (SceneModel.Floor f : msg.scene.getFloors()) requestImageIfMissing(f.imageAssetId);
                     for (TokenModel token : msg.scene.getTokens()) {
                         requestImageIfMissing(token.getImageAssetId());
                     }
@@ -1097,6 +1098,7 @@ public class GameClient {
         send(split);
         if (scene != null) {
             pushImageAssetIfNew(scene.getBackgroundImageAssetId());
+            for (SceneModel.Floor f : scene.getFloors()) pushImageAssetIfNew(f.imageAssetId);
             for (TokenModel t : scene.getTokens()) pushImageAssetIfNew(t.getImageAssetId());
             for (com.vttcaseiro.model.MapObject o : scene.getObjects()) pushImageAssetIfNew(o.getAssetId());
         }
@@ -1139,6 +1141,7 @@ public class GameClient {
         send(sw);
         if (scene != null) {
             pushImageAssetIfNew(scene.getBackgroundImageAssetId());
+            for (SceneModel.Floor f : scene.getFloors()) pushImageAssetIfNew(f.imageAssetId);
             for (TokenModel token : scene.getTokens()) {
                 pushImageAssetIfNew(token.getImageAssetId());
             }

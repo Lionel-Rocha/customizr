@@ -103,6 +103,7 @@ public final class ModuleService {
             SceneModel s = repo.loadMap(name);
             m.scenes.add(new NamedScene(name, s));
             collect(assets, s.getBackgroundImageAssetId());
+            for (SceneModel.Floor f : s.getFloors()) collect(assets, f.imageAssetId);
             for (TokenModel t : s.getTokens()) collect(assets, t.getImageAssetId());
             for (MapObject o : s.getObjects()) collect(assets, o.getAssetId());
         }

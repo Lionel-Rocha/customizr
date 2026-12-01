@@ -7,7 +7,13 @@ import java.util.UUID;
  * Clicar abre um cartao com o texto; se tiver uma cena ligada, o mestre abre aquela cena dali
  * (mapa do pais -> pin da cidade -> mapa da cidade -> pin da loja...). Pin oculto so o mestre ve.
  */
-public class MapPin {
+public class MapPin implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     public static final int MAX_TITLE = 80;
     public static final int MAX_TEXT = 4000;
 

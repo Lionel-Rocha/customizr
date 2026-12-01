@@ -7,7 +7,13 @@ import java.util.UUID;
  * abre a porta que ve); porta trancada so o mestre abre; porta secreta o jogador nem ve (e uma parede pra ele) ate o
  * mestre revelar; janela deixa ver, mas nao deixa passar.
  */
-public class Wall {
+public class Wall implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     private String id = UUID.randomUUID().toString();
     private double x1;
     private double y1;
@@ -41,6 +47,7 @@ public class Wall {
         w.window = window;
         w.locked = locked;
         w.secret = secret;
+        w.floor = floor;
         return w;
     }
 

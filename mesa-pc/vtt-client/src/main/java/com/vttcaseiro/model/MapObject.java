@@ -7,7 +7,13 @@ import java.util.UUID;
  * por cima do fundo e embaixo dos desenhos/tokens. A ordem na lista da cena e a ordem de
  * desenho (o ultimo fica por cima). Objeto oculto so o mestre ve (o servidor nem manda).
  */
-public class MapObject {
+public class MapObject implements OnFloor {
+    /** Andar da cena (0 = base). */
+    private int floor;
+
+    @Override public int getFloor() { return floor; }
+    @Override public void setFloor(int floor) { this.floor = Math.max(0, floor); }
+
     public static final double MIN_SIZE = 8;
     public static final double MAX_SIZE = 8000;
 

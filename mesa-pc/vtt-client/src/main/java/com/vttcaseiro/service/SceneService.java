@@ -84,7 +84,14 @@ public class SceneService {
         listeners.add(listener);
     }
 
+    /** Andar que esta tela esta mostrando (so daqui, nao vai pela rede). */
+    private int viewFloor;
+
+    public int getViewFloor() { return scene.knownFloor(viewFloor); }
+    public void setViewFloor(int floor) { viewFloor = floor; }
+
     public void replaceScene(SceneModel newScene) {
+        if (scene == null || !java.util.Objects.equals(scene.getName(), newScene.getName())) viewFloor = 0;
         this.scene = newScene;
         log.info("Cena trocada para: " + newScene.getName());
         for (SceneChangeListener l : listeners) {

@@ -241,7 +241,157 @@ public class SceneModel {
         return fog;
     }
 
-    public void setFog(Fog fog) { this.fog = fog == null ? new Fog() : fog; }
+    /** Troca a neblina do andar dela. */
+    public void setFog(Fog fog) {
+        if (fog == null || fog.getFloor() == 0) {
+            this.fog = fog == null ? new Fog() : fog;
+        } else if (knownFloor(fog.getFloor()) != 0) {
+            floorFogs().removeIf(f -> f.getFloor() == fog.getFloor());
+            floorFogs().add(fog);
+        }
+    }
+
+    // ---------------------------------------------------------------- andares
+
+    public static final int MAX_FLOORS = 10;
+
+    /** Um andar: mesmo tamanho e mesma grade, com imagem, paredes, luzes, neblina... so dele. */
+    public static class Floor {
+        public int id;
+        public String name = "";
+        /** Imagem de fundo (o andar 0 usa a da cena). */
+        public String imageAssetId;
+    }
+
+    /** De baixo pra cima; vazia = cena comum, so com a base. */
+    private List<Floor> floors;
+    /** Neblina dos andares alem da base. */
+    private List<Fog> floorFogs;
+
+    private List<Fog> floorFogs() {
+        if (floorFogs == null) floorFogs = new ArrayList<>();
+        floorFogs.removeIf(java.util.Objects::isNull);
+        return floorFogs;
+    }
+
+    /** Copia da lista, sempre valida: com a base e sem repetidos (ou vazia). */
+    public List<Floor> getFloors() {
+        if (floors == null || floors.isEmpty()) return new ArrayList<>();
+        List<Floor> out = new ArrayList<>();
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        boolean base = false;
+        for (Floor f : floors) {
+            if (f == null || f.id < 0 || !seen.add(f.id) || f.id != 0 && out.size() - (base ? 1 : 0) >= MAX_FLOORS - 1) continue;
+            if (f.name == null) f.name = "";
+            if (f.name.length() > 60) f.name = f.name.substring(0, 60);
+            base |= f.id == 0;
+            out.add(f);
+        }
+        return base && out.size() > 1 ? out : new ArrayList<>();
+    }
+
+    public boolean hasFloors() {
+        return floors != null && floors.size() > 1 && !getFloors().isEmpty();
+    }
+
+    public java.util.Optional<Floor> findFloor(int id) {
+        return getFloors().stream().filter(f -> f.id == id).findFirst();
+    }
+
+    /** O proprio andar, ou a base se ele nao existe (mais). */
+    public int knownFloor(int id) {
+        return id != 0 && findFloor(id).isPresent() ? id : 0;
+    }
+
+    public int floorOf(OnFloor x) {
+        return x.getFloor() == 0 ? 0 : knownFloor(x.getFloor());
+    }
+
+    /** So os deste andar (a propria lista, se a cena nao tem andares). */
+    public <T extends OnFloor> List<T> onFloor(List<T> list, int floor) {
+        if (!hasFloors()) return list;
+        java.util.Set<Integer> known = new java.util.HashSet<>();
+        for (Floor f : getFloors()) known.add(f.id);
+        List<T> out = new ArrayList<>();
+        for (T x : list) if ((known.contains(x.getFloor()) ? x.getFloor() : 0) == floor) out.add(x);
+        return out;
+    }
+
+    /** Andar novo em cima de todos (ou embaixo). @return null se ja tem o maximo */
+    public Floor addFloor(String name, boolean top) {
+        List<Floor> list = getFloors();
+        if (list.size() >= MAX_FLOORS) return null;
+        if (list.isEmpty()) {
+            Floor base = new Floor();
+            base.name = "Térreo";
+            list.add(base);
+            floorFogs().clear();
+            adoptLostFloors(java.util.Set.of(0)); // sobra de um andar antigo nao pode cair num novo
+        }
+        Floor f = new Floor();
+        f.id = list.stream().mapToInt(x -> x.id).max().orElse(0) + 1;
+        f.name = name == null ? "" : name;
+        list.add(top ? list.size() : 0, f);
+        floors = list;
+        Fog fresh = new Fog();
+        fresh.setFloor(f.id);
+        fresh.setEnabled(getFog().isEnabled()); // se a cena usa neblina, o andar novo comeca coberto
+        setFog(fresh);
+        return f;
+    }
+
+    /** Sobe (ou desce) o andar na lista. */
+    public boolean moveFloor(int id, boolean up) {
+        List<Floor> list = getFloors();
+        for (int i = 0; i < list.size(); i++) {
+            int to = up ? i + 1 : i - 1;
+            if (list.get(i).id != id || to < 0 || to >= list.size()) continue;
+            java.util.Collections.swap(list, i, to);
+            floors = list;
+            return true;
+        }
+        return false;
+    }
+
+    /** Apaga o andar com tudo que tem nele, menos os tokens, que vao pra base (e ela nao da pra apagar). */
+    public boolean removeFloor(int id) {
+        if (id == 0 || knownFloor(id) == 0) return false;
+        List<Floor> list = getFloors();
+        list.removeIf(f -> f.id == id);
+        java.util.function.Predicate<OnFloor> here = x -> x.getFloor() == id;
+        getWalls().removeIf(here);
+        getLights().removeIf(here);
+        getObjects().removeIf(here);
+        getPins().removeIf(here);
+        getZones().removeIf(here);
+        getDrawings().removeIf(here);
+        for (MapZone z : getZones()) if (Integer.valueOf(id).equals(z.getTargetFloor())) z.setTargetFloor(null);
+        floorFogs().removeIf(f -> f.getFloor() == id);
+        floors = list.size() > 1 ? list : null;
+        java.util.Set<Integer> left = new java.util.HashSet<>();
+        left.add(0);
+        for (Floor f : list) left.add(f.id);
+        adoptLostFloors(left);
+        return true;
+    }
+
+    /** O que sobrou apontando pra um andar que nao existe fica na base. */
+    private void adoptLostFloors(java.util.Set<Integer> known) {
+        for (List<? extends OnFloor> list : List.of(tokens, getWalls(), getLights(), getObjects(), getPins(), getZones(), getDrawings())) {
+            for (OnFloor x : list) if (!known.contains(x.getFloor())) x.setFloor(0);
+        }
+    }
+
+    /** A neblina deste andar (nunca null). */
+    public Fog fogAt(int floor) {
+        int f = knownFloor(floor);
+        if (f == 0) return getFog();
+        for (Fog x : floorFogs()) if (x.getFloor() == f) return x;
+        Fog fresh = new Fog();
+        fresh.setFloor(f);
+        floorFogs().add(fresh);
+        return fresh;
+    }
 
     public void setEncounter(Encounter encounter) { this.encounter = encounter == null ? new Encounter() : encounter; }
 

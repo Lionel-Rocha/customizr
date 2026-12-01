@@ -655,7 +655,7 @@ public class TableService {
 
     public void setFogEnabled(boolean enabled) {
         if (!requireGmForFog()) return;
-        scene().getFog().setEnabled(enabled);
+        fog().setEnabled(enabled);
         publishFog();
     }
 
@@ -663,29 +663,29 @@ public class TableService {
      * desligada ja liga ela (senao a ferramenta pareceria nao fazer nada). */
     public void editFog(int c0, int r0, int c1, int r1, boolean reveal) {
         if (!requireGmForFog()) return;
-        if (!scene().getFog().isEnabled()) scene().getFog().setEnabled(true);
-        scene().getFog().setArea(c0, r0, c1, r1, reveal);
+        if (!fog().isEnabled()) fog().setEnabled(true);
+        fog().setArea(c0, r0, c1, r1, reveal);
         publishFog();
     }
 
     /** Neblina por lista de casas (grade hexagonal: hexagonos q,r). */
     public void editFogCells(java.util.List<int[]> cells, boolean reveal) {
         if (!requireGmForFog()) return;
-        if (!scene().getFog().isEnabled()) scene().getFog().setEnabled(true);
-        scene().getFog().setCells(cells, reveal);
+        if (!fog().isEnabled()) fog().setEnabled(true);
+        fog().setCells(cells, reveal);
         publishFog();
     }
 
     public void revealAllFog(int cols, int rows) {
         if (!requireGmForFog()) return;
-        scene().getFog().revealAll(cols, rows);
+        fog().revealAll(cols, rows);
         publishFog();
     }
 
     public void coverAllFog() {
         if (!requireGmForFog()) return;
-        scene().getFog().setEnabled(true);
-        scene().getFog().coverAll();
+        fog().setEnabled(true);
+        fog().coverAll();
         publishFog();
     }
 
@@ -700,8 +700,17 @@ public class TableService {
         return false;
     }
 
+    /** A neblina do andar que esta na tela (a da cena, se ela nao tem andares). */
+    private com.vttcaseiro.model.Fog fog() {
+        return scene().fogAt(scenes.getViewFloor());
+    }
+
     private void publishFog() {
-        if (port.isConnected()) port.sendFog(scene().getFog());
+        publishFog(fog());
+    }
+
+    private void publishFog(com.vttcaseiro.model.Fog fog) {
+        if (port.isConnected()) port.sendFog(fog);
         scenes.fogChanged();
     }
 
@@ -1303,7 +1312,8 @@ public class TableService {
 
     public void clearWalls() {
         if (!requireGm("apaga paredes")) return;
-        scene().getWalls().clear();
+        if (scene().hasFloors()) scene().getWalls().removeAll(scene().onFloor(scene().getWalls(), scenes.getViewFloor()));
+        else scene().getWalls().clear();
         publishWalls();
     }
 
@@ -1390,10 +1400,19 @@ public class TableService {
      */
     public int revealFogByVision() {
         SceneModel s = scene();
-        if (!port.isGm() || !s.isFogByVision() || !s.isVisionEnabled() || !s.getFog().isEnabled()) return 0;
+        if (!port.isGm() || !s.isFogByVision() || !s.isVisionEnabled()) return 0;
+        java.util.Set<Integer> floors = new java.util.TreeSet<>();
+        for (TokenModel t : s.getTokens()) if (FloorRules.playerToken(t)) floors.add(s.floorOf(t));
+        int n = 0;
+        for (int floor : floors) if (s.fogAt(floor).isEnabled()) n += revealFogByVision(s, floor);
+        return n;
+    }
+
+    private int revealFogByVision(SceneModel s, int floor) {
+        com.vttcaseiro.model.Fog fog = s.fogAt(floor);
         List<TokenModel> eyes = new ArrayList<>();
-        for (TokenModel t : s.getTokens()) {
-            if (!t.isHiddenFromPlayers() && (t.getCharacterSheetId() != null || t.getOwnerId() != null)) eyes.add(t);
+        for (TokenModel t : s.onFloor(s.getTokens(), floor)) {
+            if (FloorRules.playerToken(t)) eyes.add(t);
         }
         if (eyes.isEmpty()) return 0;
         com.vttcaseiro.vision.VisionCheck check = com.vttcaseiro.vision.VisionCheck.of(s, eyes);
@@ -1408,16 +1427,16 @@ public class TableService {
             double reachFeet = Math.min(FOG_REVEAL_CAP_FEET, com.vttcaseiro.vision.Perception.maxSightFeet(t, ambient));
             // luz de outros tokens tambem conta no escuro: alarga ate o cap pra nao perder a tocha do aliado
             if (ambient == com.vttcaseiro.vision.Perception.Light.DARK) {
-                for (TokenModel l : s.getTokens()) if (l.lightReachFeet() > 0) reachFeet = FOG_REVEAL_CAP_FEET;
-                for (com.vttcaseiro.model.MapLight l : s.getLights()) if (l.isOn() && l.reachFeet() > 0) reachFeet = FOG_REVEAL_CAP_FEET;
+                for (TokenModel l : s.onFloor(s.getTokens(), floor)) if (l.lightReachFeet() > 0) reachFeet = FOG_REVEAL_CAP_FEET;
+                for (com.vttcaseiro.model.MapLight l : s.onFloor(s.getLights(), floor)) if (l.isOn() && l.reachFeet() > 0) reachFeet = FOG_REVEAL_CAP_FEET;
             }
             double reach = reachFeet / feetPerCell * cell + cell;
             if (g.isHex()) {
                 for (int[] h : g.hexesCovering(c[0] + reach, c[1] + reach)) {
                     double[] hc = g.hexCenter(h[0], h[1]);
                     if (Math.abs(hc[0] - c[0]) > reach || Math.abs(hc[1] - c[1]) > reach) continue;
-                    if (s.getFog().isRevealed(h[0], h[1]) || !seenKeys.add(h[0] + "," + h[1])) continue;
-                    if (check.canSee(hc[0], hc[1])) open.add(h);
+                    if (fog.isRevealed(h[0], h[1]) || !seenKeys.add(h[0] + "," + h[1])) continue;
+                    if (check.canSee(hc[0], hc[1], floor)) open.add(h);
                 }
             } else {
                 int c0 = Math.max(0, (int) Math.floor((c[0] - reach) / cell));
@@ -1426,15 +1445,15 @@ public class TableService {
                 int r1 = (int) Math.floor((c[1] + reach) / cell);
                 for (int col = c0; col <= c1; col++) {
                     for (int row = r0; row <= r1; row++) {
-                        if (s.getFog().isRevealed(col, row) || !seenKeys.add(col + "," + row)) continue;
-                        if (check.canSee((col + 0.5) * cell, (row + 0.5) * cell)) open.add(new int[]{col, row});
+                        if (fog.isRevealed(col, row) || !seenKeys.add(col + "," + row)) continue;
+                        if (check.canSee((col + 0.5) * cell, (row + 0.5) * cell, floor)) open.add(new int[]{col, row});
                     }
                 }
             }
         }
         if (open.isEmpty()) return 0;
-        s.getFog().setCells(open, true);
-        publishFog();
+        fog.setCells(open, true);
+        publishFog(fog);
         return open.size();
     }
 

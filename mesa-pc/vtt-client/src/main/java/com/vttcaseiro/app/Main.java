@@ -454,9 +454,11 @@ public class Main extends Application {
                 if (mapView != null) mapView.release(); // libera a memoria de video do mapa que sai
                 Platform.runLater(Main.this::refreshSceneStrip);
                 mapView = new MapView(newScene, imageAssetService);
+                mapView.setViewFloor(sceneService.getViewFloor());
                 wireTokenMoveListener();
                 wireCharacterDropHandler();
                 mapHolder.getChildren().setAll(buildMapArea());
+                refreshFloors();
                 if (gridSizeField != null) {
                     gridSizeField.setText(String.valueOf((int) newScene.getGrid().getCellSize()));
                 }
@@ -475,6 +477,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenAdded(TokenModel token) {
+                refreshFloors();
                 mapView.rebuildTokens();
                 refreshInitiativeList();
                 scheduleSceneAutosave();
@@ -491,6 +494,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenRemoved(TokenModel token) {
+                refreshFloors();
                 mapView.rebuildTokens();
                 refreshInitiativeList();
                 scheduleSceneAutosave();
@@ -507,6 +511,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenUpdated(TokenModel token) {
+                refreshFloors();
                 mapView.rebuildTokens();
                 refreshInitiativeList();
                 scheduleSceneAutosave();
@@ -569,6 +574,7 @@ public class Main extends Application {
             TokenModel token = com.vttcaseiro.service.TokenLink.tokenFromSheet(sheet);
             token.setX(x);
             token.setY(y);
+            token.setFloor(sceneService.getViewFloor());
             if (sheet.getPortraitImageAssetId() == null && sheet.getPortraitImagePath() != null) {
                 // Retrato antigo (so caminho de arquivo): entra no asset store
                 // uma vez e passa a viajar por id, nao embutido em cada mensagem.
@@ -875,6 +881,7 @@ public class Main extends Application {
                     () -> showError("A ficha ligada a este token não esta nesta mesa (ainda não sincronizou?)."));
         }
 
+        @Override public void moveToFloor(TokenModel token, int floor) { Main.this.moveToFloor(token, floor); }
         @Override public void summon(TokenModel token) { showSummonDialog(token); }
         @Override public int summons(TokenModel token) {
             return com.vttcaseiro.service.FormService.summonsOf(sceneService.getScene(), token).size();
@@ -1362,6 +1369,7 @@ public class Main extends Application {
             com.vttcaseiro.model.MapObject o = new com.vttcaseiro.model.MapObject(assetId, b[0], b[1], b[2], b[3]);
             o.setRotation(b[4]);
             o.setName("Efeito: " + shape);
+            o.setFloor(sceneService.getViewFloor());
             if (table.addObject(o)) {
                 pushUndo(new UndoAction("Efeito", () -> table.removeObject(o)));
                 mapView.clearTemplate();
@@ -1457,6 +1465,7 @@ public class Main extends Application {
         }
         javafx.geometry.Point2D p = mapView.suggestTokenPosition(0);
         com.vttcaseiro.model.MapObject o = new com.vttcaseiro.model.MapObject(assetId, p.getX(), p.getY(), w, h);
+        o.setFloor(sceneService.getViewFloor());
         if (table.addObject(o)) {
             pushUndo(new UndoAction("Objeto", () -> table.removeObject(o)));
             if (!objectEditMode) {
@@ -2574,6 +2583,7 @@ public class Main extends Application {
         if (preparing()) pin.setHidden(true);
         if (!editPinDialog(pin, true)) return;
         revealPinKind(pin.getKind());
+        pin.setFloor(sceneService.getViewFloor());
         if (table.addPin(pin)) {
             pushUndo(new UndoAction("Pin", () -> table.removePin(pin)));
             showPinCard(pin);
@@ -3335,6 +3345,7 @@ public class Main extends Application {
             public void addZone(double x, double y, double w, double h) {
                 com.vttcaseiro.model.MapZone z = new com.vttcaseiro.model.MapZone(x, y, w, h, com.vttcaseiro.model.MapZone.TRAP);
                 if (!editZoneDialog(z, true)) return;
+                z.setFloor(sceneService.getViewFloor());
                 table.addZone(z);
                 pushUndo(new UndoAction("Zona", () -> table.removeZone(z)));
                 scheduleSceneAutosave();
@@ -3357,6 +3368,7 @@ public class Main extends Application {
 
             @Override
             public void add(com.vttcaseiro.model.Wall w) {
+                w.setFloor(sceneService.getViewFloor());
                 table.addWall(w);
                 if (sceneService.getScene().findWall(w.getId()).isPresent()) {
                     pushUndo(new UndoAction(w.isDoor() ? "Porta" : "Parede", () -> table.removeWall(w)));
@@ -3389,6 +3401,7 @@ public class Main extends Application {
             public void placeLight(double x, double y) {
                 com.vttcaseiro.model.MapLight light = new com.vttcaseiro.model.MapLight("Tocha", x, y, 20, 20);
                 if (!lightDialog(light, true)) return;
+                light.setFloor(sceneService.getViewFloor());
                 if (table.addLight(light)) pushUndo(new UndoAction("Luz", () -> table.removeLight(light)));
             }
 
@@ -3454,6 +3467,13 @@ public class Main extends Application {
         StackPane.setAlignment(actionBar, Pos.BOTTOM_CENTER);
         StackPane.setMargin(actionBar, new Insets(0, 120, 52, 120));
         mapView.setSelectionListener(this::refreshActionBar);
+        floorBar.getStyleClass().setAll("floor-bar");
+        floorBar.setId("floorBar");
+        floorBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        stack.getChildren().add(floorBar);
+        StackPane.setAlignment(floorBar, Pos.CENTER_RIGHT);
+        StackPane.setMargin(floorBar, new Insets(0, 14, 120, 0));
+        refreshFloors();
         // relogios e desafios: canto de baixo a direita, longe das ferramentas, dos turnos e da barra de acoes
         stack.getChildren().add(progressPanel);
         StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
@@ -3523,6 +3543,7 @@ public class Main extends Application {
             @Override public void duplicate(com.vttcaseiro.model.MapObject o) {
                 double c = sceneService.getScene().getGrid().getCellSize();
                 com.vttcaseiro.model.MapObject copy = o.duplicate(c / 2, c / 2);
+                copy.setFloor(sceneService.getViewFloor());
                 if (table.addObject(copy)) pushUndo(new UndoAction("Duplicar objeto", () -> table.removeObject(copy)));
             }
         });
@@ -3650,7 +3671,8 @@ public class Main extends Application {
         Button fogNoneBtn = new Button("Cobrir tudo");
         fogNoneBtn.getStyleClass().add("tool-button");
         CheckBox fogOn = new CheckBox("Ligada");
-        fogOn.setSelected(sceneService.getScene().getFog().isEnabled());
+        fogOn.setSelected(sceneService.getScene().fogAt(sceneService.getViewFloor()).isEnabled());
+        scenesFogButtons = () -> fogOn.setSelected(sceneService.getScene().fogAt(sceneService.getViewFloor()).isEnabled());
         Runnable applyTools = () -> {
             fogToolMode = fogRevealBtn.isSelected() ? Boolean.TRUE : fogCoverBtn.isSelected() ? Boolean.FALSE : null;
             mapView.setFogTool(fogToolMode, table::editFog);
@@ -3679,8 +3701,10 @@ public class Main extends Application {
         fogNoneBtn.setOnAction(e -> table.coverAllFog());
         fogOn.setOnAction(e -> table.setFogEnabled(fogOn.isSelected()));
         sceneService.addListener(new SceneService.SceneChangeListener() {
-            @Override public void onFogChanged() { fogOn.setSelected(sceneService.getScene().getFog().isEnabled()); }
-            @Override public void onSceneReplaced(SceneModel s) { fogOn.setSelected(s.getFog().isEnabled()); }
+            @Override public void onFogChanged() {
+                fogOn.setSelected(sceneService.getScene().fogAt(sceneService.getViewFloor()).isEnabled());
+            }
+            @Override public void onSceneReplaced(SceneModel s) { fogOn.setSelected(s.fogAt(sceneService.getViewFloor()).isEnabled()); }
         });
         HBox fogBox = toolGroup(fogLabel, fogOn, fogRevealBtn, fogCoverBtn, fogAllBtn, fogNoneBtn);
         // Jogador nao mexe na neblina: os controles somem pra quem nao e mestre.
@@ -3721,6 +3745,7 @@ public class Main extends Application {
         MapView.DrawHandler drawHandler = new MapView.DrawHandler() {
             @Override
             public void add(com.vttcaseiro.model.Drawing d) {
+                d.setFloor(sceneService.getViewFloor());
                 table.addDrawing(d);
                 if (sceneService.getScene().findDrawing(d.getId()).isPresent()) {
                     pushUndo(new UndoAction("Desenho", () -> table.removeDrawing(d)));
@@ -4438,7 +4463,10 @@ public class Main extends Application {
         Button swapMap = new Button("Trocar a imagem do mapa...", com.vttcaseiro.view.Icons.icon("image", 14));
         swapMap.setTooltip(new Tooltip("Tokens, paredes, pins e o resto continuam no mesmo lugar do desenho"));
         swapMap.setOnAction(e -> onChangeMapImage());
-        box.getChildren().add(swapMap);
+        Button floorsButton = new Button("Andares...");
+        floorsButton.setTooltip(new Tooltip("Vários andares na mesma cena, cada um com a sua imagem, paredes, luzes e neblina"));
+        floorsButton.setOnAction(e -> showFloorsDialog());
+        box.getChildren().addAll(swapMap, floorsButton);
         box.getChildren().add(sectionLabel("Grade da cena atual"));
         ComboBox<String> gridType = new ComboBox<>(FXCollections.observableArrayList(
                 "Quadrada", "Hexagonal", "Sem grade"));
@@ -5293,6 +5321,193 @@ public class Main extends Application {
         campaignView.withPlanActions(new PlanActions()).withProgressActions(new ProgressActions());
         if (editsCampaign()) campaignView.withStoryActions(new StoryActions()).withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    // ---------------- andares da cena
+
+    private final VBox floorBar = new VBox(4);
+    private String floorBarKey;
+
+    /** Andares que esta tela pode mostrar, e qual mostra agora. Jogador: so onde estao os tokens dele. */
+    void refreshFloors() {
+        if (mapView == null || table == null) return;
+        SceneModel s = sceneService.getScene();
+        if (mapView.getSceneModel() != s) return; // no meio da troca de cena
+        boolean gm = networkService.isGm();
+        java.util.SortedSet<Integer> allowed = new java.util.TreeSet<>();
+        if (gm) for (SceneModel.Floor f : s.getFloors()) allowed.add(f.id);
+        if (allowed.isEmpty()) {
+            allowed = com.vttcaseiro.service.FloorRules.floorsOf(s, table::canControl,
+                    com.vttcaseiro.service.FloorRules::playerToken);
+        }
+        int now = sceneService.getViewFloor();
+        if (!allowed.contains(now)) now = allowed.first(); // ele mudou de andar: a tela vai junto
+        sceneService.setViewFloor(now);
+        boolean moved = mapView.getViewFloor() != now;
+        mapView.setViewFloor(now);
+        if (moved) scenesFogButtons.run();
+        if (tvView != null) tvView.setViewFloor(tvFloor());
+        StringBuilder key = new StringBuilder(now + "|" + gm);
+        for (SceneModel.Floor f : s.getFloors()) if (allowed.contains(f.id)) key.append('|').append(f.id).append(f.name);
+        if (key.toString().equals(floorBarKey)) return;
+        floorBarKey = key.toString();
+        floorBar.getChildren().clear();
+        boolean show = s.hasFloors() && allowed.size() > 1;
+        floorBar.setVisible(show);
+        floorBar.setManaged(show);
+        if (!show) return;
+        List<SceneModel.Floor> floors = s.getFloors();
+        java.util.Collections.reverse(floors); // o de cima em cima
+        for (SceneModel.Floor f : floors) {
+            if (!allowed.contains(f.id)) continue;
+            Button b = new Button(floorName(f));
+            b.setMnemonicParsing(false);
+            b.setMaxWidth(150);
+            b.getStyleClass().add("floor-button");
+            if (f.id == now) b.getStyleClass().add("floor-button-on");
+            b.setOnAction(e -> showFloor(f.id));
+            floorBar.getChildren().add(b);
+        }
+        if (gm) {
+            Button edit = new Button("Andares...");
+            edit.setId("floorEdit");
+            edit.getStyleClass().addAll("button-flat", "floor-button");
+            edit.setOnAction(e -> showFloorsDialog());
+            floorBar.getChildren().add(edit);
+        }
+    }
+
+    /** O botao "neblina ligada" mostra a do andar na tela. */
+    private Runnable scenesFogButtons = () -> { };
+
+    private static String floorName(SceneModel.Floor f) {
+        return f.name.isBlank() ? "Andar " + f.id : f.name;
+    }
+
+    void showFloor(int floor) {
+        sceneService.setViewFloor(floor);
+        refreshFloors();
+    }
+
+    /** A TV acompanha o mestre so nos andares onde tem jogador; senao fica com o grupo. */
+    private int tvFloor() {
+        SceneModel s = sceneService.getScene();
+        java.util.function.Predicate<TokenModel> player = com.vttcaseiro.service.FloorRules::playerToken;
+        java.util.SortedSet<Integer> floors = com.vttcaseiro.service.FloorRules.floorsOf(s, player, player);
+        int mine = sceneService.getViewFloor();
+        return floors.contains(mine) ? mine : com.vttcaseiro.service.FloorRules.groupFloor(s, player);
+    }
+
+    void moveToFloor(TokenModel token, int floor) {
+        if (!networkService.isGm()) return;
+        SceneModel s = sceneService.getScene();
+        List<TokenModel> group = new ArrayList<>(mapView.getSelectedTokens());
+        if (!group.contains(token)) group = new ArrayList<>(List.of(token));
+        for (TokenModel t : group) {
+            if (s.floorOf(t) == s.knownFloor(floor)) continue;
+            recorded("Andar de " + t.getName(), t, () -> table.editToken(t, x -> x.setFloor(s.knownFloor(floor))));
+        }
+        logEntries.add(LogEntry.system((group.size() == 1 ? token.getName() + " foi" : group.size() + " tokens foram") + " pra \""
+                + s.findFloor(floor).map(Main::floorName).orElse("base") + "\"."));
+    }
+
+    /** Mudou a lista ou as imagens dos andares: mostra, grava e manda. */
+    private void floorsChanged() {
+        SceneModel s = sceneService.getScene();
+        floorBarKey = null;
+        showSameScene(s, mapView.mapWidth(), mapView.mapHeight());
+        scheduleSceneAutosave();
+        if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(s);
+    }
+
+    void showFloorsDialog() {
+        if (!masterOnly("mexe nos andares")) return;
+        SceneModel s = sceneService.getScene();
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(stage);
+        d.setTitle("Andares: " + s.getName());
+        d.setHeaderText(null);
+        d.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
+        VBox rows = new VBox(8);
+        boolean[] dirty = new boolean[1]; // nomes: manda uma vez so, ao fechar
+        Runnable[] fill = new Runnable[1];
+        Runnable apply = () -> {
+            dirty[0] = false;
+            floorsChanged();
+            fill[0].run();
+        };
+        Button addTop = new Button("Andar em cima", com.vttcaseiro.view.Icons.icon("add", 14));
+        addTop.setId("floorAddTop");
+        Button addBottom = new Button("Andar embaixo", com.vttcaseiro.view.Icons.icon("add", 14));
+        addTop.setOnAction(e -> { if (s.addFloor("Andar novo", true) != null) apply.run(); });
+        addBottom.setOnAction(e -> { if (s.addFloor("Subsolo", false) != null) apply.run(); });
+        fill[0] = () -> {
+            rows.getChildren().clear();
+            List<SceneModel.Floor> floors = s.getFloors();
+            java.util.Collections.reverse(floors);
+            for (SceneModel.Floor f : floors) {
+                TextField name = new TextField(f.name);
+                name.getStyleClass().add("floor-name");
+                name.setPrefWidth(160);
+                name.textProperty().addListener((o, a, b) -> {
+                    f.name = b.length() > 60 ? b.substring(0, 60) : b;
+                    dirty[0] = true;
+                });
+                Button image = new Button(f.id == 0 ? "Usa a imagem da cena" : f.imageAssetId == null ? "Escolher imagem..." : "Trocar imagem...");
+                image.setDisable(f.id == 0);
+                image.setOnAction(e -> chooseImage("Imagem de " + floorName(f), id -> {
+                    if (sceneService.getScene() != s) return;
+                    f.imageAssetId = id;
+                    apply.run();
+                }));
+                Button noImage = new Button("Tirar");
+                noImage.getStyleClass().add("button-flat");
+                noImage.setDisable(f.imageAssetId == null || f.id == 0);
+                noImage.setOnAction(e -> {
+                    f.imageAssetId = null;
+                    apply.run();
+                });
+                Button up = new Button("↑");
+                up.setTooltip(new Tooltip("Mais pra cima"));
+                up.setOnAction(e -> { if (s.moveFloor(f.id, true)) apply.run(); });
+                Button down = new Button("↓");
+                down.setTooltip(new Tooltip("Mais pra baixo"));
+                down.setOnAction(e -> { if (s.moveFloor(f.id, false)) apply.run(); });
+                Button del = new Button(null, com.vttcaseiro.view.Icons.icon("trash", 13));
+                del.setDisable(f.id == 0);
+                del.setTooltip(new Tooltip(f.id == 0 ? "A base não dá pra apagar" : "Apagar este andar"));
+                del.setOnAction(e -> {
+                    Alert a = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + floorName(f) + "\" com as paredes, luzes, objetos, "
+                            + "pins, zonas, desenhos e a neblina dele? Os tokens vão pra base. Não dá pra desfazer.");
+                    a.initOwner(d.getDialogPane().getScene().getWindow());
+                    a.setHeaderText(null);
+                    if (a.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+                    if (s.removeFloor(f.id)) apply.run();
+                });
+                HBox row = new HBox(6, name, image, noImage, up, down, del);
+                row.setAlignment(Pos.CENTER_LEFT);
+                for (javafx.scene.Node n : row.getChildren()) if (n instanceof Button b) b.setMinWidth(Region.USE_PREF_SIZE);
+                rows.getChildren().add(row);
+            }
+            if (floors.isEmpty()) rows.getChildren().add(new Label("Esta cena tem um andar só."));
+            addTop.setDisable(floors.size() >= SceneModel.MAX_FLOORS);
+            addBottom.setDisable(addTop.isDisabled());
+            if (d.getDialogPane().getScene() != null && d.getDialogPane().getScene().getWindow() != null) {
+                d.getDialogPane().getScene().getWindow().sizeToScene();
+            }
+        };
+        fill[0].run();
+        Label hint = new Label("Todos têm o mesmo tamanho e a mesma grade. O que você puser no mapa fica no andar que está na "
+                + "tela. Cada jogador vê o andar do token dele. Pra escada: crie uma zona de portal e escolha o andar.\n"
+                + "Os nomes e as imagens vão pro computador de todos, mas só aparecem pra quem está no andar.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        hint.setMinHeight(Region.USE_PREF_SIZE);
+        VBox box = new VBox(10, rows, new HBox(8, addTop, addBottom), hint);
+        box.setPrefWidth(620);
+        d.getDialogPane().setContent(box);
+        d.showAndWait();
+        if (dirty[0] && sceneService.getScene() == s) floorsChanged();
     }
 
     // ---------------- invocacoes e transformacoes
@@ -10102,6 +10317,7 @@ public class Main extends Application {
 
     private void addTokenToScene(TokenModel token) {
         if (preparing() && !undoing) token.setHiddenFromPlayers(true);
+        if (!undoing) token.setFloor(sceneService.getViewFloor());
         if (!undoing) undo.record("Adicionar " + token.getName(), null, token);
         if (networkService.isConnected()) {
             networkService.sendAddToken(token);
@@ -11357,9 +11573,11 @@ public class Main extends Application {
             config.setOnAction(a -> showSceneConfig());
             javafx.scene.control.MenuItem swap = new javafx.scene.control.MenuItem("Trocar a imagem do mapa...");
             swap.setOnAction(a -> onChangeMapImage());
+            javafx.scene.control.MenuItem floorsItem = new javafx.scene.control.MenuItem("Andares...");
+            floorsItem.setOnAction(a -> showFloorsDialog());
             javafx.scene.control.MenuItem list = new javafx.scene.control.MenuItem("Ver em Mundo > Cenas");
             list.setOnAction(a -> openPanel("Mapa"));
-            m.getItems().addAll(toggle, config, swap, weatherMenu(), list);
+            m.getItems().addAll(toggle, config, swap, floorsItem, weatherMenu(), list);
             m.show(current, javafx.geometry.Side.BOTTOM, 0, 4);
         });
         sceneStrip.getChildren().add(current);
@@ -11546,6 +11764,7 @@ public class Main extends Application {
         if (tvView != null) tvView.release();
         tvView = new MapView(sceneService.getScene(), imageAssetService);
         tvView.setPlayerScreen(true);
+        tvView.setViewFloor(tvFloor());
         tvView.setCameraLocked(true); // quem manda na camera e o mestre
         if (tvProgress == null) tvProgress = new com.vttcaseiro.view.ProgressPanel(null, () -> false);
         if (tvPause == null) {
@@ -11792,7 +12011,15 @@ public class Main extends Application {
         switch (zone.getKind()) {
             case com.vttcaseiro.model.MapZone.PORTAL -> {
                 String target = zone.getTargetScene();
-                if (target == null) {
+                Integer floor = zone.getTargetFloor();
+                if (floor != null && !here) {
+                    logEntries.add(LogEntry.system(who + " entrou na escada \"" + zone.label() + "\"" + where
+                            + ". Abra essa cena pra trocar o andar dele."));
+                } else if (floor != null && sceneService.getScene().hasFloors()) {
+                    if (networkService.isConnected() && networkService.getHostPort() <= 0) return; // quem hospeda leva (senao iriam dois pedidos)
+                    table.editToken(live, t -> t.setFloor(sceneService.getScene().knownFloor(floor)));
+                    tell(live, live.getName() + " foi pra \"" + sceneService.getScene().findFloor(floor).map(Main::floorName).orElse("base") + "\".");
+                } else if (target == null) {
                     logEntries.add(LogEntry.system(who + " entrou no portal \"" + zone.label() + "\", que não leva a lugar nenhum (edite a zona)."));
                 } else if (!networkService.isConnected()) {
                     logEntries.add(LogEntry.system(who + " entrou no portal pra \"" + target + "\". (Jogando sozinho: abra a cena quando quiser.)"));
@@ -11875,7 +12102,7 @@ public class Main extends Application {
         d.initOwner(stage);
         d.setTitle(creating ? "Nova zona" : "Editar zona");
         d.setHeaderText(null);
-        String[] labels = {"Armadilha", "Portal / escada pra outra cena", "Área de dano (começo do turno)",
+        String[] labels = {"Armadilha", "Portal / escada (outra cena ou andar)", "Área de dano (começo do turno)",
                 "Terreno difícil", "Aviso", "Som (efeito, música ou ambiente)"};
         javafx.scene.control.ComboBox<String> kind = new javafx.scene.control.ComboBox<>(
                 javafx.collections.FXCollections.observableArrayList(labels));
@@ -11958,6 +12185,18 @@ public class Main extends Application {
         g.add(half, 1, row++);
         Label targetL = new Label("Leva pra");
         g.addRow(row++, targetL, target);
+        SceneModel floorScene = sceneService.getScene();
+        List<SceneModel.Floor> floorList = floorScene.getFloors();
+        ComboBox<String> floorTo = new ComboBox<>();
+        floorTo.getItems().add("Não muda de andar");
+        for (SceneModel.Floor f : floorList) floorTo.getItems().add(floorName(f));
+        floorTo.getSelectionModel().select(0);
+        for (int i = 0; i < floorList.size(); i++) {
+            if (Integer.valueOf(floorList.get(i).id).equals(z.getTargetFloor())) floorTo.getSelectionModel().select(i + 1);
+        }
+        floorTo.setTooltip(new Tooltip("Escada dentro desta cena: o token continua no mesmo lugar, no outro andar (vale no lugar da outra cena)."));
+        Label floorToL = new Label("Andar");
+        g.addRow(row++, floorToL, floorTo);
         Label soundL = new Label("Som");
         g.addRow(row++, soundL, sound);
         Label channelL = new Label("Como");
@@ -11978,6 +12217,10 @@ public class Main extends Application {
             for (javafx.scene.Node n : List.of(saveL, save, half)) { n.setVisible(trap); n.setManaged(trap); }
             for (javafx.scene.Node n : List.of(dmgL, dmg)) { n.setVisible(trap || dmgZone); n.setManaged(trap || dmgZone); }
             for (javafx.scene.Node n : List.of(targetL, target)) { n.setVisible(portal); n.setManaged(portal); }
+            for (javafx.scene.Node n : List.of(floorToL, floorTo)) {
+                n.setVisible(portal && !floorList.isEmpty());
+                n.setManaged(portal && !floorList.isEmpty());
+            }
             boolean soundZone = kk.equals(com.vttcaseiro.model.MapZone.SOUND);
             for (javafx.scene.Node n : List.of(soundL, sound, channelL, channel, soundHint)) {
                 n.setVisible(soundZone);
@@ -12007,6 +12250,8 @@ public class Main extends Application {
         z.setDamageType(damageType.getText());
         z.setHalfOnSave(half.isSelected());
         z.setTargetScene(target.getValue());
+        int floorPick = floorTo.getSelectionModel().getSelectedIndex() - 1;
+        if (!floorList.isEmpty()) z.setTargetFloor(floorPick < 0 ? null : floorList.get(floorPick).id);
         z.setText(text.getText());
         z.setTellPlayer(tell.isSelected());
         z.setOnce(once.isSelected());
@@ -12084,6 +12329,9 @@ public class Main extends Application {
 
     /** Ver como estes tokens (ex.: "Ver como" no menu do token). */
     void viewAs(java.util.Set<String> tokenIds, String label) {
+        SceneModel sc = sceneService.getScene();
+        java.util.SortedSet<Integer> floors = com.vttcaseiro.service.FloorRules.floorsOf(sc, t -> tokenIds.contains(t.getId()), t -> false);
+        if (!floors.contains(sceneService.getViewFloor())) showFloor(floors.first());
         mapView.setPerspective(tokenIds);
         perspectiveBar.getChildren().clear();
         Label l = new Label("Vendo como " + label + (sceneService.getScene().isVisionEnabled() ? ""
@@ -13905,7 +14153,10 @@ public class Main extends Application {
                 if (sc.getObjects().stream().anyMatch(o -> assetId.equals(o.getAssetId()))) mapView.redrawObjects();
                 // a imagem do mapa e as dos tokens chegam DEPOIS da cena (quem entra na mesa recebe a cena primeiro):
                 // sem redesenhar aqui, o jogador ficava com o mapa vazio
-                if (assetId.equals(sc.getBackgroundImageAssetId())) mapView.backgroundArrived(assetId);
+                if (assetId.equals(sc.getBackgroundImageAssetId())
+                        || sc.getFloors().stream().anyMatch(f -> assetId.equals(f.imageAssetId))) {
+                    mapView.backgroundArrived(assetId);
+                }
                 if (com.vttcaseiro.view.StatusIcons.arrived(assetId)
                         || sc.getTokens().stream().anyMatch(t -> assetId.equals(t.getImageAssetId()))) mapView.rebuildTokens();
             });

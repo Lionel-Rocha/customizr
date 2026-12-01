@@ -82,7 +82,7 @@ public final class FormService {
         int n = Math.max(1, Math.min(MAX_SUMMONS, count));
         Set<String> names = new HashSet<>();
         for (TokenModel t : scene.getTokens()) names.add(t.getName());
-        List<TokenModel> placed = new ArrayList<>(scene.getTokens());
+        List<TokenModel> placed = new ArrayList<>(scene.onFloor(scene.getTokens(), scene.floorOf(summoner)));
         for (int i = 0; i < n; i++) {
             TokenModel t = TokenLink.tokenFromMob(mob, freeName(mob.getName(), names));
             names.add(t.getName());
@@ -90,6 +90,7 @@ public final class FormService {
             t.setHiddenFromPlayers(summoner.isHiddenFromPlayers());
             t.setHpVisibleToAll(summoner.getOwnerId() != null || summoner.isHpVisibleToAll());
             t.setElevationFeet(summoner.getElevationFeet());
+            t.setFloor(summoner.getFloor());
             t.setSummoner(summoner.getId(), concentration);
             if (sameInitiative) t.setInitiative(summoner.getInitiative());
             double[] at = freeSpot(scene, placed, summoner, t, mapWidth, mapHeight);

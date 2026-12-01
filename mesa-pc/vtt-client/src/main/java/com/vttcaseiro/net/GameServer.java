@@ -496,6 +496,8 @@ public class GameServer {
                             msg.token.setHiddenFromPlayers(false);
                             msg.token.setForm(null, false);
                             msg.token.setSummoner(null, false);
+                            java.util.SortedSet<Integer> floors = floorsOf(from);
+                            if (!floors.contains(scene.floorOf(msg.token))) msg.token.setFloor(floors.first());
                         }
                         if (msg.token.getImageAssetId() != null
                                 && !com.vttcaseiro.library.ImageAssetStore.isValidAssetId(msg.token.getImageAssetId())) {
@@ -517,7 +519,8 @@ public class GameServer {
                         from.send(NetMessage.chat("servidor", "Você não controla esse token."));
                     } else {
                         boolean wasHidden = token.get().isHiddenFromPlayers();
-                        if (!from.isGm()) { // forma e invocacao: so o mestre
+                        if (!from.isGm()) { // andar, forma e invocacao: so o mestre
+                            msg.token.setFloor(token.get().getFloor());
                             msg.token.setForm(token.get().getFormId(), token.get().isFormKeepsMind());
                             msg.token.setSummoner(token.get().getSummonerId(), token.get().isSummonConcentration());
                         }
@@ -1389,6 +1392,14 @@ public class GameServer {
                 .map(t -> !t.isHiddenFromPlayers() && controls(c, t)).orElse(false);
     }
 
+    /** Andares dos tokens dele; quem nao tem token (ou so assiste) acompanha a maior parte do grupo. */
+    private java.util.SortedSet<Integer> floorsOf(ClientHandler c) {
+        java.util.Set<String> gmIds = new java.util.HashSet<>();
+        for (ClientHandler o : clients) if (o.getSession() != null && o.isGm()) gmIds.add(o.getSession().playerId());
+        return com.vttcaseiro.service.FloorRules.floorsOf(scene, t -> !c.isSpectator() && controls(c, t),
+                t -> com.vttcaseiro.service.FloorRules.playerToken(t) && (t.getOwnerId() == null || !gmIds.contains(t.getOwnerId())));
+    }
+
     private boolean controls(ClientHandler c, TokenModel t) {
         return c.ownsToken(t.getOwnerId()) || ownsLinkedSheet(c, t);
     }
@@ -1408,6 +1419,10 @@ public class GameServer {
         // condicao Invisivel: os outros jogadores nem recebem o token (o dono e o mestre continuam vendo)
         if (!c.isGm()) out.removeIf(id -> scene.findToken(id)
                 .map(t -> t.hasCondition(com.vttcaseiro.model.Condition.INVISIBLE) && !controls(c, t)).orElse(false));
+        if (!c.isGm() && scene.hasFloors()) { // so os andares que ele acompanha
+            java.util.SortedSet<Integer> floors = floorsOf(c);
+            out.removeIf(id -> scene.findToken(id).map(t -> !floors.contains(scene.floorOf(t))).orElse(true));
+        }
         if (c.isGm() || !scene.isVisionEnabled()) return out;
         java.util.Set<String> gmIds = new java.util.HashSet<>();
         if (c.isSpectator()) for (ClientHandler o : clients) if (o.isGm()) gmIds.add(o.getSession().playerId());
