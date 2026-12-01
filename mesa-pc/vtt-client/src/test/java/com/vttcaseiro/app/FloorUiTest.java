@@ -118,6 +118,31 @@ class FloorUiTest {
     }
 
     @Test
+    void theViewWaitsUntilTheMapHasASize() throws Exception {
+        Assumptions.assumeTrue(fxReady, "sem tela");
+        java.util.concurrent.atomic.AtomicInteger ran = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicReference<MapView> map = new AtomicReference<>();
+        onFx(() -> {
+            map.set(new MapView(new SceneModel()));
+            Main.whenSized(map.get(), () -> {
+                assertTrue(map.get().getWidth() > 0 && map.get().getHeight() > 0);
+                ran.incrementAndGet();
+            });
+        });
+        onFx(() -> assertEquals(0, ran.get(), "sem tamanho, espera"));
+        onFx(() -> map.get().resize(738, 0));
+        onFx(() -> assertEquals(0, ran.get(), "so a largura nao basta"));
+        onFx(() -> map.get().resize(738, 500));
+        onFx(() -> assertEquals(1, ran.get()));
+        onFx(() -> map.get().resize(900, 600));
+        onFx(() -> {
+            assertEquals(1, ran.get(), "uma vez so: mudar a janela depois nao mexe na vista");
+            Main.whenSized(map.get(), ran::incrementAndGet);
+            assertEquals(2, ran.get(), "ja tem tamanho: na hora");
+        });
+    }
+
+    @Test
     void eachFloorHasItsOwnThings(@TempDir Path dir) throws Exception {
         Assumptions.assumeTrue(fxReady, "sem tela");
         Path mesa = Files.createDirectories(dir.resolve("Campanha"));

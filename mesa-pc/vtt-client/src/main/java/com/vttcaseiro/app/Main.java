@@ -1733,12 +1733,13 @@ public class Main extends Application {
         sceneService.replaceScene(scene);
         MapView shown = mapView;
         Runnable restore = () -> {
-            if (mapView != shown) return;
+            if (mapView != shown || shown.getWidth() <= 0 || shown.getHeight() <= 0) return;
             shown.setCameraLocked(false);
             shown.applyView(fx * shown.mapWidth(), fy * shown.mapHeight(), zoom);
             shown.setCameraLocked(locked);
         };
-        // o mapa novo so tem tamanho depois de entrar na tela
+        // o mapa novo so tem tamanho depois de entrar na tela (num PC ocupado, isso passa dos tempos daqui de baixo)
+        whenSized(shown, restore);
         Platform.runLater(() -> Platform.runLater(restore));
         javafx.animation.PauseTransition again = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
         again.setOnFinished(e -> restore.run());
@@ -3599,10 +3600,29 @@ public class Main extends Application {
         fitLater.setOnFinished(ev -> {
             // mapa maior que a tela (mapa-mundo): comeca mostrando ele inteiro
             if (keepView) return; // a mesma cena de antes: fica onde estava
-            fitNewMap(built, zoomBefore);
+            whenSized(built, () -> fitNewMap(built, zoomBefore));
         });
         fitLater.play();
         return stack;
+    }
+
+    /** Agora, se o mapa ja tem tamanho na tela; senao, uma vez, assim que tiver. */
+    static void whenSized(MapView map, Runnable action) {
+        if (map.getWidth() > 0 && map.getHeight() > 0) {
+            action.run();
+            return;
+        }
+        javafx.beans.value.ChangeListener<Number> sized = new javafx.beans.value.ChangeListener<>() {
+            @Override
+            public void changed(javafx.beans.value.ObservableValue<? extends Number> o, Number a, Number b) {
+                if (map.getWidth() <= 0 || map.getHeight() <= 0) return;
+                map.widthProperty().removeListener(this);
+                map.heightProperty().removeListener(this);
+                Platform.runLater(action); // depois de a tela acabar de se arrumar
+            }
+        };
+        map.widthProperty().addListener(sized);
+        map.heightProperty().addListener(sized);
     }
 
     /** So no mapa que pediu, e se ninguem mexeu no zoom (num PC lento isto roda bem depois de o mapa abrir). */
