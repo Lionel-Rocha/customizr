@@ -423,6 +423,16 @@ mestre avanca pelo painel do mapa ou pela Campanha, e da pra voltar ou desfazer.
 dois aparecem no chat (dos escondidos, so pro mestre). O programa nao rola nada sozinho: quem marca o resultado e o mestre.
 Cabem 4 em cima do mapa (menos numa tela pequena do navegador); todos ficam na Campanha (ou no cartao "Progresso" do navegador).
 
+### Cenas de historia
+
+**Campanha > Cenas** (so o mestre) prepara cenas com imagem, titulo, texto, ate 6 retratos (a esquerda ou a direita) e uma
+musica dos Sons da mesa. **Mostrar pra todos** poe a cena por cima do mapa no programa, na TV e no navegador; quem entra
+depois tambem ve. Cada um pode esconder so pra si, e qualquer mestre encerra.
+
+- As cenas preparadas nunca vao junto com a Campanha. Ao mostrar, vai so o que aparece na tela (as anotacoes nao).
+- Encerrar volta a musica em loop que tocava antes (uma lista em sequencia e parada e nao volta). Se o mestre trocou a
+  musica no meio, fica a que ele escolheu. Pelo navegador, encerrar a cena nao mexe na musica.
+
 ### Pausa e limites da mesa
 
 O botao **Pausa** (no alto) e o cartao "Pausa e limites" do navegador servem pra todos:

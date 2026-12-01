@@ -3,6 +3,7 @@ package com.vttcaseiro.view;
 import com.vttcaseiro.model.Campaign;
 import com.vttcaseiro.model.DowntimeActivity;
 import com.vttcaseiro.model.ProgressTracker;
+import com.vttcaseiro.model.StoryScene;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -113,6 +114,7 @@ public final class CampaignView {
                 new Tab("Próxima sessão", nextSessionTab()),
                 new Tab("Sessões", sessionsTab()));
         if (gm) {
+            tabs.getTabs().add(new Tab("Cenas", storiesTab()));
             tabs.getTabs().add(new Tab("Tesouro", treasureTab()));
             tabs.getTabs().add(new Tab("Encontros", encountersTab()));
             tabs.getTabs().add(new Tab("Anotações do mestre", notesTab()));
@@ -1021,6 +1023,146 @@ public final class CampaignView {
         Tab tab = new Tab("Relações", pane);
         tab.setOnSelectionChanged(e -> { if (tab.isSelected()) pane.refresh(); }); // nomes mudam nas outras abas
         return tab;
+    }
+
+    // ================================================================ Cenas de historia
+
+    /** O que a aba Cenas pede pro resto do programa. */
+    public interface StoryActions {
+        void chooseImage(String title, Consumer<String> chosen);
+
+        /** null se a imagem nao esta neste computador. */
+        javafx.scene.image.Image image(String assetId);
+
+        List<com.vttcaseiro.model.SoundEntry> sounds();
+
+        void show(StoryScene s);
+
+        void end();
+    }
+
+    private StoryActions storyActions;
+
+    public CampaignView withStoryActions(StoryActions a) {
+        this.storyActions = a;
+        reload(data);
+        return this;
+    }
+
+    private Node storiesTab() {
+        return masterDetail(data.getStories(), s -> s.title.isBlank() ? "(sem título)" : s.title,
+                this::storyEditor, StoryScene::new, "Cena", "Nenhuma cena de história ainda.");
+    }
+
+    private Node storyEditor(StoryScene s, Runnable refresh) {
+        VBox box = new VBox(8);
+        HBox buttons = new HBox(8);
+        Button show = new Button("Mostrar pra todos", Icons.icon("send", 14));
+        show.setId("storyShow");
+        show.getStyleClass().add("button-primary");
+        Button end = new Button("Encerrar a que está na tela");
+        show.setDisable(storyActions == null);
+        end.setDisable(storyActions == null);
+        show.setOnAction(e -> storyActions.show(s));
+        end.setOnAction(e -> storyActions.end());
+        buttons.getChildren().addAll(show, end);
+        GridPane g = grid();
+        g.setHgap(8);
+        g.setVgap(6);
+        g.addRow(0, new Label("Título (aparece na tela)"), field(s.title, v -> {
+            s.title = v;
+            refresh.run();
+        }));
+        g.addRow(1, new Label("Imagem"), imageRow(s.imageAssetId, "Imagem da cena", v -> s.imageAssetId = v));
+        ComboBox<String> music = new ComboBox<>();
+        List<com.vttcaseiro.model.SoundEntry> sounds = new java.util.ArrayList<>(storyActions == null ? List.of() : storyActions.sounds());
+        if (s.musicId != null && sounds.stream().noneMatch(x -> s.musicId.equals(x.getId()))) {
+            sounds.add(new com.vttcaseiro.model.SoundEntry(s.musicId, s.musicName)); // tirado da lista de sons depois
+        }
+        music.getItems().add("Deixar como está");
+        sounds.forEach(x -> music.getItems().add(x.getName()));
+        int at = 0;
+        for (int i = 0; i < sounds.size(); i++) if (sounds.get(i).getId().equals(s.musicId)) at = i + 1;
+        music.getSelectionModel().select(at);
+        music.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> {
+            int i = b.intValue() - 1;
+            s.musicId = i < 0 ? null : sounds.get(i).getId();
+            s.musicName = i < 0 ? null : sounds.get(i).getName();
+            changed();
+        });
+        g.addRow(2, new Label("Música"), music);
+        VBox people = new VBox(6);
+        Runnable[] fill = new Runnable[1];
+        Button addPortrait = new Button("Retrato", Icons.icon("add", 14));
+        addPortrait.setId("storyAddPortrait");
+        fill[0] = () -> {
+            people.getChildren().clear();
+            for (StoryScene.Portrait p : s.portraits) {
+                TextField name = field(p.name, v -> p.name = v);
+                name.setPromptText("Nome");
+                CheckBox right = new CheckBox("À direita");
+                right.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+                right.setSelected(p.right);
+                right.selectedProperty().addListener((o, a, b) -> {
+                    p.right = b;
+                    changed();
+                });
+                Button del = new Button(null, Icons.icon("trash", 13));
+                del.getStyleClass().add("panel-icon-button");
+                del.setOnAction(e -> {
+                    s.portraits.remove(p);
+                    changed();
+                    fill[0].run();
+                });
+                HBox row = new HBox(8, name, right, imageRow(p.imageAssetId, "Retrato", v -> p.imageAssetId = v), del);
+                row.setAlignment(Pos.CENTER_LEFT);
+                people.getChildren().add(row);
+            }
+            addPortrait.setDisable(s.portraits.size() >= StoryScene.MAX_PORTRAITS);
+        };
+        fill[0].run();
+        addPortrait.setOnAction(e -> {
+            s.portraits.add(new StoryScene.Portrait());
+            changed();
+            fill[0].run();
+        });
+        box.getChildren().addAll(buttons, muted("Só vai pros jogadores quando você mostra, e só o que aparece na tela."), g,
+                title("Texto na tela"), area(s.text, "o que aparece escrito (opcional)", 4, v -> s.text = v),
+                new HBox(8, title("Retratos"), addPortrait), people,
+                title("Anotações do mestre"), area(s.gmNotes, "o que falar, o que vem depois...", 3, v -> s.gmNotes = v));
+        return box;
+    }
+
+    /** Miniatura + Escolher + Tirar. */
+    private Node imageRow(String current, String title, Consumer<String> set) {
+        javafx.scene.image.ImageView view = new javafx.scene.image.ImageView();
+        view.setPreserveRatio(true);
+        view.setFitHeight(42);
+        view.setFitWidth(70);
+        Button remove = new Button("Tirar");
+        remove.getStyleClass().add("button-flat");
+        Consumer<String> put = id -> {
+            view.setImage(id == null || storyActions == null ? null : storyActions.image(id));
+            remove.setDisable(id == null);
+        };
+        put.accept(current);
+        Button choose = new Button("Escolher...");
+        choose.setDisable(storyActions == null);
+        choose.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        choose.setOnAction(e -> storyActions.chooseImage(title, id -> {
+            set.accept(id);
+            put.accept(id);
+            changed();
+        }));
+        remove.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        remove.setOnAction(e -> {
+            set.accept(null);
+            put.accept(null);
+            changed();
+        });
+        HBox row = new HBox(6, view, choose, remove);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
     }
 
     // ================================================================ Entre aventuras

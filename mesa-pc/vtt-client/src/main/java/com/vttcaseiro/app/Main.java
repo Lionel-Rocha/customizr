@@ -1263,7 +1263,10 @@ public class Main extends Application {
         javafx.scene.control.ContextMenu pauseMenu = new javafx.scene.control.ContextMenu(askPause, limitsItem);
         pauseButton.setOnAction(e -> pauseMenu.show(pauseButton, javafx.geometry.Side.BOTTOM, 0, 4));
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
-            if (!networkService.isConnected()) showTablePause(false); // ao voltar, o servidor diz como esta
+            if (!networkService.isConnected()) { // ao voltar, o servidor diz como esta
+                showTablePause(false);
+                showStory(null);
+            }
             if (safetyView != null) safetyView.refresh();
         }));
         Button tvButton = new Button("TV", com.vttcaseiro.view.Icons.icon("image", 14));
@@ -3437,6 +3440,11 @@ public class Main extends Application {
         StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(progressPanel, new Insets(0, 14, 80, 0)); // acima da barra de acoes
         refreshProgress();
+        stack.getChildren().add(storyView);
+        // na frente do que for posto no mapa depois: cena, pausa e, por ultimo, o aviso de conexao
+        storyView.setViewOrder(-10);
+        pauseBanner.setViewOrder(-20);
+        reconnectBanner.setViewOrder(-30);
         pauseResume.setId("pauseResume");
         pauseResume.getStyleClass().add("button-primary");
         pauseResume.setOnAction(e -> endPause());
@@ -5264,8 +5272,73 @@ public class Main extends Application {
         })
                 .withOnlinePlayers(() -> new ArrayList<>(networkService.getOnlinePlayers()));
         campaignView.withPlanActions(new PlanActions()).withProgressActions(new ProgressActions());
-        if (editsCampaign()) campaignView.withGmActions(new CampaignActions());
+        if (editsCampaign()) campaignView.withStoryActions(new StoryActions()).withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    // ---------------- cenas de historia
+
+    private final com.vttcaseiro.view.StoryView storyView =
+            new com.vttcaseiro.view.StoryView(this::storyImage, () -> networkService.isGm(), this::endStory);
+    private com.vttcaseiro.view.StoryView tvStory;
+    /** A cena que esta no ar pra mesa (continua aqui mesmo se eu esconder so pra mim). */
+    private com.vttcaseiro.model.StoryScene storyNow;
+    /** Musica da cena, e a que tocava antes (volta quando a cena acaba). */
+    private com.vttcaseiro.model.AudioCommand storyMusic;
+    private com.vttcaseiro.model.AudioCommand musicBeforeStory;
+    private com.vttcaseiro.model.AudioCommand musicNow;
+
+    private javafx.scene.image.Image storyImage(String assetId) {
+        if (imageAssetService == null) return null;
+        try {
+            var l = com.vttcaseiro.view.SafeImage.read(imageAssetService.readBytes(assetId), 4096, 4096L * 4096L);
+            return l == null ? null : l.image();
+        } catch (IOException | RuntimeException ex) {
+            return null; // ainda chegando pela rede
+        }
+    }
+
+    /** O mestre mostra pra todos, com a musica da cena. */
+    void startStory(com.vttcaseiro.model.StoryScene s) {
+        if (!networkService.isGm()) return;
+        com.vttcaseiro.model.StoryScene shown = s.forPlayers();
+        if (networkService.isConnected()) networkService.sendStory(shown); // volta do servidor pra todos, inclusive pra mim
+        else showStory(shown);
+        if (s.musicId == null) return;
+        if (storyMusic == null || musicNow != storyMusic) musicBeforeStory = musicNow; // de uma cena pra outra guarda a de antes
+        playlist.clear(); // senao a lista trocaria a musica no meio da cena
+        storyMusic = com.vttcaseiro.model.AudioCommand.play(com.vttcaseiro.model.AudioCommand.MUSIC, s.musicId, s.musicName);
+        gmAudio(storyMusic);
+    }
+
+    void endStory() {
+        if (!networkService.isGm()) return;
+        if (networkService.isConnected()) networkService.sendStory(null);
+        else showStory(null);
+        if (storyMusic != null && musicNow == storyMusic) { // se o mestre trocou a musica no meio, fica a dele
+            gmAudio(musicBeforeStory != null ? musicBeforeStory
+                    : com.vttcaseiro.model.AudioCommand.stop(com.vttcaseiro.model.AudioCommand.MUSIC));
+        }
+        storyMusic = null;
+        musicBeforeStory = null;
+    }
+
+    void showStory(com.vttcaseiro.model.StoryScene s) {
+        storyNow = s;
+        storyView.show(s);
+        if (tvStory != null) tvStory.show(s);
+    }
+
+    private class StoryActions implements com.vttcaseiro.view.CampaignView.StoryActions {
+        @Override
+        public void chooseImage(String title, java.util.function.Consumer<String> chosen) {
+            Main.this.chooseImage(title, chosen);
+        }
+
+        @Override public javafx.scene.image.Image image(String assetId) { return storyImage(assetId); }
+        @Override public List<com.vttcaseiro.model.SoundEntry> sounds() { return soundIndex == null ? List.of() : soundIndex.load(); }
+        @Override public void show(com.vttcaseiro.model.StoryScene s) { startStory(s); }
+        @Override public void end() { endStory(); }
     }
 
     // ---------------- pausa e limites da mesa
@@ -8880,6 +8953,7 @@ public class Main extends Application {
     }
 
     private void gmAudio(com.vttcaseiro.model.AudioCommand cmd) {
+        if (com.vttcaseiro.model.AudioCommand.MUSIC.equals(cmd.getChannel())) musicNow = cmd.isStop() || !cmd.loops() ? null : cmd;
         playAudio(cmd);
         networkService.sendAudio(cmd);
     }
@@ -11251,6 +11325,7 @@ public class Main extends Application {
             tvView = null;
             tvProgress = null;
             tvPause = null;
+            tvStory = null;
             tvStage = null;
         });
         if (!tvListening) {
@@ -11289,7 +11364,11 @@ public class Main extends Application {
             tvPause.getStyleClass().add("pause-banner");
             tvPause.setVisible(tablePaused);
         }
-        root.getChildren().setAll(tvView, tvProgress, tvPause);
+        if (tvStory == null) {
+            tvStory = new com.vttcaseiro.view.StoryView(this::storyImage, () -> false, null);
+            tvStory.show(storyNow);
+        }
+        root.getChildren().setAll(tvView, tvProgress, tvStory, tvPause);
         StackPane.setAlignment(tvProgress, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(tvProgress, new Insets(0, 24, 24, 0));
         refreshProgress();
@@ -13473,6 +13552,11 @@ public class Main extends Application {
         }
 
         @Override
+        public void onStory(com.vttcaseiro.model.StoryScene story) {
+            onTable(() -> showStory(story));
+        }
+
+        @Override
         public void onTablePause(boolean on) {
             onTable(() -> showTablePause(on));
         }
@@ -13620,6 +13704,8 @@ public class Main extends Application {
         @Override
         public void onImageStored(String assetId) {
             onTable(() -> {
+                storyView.imageArrived(assetId);
+                if (tvStory != null) tvStory.imageArrived(assetId);
                 if (chatListView != null && logEntries.stream().anyMatch(e -> assetId.equals(e.imageAssetId()))) {
                     chatImages.remove(assetId);
                     chatListView.refresh();

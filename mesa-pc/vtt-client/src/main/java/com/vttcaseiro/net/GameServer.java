@@ -106,6 +106,8 @@ public class GameServer {
 
     /** Camera travada pelo mestre, por cena ("" = a do grupo): quem entra depois ja chega travado. */
     private final Map<String, NetMessage> cameraLocks = new java.util.HashMap<>();
+    /** Cena de historia na tela de todos (null = nenhuma). */
+    private com.vttcaseiro.model.StoryScene story;
     /** Alguem pediu pausa (nao guarda quem). */
     private boolean paused;
     private final List<ClientHandler> clients = new CopyOnWriteArrayList<>();
@@ -1016,6 +1018,7 @@ public class GameServer {
                     NetMessage lock = cameraLocks.get("");
                     if (lock != null && !gmAccepted && !curtain(from)) from.send(lock);
                     from.send(NetMessage.tablePause(paused));
+                    from.send(NetMessage.story(story));
                     // Quem acabou de entrar precisa receber o estado atual de
                     // tudo que ja foi sincronizado antes dele chegar -- senao
                     // so veria fichas/monstros/party sincronizados DEPOIS da
@@ -1124,6 +1127,11 @@ public class GameServer {
                         }
                     }
                     if (!any && !from.isGm()) from.send(NetMessage.chat("servidor", "Nenhum mestre conectado pra atender a loja."));
+                }
+                case "story" -> {
+                    if (!from.isGm()) break;
+                    story = msg.story == null ? null : msg.story.forPlayers(); // sem anotacoes, mesmo que venham
+                    broadcast(NetMessage.story(story));
                 }
                 case "table_pause" -> {
                     // qualquer um pede; so o mestre volta. Vai uma mensagem nova, sem nada de quem pediu.

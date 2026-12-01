@@ -63,6 +63,10 @@ public class GameClient {
         default void onShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         }
 
+        /** Cena de historia pra mostrar (null = esconder). */
+        default void onStory(com.vttcaseiro.model.StoryScene story) {
+        }
+
         /** A mesa foi pausada (ou voltou). */
         default void onTablePause(boolean on) {
         }
@@ -640,6 +644,13 @@ public class GameClient {
                         msg.pollOptions, msg.pollCounts == null ? java.util.List.of() : msg.pollCounts, msg.pollVote);
             }
             case "shops_sync" -> listener.onShops(msg.shops == null ? java.util.List.of() : msg.shops);
+            case "story" -> {
+                if (msg.story != null) {
+                    msg.story.sanitize();
+                    msg.story.images().forEach(this::requestImageIfMissing);
+                }
+                listener.onStory(msg.story);
+            }
             case "table_pause" -> listener.onTablePause(Boolean.TRUE.equals(msg.locked));
             case "limit" -> { if (msg.limit != null) listener.onLimit(msg.limit); }
             case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
@@ -1040,6 +1051,11 @@ public class GameClient {
 
     public void sendShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         send(NetMessage.shopsSync(shops));
+    }
+
+    public void sendStory(com.vttcaseiro.model.StoryScene s) {
+        if (s != null) s.images().forEach(this::pushImageAssetIfNew);
+        send(NetMessage.story(s));
     }
 
     public void sendTablePause(boolean on) {

@@ -481,6 +481,8 @@ public class Campaign {
     private List<ProgressTracker> progress = new ArrayList<>();
     private List<DowntimeActivity> downtime = new ArrayList<>();
     private RelationMap relations = new RelationMap();
+    /** Cenas de historia preparadas (so do mestre: mostrar e outra mensagem). */
+    private List<StoryScene> stories = new ArrayList<>();
     /** Assuntos que a mesa evita (anonimos, todos veem). */
     private List<SafetyLimit> limits = new ArrayList<>();
     private Calendar calendar = new Calendar();
@@ -517,6 +519,7 @@ public class Campaign {
     public List<DowntimeActivity> getDowntime() { return downtime == null ? downtime = new ArrayList<>() : downtime; }
     public RelationMap getRelations() { return relations == null ? relations = new RelationMap() : relations; }
     public List<SafetyLimit> getLimits() { return limits == null ? limits = new ArrayList<>() : limits; }
+    public List<StoryScene> getStories() { return stories == null ? stories = new ArrayList<>() : stories; }
     public List<SessionLog> getSessions() { return sessions == null ? sessions = new ArrayList<>() : sessions; }
     public String getGmNotes() { return gmNotes == null ? "" : gmNotes; }
     public void setGmNotes(String notes) { this.gmNotes = clip(notes); }
@@ -559,6 +562,7 @@ public class Campaign {
         c.parcels = new ArrayList<>();
         c.secrets = new ArrayList<>();
         c.encounters = new ArrayList<>();
+        c.stories = new ArrayList<>();
         c.getPlayers().removeIf(p -> !p.visible);
         c.getPlayers().forEach(p -> p.gmNotes = "");
         c.getNpcs().removeIf(n -> !n.visible);
@@ -636,6 +640,8 @@ public class Campaign {
         getNextSession().sanitize();
         getRelations().sanitize(RelationMap.people(this).keySet());
         SafetyLimit.sanitize(getLimits());
+        trim(getStories());
+        getStories().forEach(StoryScene::sanitize);
         trim(getDowntime());
         getDowntime().forEach(DowntimeActivity::sanitize);
         trim(getProgress());

@@ -83,6 +83,9 @@ public class NetworkService {
         default void onTablePause(boolean on) {
         }
 
+        default void onStory(com.vttcaseiro.model.StoryScene story) {
+        }
+
         default void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
         }
 
@@ -701,6 +704,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onStory(com.vttcaseiro.model.StoryScene story) {
+                listener.onStory(story);
+            }
+
+            @Override
             public void onTablePause(boolean on) {
                 listener.onTablePause(on);
             }
@@ -1257,6 +1265,10 @@ public class NetworkService {
 
     public void sendShops(List<com.vttcaseiro.model.Shop> shops) {
         if (client != null) client.sendShops(shops);
+    }
+
+    public void sendStory(com.vttcaseiro.model.StoryScene s) {
+        if (client != null) client.sendStory(s);
     }
 
     public void sendTablePause(boolean on) {

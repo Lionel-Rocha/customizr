@@ -117,6 +117,9 @@ public class NetMessage {
         public String player;
     }
 
+    /** "story": a cena de historia que esta na tela de todos (null = nenhuma). */
+    public com.vttcaseiro.model.StoryScene story;
+
     /** "limit": limite anonimo da mesa. O servidor repassa so isto, nunca quem mandou. */
     public LimitRequest limit;
 
@@ -653,6 +656,13 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "shops_sync";
         m.shops = shops;
+        return m;
+    }
+
+    public static NetMessage story(com.vttcaseiro.model.StoryScene s) {
+        NetMessage m = new NetMessage();
+        m.type = "story";
+        m.story = s;
         return m;
     }
 

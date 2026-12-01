@@ -83,6 +83,16 @@
     border-radius: 10px; padding: 6px 8px; z-index: 5; }
   #actionBar b { color: var(--gold2); margin-right: 4px; }
   #actionBar button { padding: 5px 9px; font-size: 13px; }
+  #story { position: absolute; inset: 0; background: #000; z-index: 6; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  #story[hidden] { display: none; }
+  #story .back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #story .people { position: relative; display: flex; gap: 10px; align-items: flex-end; padding: 0 16px; }
+  #story .people div { text-align: center; min-width: 0; }
+  #story .people img { display: block; max-width: 100%; max-height: 36vh; margin: 0 auto; }
+  #story .people span { display: inline-block; background: #0f0b09d9; border-radius: 8px; padding: 3px 10px; font-weight: 700; overflow-wrap: anywhere; }
+  #story .words { position: relative; background: #0f0b09d9; border-radius: 12px; margin: 8px 16px 16px; padding: 12px 16px; max-height: 32%; overflow: auto; white-space: pre-wrap; }
+  #story .words b { display: block; font-size: 20px; color: var(--gold2); }
+  #story .bar { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
   #pauseBanner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, 80%); background: var(--panel);
     border: 2px solid var(--gold); border-radius: 14px; padding: 20px; text-align: center; font-size: 18px; font-weight: 700; z-index: 8; }
   #pauseBanner[hidden] { display: none; }
@@ -209,6 +219,7 @@
       <div id="camBanner" class="hidden">O mestre está guiando a câmera</div>
       <div id="reconnectBanner" class="hidden"></div>
       <div id="mapProgress" hidden></div>
+      <div id="story" hidden></div>
       <div id="pauseBanner" role="alert" hidden><div>Pausa. Vamos parar um pouco. Ninguém precisa explicar o motivo.</div>
         <button id="pauseEnd">Continuar o jogo</button></div>
       <div id="actionBar" class="hidden"></div>
@@ -487,6 +498,7 @@ function handle(m) {
       if (S.camLock && m.x != null) slideTo(m.x, m.y, m.zoom); break;
     case 'zones_sync': if (S.scene) { S.scene.zones = m.zones || []; markDirty(); } break;
     case 'poll': renderPoll(m); break;
+    case 'story': renderStory(m.story || null); break;
     case 'table_pause':
       $('pauseBanner').hidden = !m.locked; $('pauseEnd').hidden = !S.gm; break;
     case 'campaign_sync':
@@ -1903,6 +1915,34 @@ function progressRow(t, full) {
   if (full && t.description) info.append(el('div', { style: 'white-space:pre-wrap' }, t.description));
   row.append(info);
   return row;
+}
+function renderStory(s) {
+  const box = $('story');
+  box.hidden = !s;
+  box.replaceChildren();
+  if (!s) return;
+  const pic = (id, cls) => {
+    const img = el('img', { class: cls, alt: '', src: '/asset/' + id });
+    let tries = 0; // a imagem pode chegar no servidor depois da cena
+    img.onerror = () => { if (++tries <= 5 && img.isConnected) setTimeout(() => { img.src = '/asset/' + id + '?t=' + tries; }, 1000 * tries); };
+    return img;
+  };
+  if (s.imageAssetId) box.append(pic(s.imageAssetId, 'back'));
+  const people = el('div', { class: 'people' }), all = s.portraits || [];
+  const add = p => {
+    const one = el('div', {});
+    if (p.imageAssetId) one.append(pic(p.imageAssetId, ''));
+    if (p.name) one.append(el('span', {}, p.name));
+    people.append(one);
+  };
+  all.filter(p => !p.right).forEach(add);
+  people.append(el('div', { style: 'flex:1' }));
+  all.filter(p => p.right).forEach(add);
+  if (all.length) box.append(people);
+  if (s.title || s.text) box.append(el('div', { class: 'words' }, s.title ? el('b', {}, s.title) : null, s.text || ''));
+  const bar = el('div', { class: 'bar' }, el('button', { onclick: () => renderStory(null) }, 'Esconder só pra mim'));
+  if (S.gm) bar.append(el('button', { onclick: () => send({ type: 'story' }) }, 'Encerrar cena'));
+  box.append(bar);
 }
 // Limites: o nome nunca vai junto. A chave do que eu escrevi fica so neste navegador, pra eu poder tirar depois.
 function renderLimits(list) {

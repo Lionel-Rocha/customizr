@@ -1387,6 +1387,32 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Cenas de historia ---------- */
+.story-view { -fx-background-color: black; }
+.story-words {
+    -fx-background-color: rgba(15, 11, 9, 0.85);
+    -fx-background-radius: 12;
+    -fx-padding: 14 20 14 20;
+}
+.story-title {
+    -fx-text-fill: -c-accent-text;
+    -fx-font-size: 24px;
+    -fx-font-weight: bold;
+}
+.story-text {
+    -fx-text-fill: #F6E9D3;
+    -fx-font-size: 17px;
+}
+.story-scroll, .story-scroll > .viewport { -fx-background-color: transparent; }
+.story-name {
+    -fx-background-color: rgba(15, 11, 9, 0.85);
+    -fx-background-radius: 8;
+    -fx-text-fill: #F6E9D3;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-padding: 4 12 4 12;
+}
+
 /* ---------- Pausa ---------- */
 .pause-banner {
     -fx-background-color: -c-surface;
