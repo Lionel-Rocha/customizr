@@ -481,6 +481,8 @@ public class Campaign {
     private List<ProgressTracker> progress = new ArrayList<>();
     private List<DowntimeActivity> downtime = new ArrayList<>();
     private RelationMap relations = new RelationMap();
+    /** Assuntos que a mesa evita (anonimos, todos veem). */
+    private List<SafetyLimit> limits = new ArrayList<>();
     private Calendar calendar = new Calendar();
     private List<Npc> npcs = new ArrayList<>();
     private List<Faction> factions = new ArrayList<>();
@@ -514,6 +516,7 @@ public class Campaign {
     public List<ProgressTracker> getProgress() { return progress == null ? progress = new ArrayList<>() : progress; }
     public List<DowntimeActivity> getDowntime() { return downtime == null ? downtime = new ArrayList<>() : downtime; }
     public RelationMap getRelations() { return relations == null ? relations = new RelationMap() : relations; }
+    public List<SafetyLimit> getLimits() { return limits == null ? limits = new ArrayList<>() : limits; }
     public List<SessionLog> getSessions() { return sessions == null ? sessions = new ArrayList<>() : sessions; }
     public String getGmNotes() { return gmNotes == null ? "" : gmNotes; }
     public void setGmNotes(String notes) { this.gmNotes = clip(notes); }
@@ -568,6 +571,7 @@ public class Campaign {
         c.getAdventures().forEach(a -> a.gmNotes = "");
         c.getSessions().removeIf(s -> !s.visible);
         c.getRelations().hideSecrets(RelationMap.people(c).keySet()); // depois de tirar quem esta escondido
+        c.getLimits().forEach(SafetyLimit::hideLock);
         c.getDowntime().removeIf(d -> !d.visible);
         c.getDowntime().forEach(d -> d.gmNotes = "");
         c.getProgress().removeIf(t -> !t.visible);
@@ -631,6 +635,7 @@ public class Campaign {
         for (SessionLog s : getSessions()) s.summary = clip(s.summary);
         getNextSession().sanitize();
         getRelations().sanitize(RelationMap.people(this).keySet());
+        SafetyLimit.sanitize(getLimits());
         trim(getDowntime());
         getDowntime().forEach(DowntimeActivity::sanitize);
         trim(getProgress());

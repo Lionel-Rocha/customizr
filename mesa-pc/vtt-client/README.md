@@ -423,6 +423,18 @@ mestre avanca pelo painel do mapa ou pela Campanha, e da pra voltar ou desfazer.
 dois aparecem no chat (dos escondidos, so pro mestre). O programa nao rola nada sozinho: quem marca o resultado e o mestre.
 Cabem 4 em cima do mapa (menos numa tela pequena do navegador); todos ficam na Campanha (ou no cartao "Progresso" do navegador).
 
+### Pausa e limites da mesa
+
+O botao **Pausa** (no alto) e o cartao "Pausa e limites" do navegador servem pra todos:
+
+- **Pedir pausa** mostra um aviso pra mesa inteira (e na TV), sem mostrar quem pediu. O relogio do turno para junto.
+  So o mestre continua o jogo.
+- **Limites da mesa**: assuntos que **nao entram no jogo** ou que ficam **so fora de cena**. Todos leem; quem escreve nao
+  aparece. O servidor repassa uma mensagem nova, sem o nome nem a conexao de quem mandou, e a lista fica em ordem
+  alfabetica. Numa mesa pequena, ainda da pra alguem adivinhar pelo assunto ou pela hora.
+- Quem escreveu pode tirar o seu (no mesmo computador ou navegador), e o mestre que hospeda pode tirar qualquer um. Pra
+  escrever, e preciso estar na mesa com o mestre online. Quem so assiste ve a lista e a pausa, mas nao escreve nem pede.
+
 ### Mapa de relacoes
 
 **Campanha > Relacoes** desenha quem se liga a quem: personagens, PdMs e faccoes que ja estao nas outras abas. O mestre

@@ -83,6 +83,10 @@
     border-radius: 10px; padding: 6px 8px; z-index: 5; }
   #actionBar b { color: var(--gold2); margin-right: 4px; }
   #actionBar button { padding: 5px 9px; font-size: 13px; }
+  #pauseBanner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, 80%); background: var(--panel);
+    border: 2px solid var(--gold); border-radius: 14px; padding: 20px; text-align: center; font-size: 18px; font-weight: 700; z-index: 8; }
+  #pauseBanner[hidden] { display: none; }
+  #pauseBanner button { margin-top: 12px; }
   /* so pra ver: os toques passam direto pro mapa */
   #mapProgress { position: absolute; right: 10px; bottom: 70px; max-width: min(240px, 55%); max-height: 45%; overflow: hidden;
     background: #211915EE; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; z-index: 4; pointer-events: none; }
@@ -205,6 +209,8 @@
       <div id="camBanner" class="hidden">O mestre está guiando a câmera</div>
       <div id="reconnectBanner" class="hidden"></div>
       <div id="mapProgress" hidden></div>
+      <div id="pauseBanner" role="alert" hidden><div>Pausa. Vamos parar um pouco. Ninguém precisa explicar o motivo.</div>
+        <button id="pauseEnd">Continuar o jogo</button></div>
       <div id="actionBar" class="hidden"></div>
       <div id="maptools">
         <button id="btnCenter" title="Centralizar no seu token">Centralizar</button>
@@ -275,6 +281,17 @@
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
         </div>
         <div class="card" id="progressCard" hidden><h3>PROGRESSO</h3><div id="progress"></div></div>
+        <div class="card" id="safetyCard"><h3>PAUSA E LIMITES</h3>
+          <div id="limits"></div>
+          <div id="limitForm">
+            <button id="pauseAsk">Pedir pausa (sem mostrar quem)</button>
+            <div class="row" style="margin-top:8px">
+              <select id="limitKind" aria-label="Tipo de limite"><option value="LINE">Não entra no jogo</option><option value="VEIL">Só fora de cena</option></select>
+              <input id="limitText" maxlength="200" placeholder="Assunto (ex.: aranhas)" style="flex:1;min-width:120px">
+              <button id="limitAdd">Enviar sem nome</button>
+            </div>
+            <div class="muted" style="margin-top:6px">O nome não é guardado nem enviado ao mestre. Numa mesa pequena, ainda dá pra alguém adivinhar.</div>
+          </div></div>
         <div class="card" id="relationsCard" hidden><h3>RELAÇÕES</h3><div id="relations"></div></div>
         <div class="card" id="downtimeCard" hidden><h3>ENTRE AVENTURAS</h3><div id="downtime"></div></div>
         <div class="card" id="planCard" hidden><h3>PRÓXIMA SESSÃO</h3><div id="plan"></div></div>
@@ -470,7 +487,10 @@ function handle(m) {
       if (S.camLock && m.x != null) slideTo(m.x, m.y, m.zoom); break;
     case 'zones_sync': if (S.scene) { S.scene.zones = m.zones || []; markDirty(); } break;
     case 'poll': renderPoll(m); break;
+    case 'table_pause':
+      $('pauseBanner').hidden = !m.locked; $('pauseEnd').hidden = !S.gm; break;
     case 'campaign_sync':
+      renderLimits((m.campaign && m.campaign.limits) || []);
       S.plan = m.campaign && m.campaign.nextSession; renderPlan();
       S.progress = (m.campaign && m.campaign.progress) || []; renderProgress();
       renderDowntime((m.campaign && m.campaign.downtime) || []);
@@ -1884,6 +1904,36 @@ function progressRow(t, full) {
   row.append(info);
   return row;
 }
+// Limites: o nome nunca vai junto. A chave do que eu escrevi fica so neste navegador, pra eu poder tirar depois.
+function renderLimits(list) {
+  const mine = pref('limits', []), titles = { LINE: 'Não entra no jogo', VEIL: 'Só fora de cena' };
+  $('limitForm').hidden = !!S.spectator;
+  const out = [];
+  for (const kind of Object.keys(titles)) {
+    const some = list.filter(l => (l.kind || 'LINE') === kind);
+    if (some.length) out.push(el('b', {}, titles[kind]));
+    for (const l of some) {
+      const own = !S.spectator && mine.find(x => x.text.toLowerCase() === l.text.toLowerCase());
+      const row = el('div', { class: 'row', style: 'margin:4px 0' }, el('span', { style: 'flex:1;overflow-wrap:anywhere' }, l.text));
+      if (own) row.append(el('button', { onclick: () => send({ type: 'limit', limit: { remove: true, key: own.key } }) }, 'Tirar'));
+      out.push(row);
+    }
+  }
+  if (!out.length) out.push(el('div', { class: 'muted' }, 'Nenhum limite ainda.'));
+  $('limits').replaceChildren(...out);
+}
+function addLimit() {
+  const text = $('limitText').value.replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  setPref('limits', pref('limits', []).filter(x => x.text.toLowerCase() !== text.toLowerCase()).concat({ text, key }));
+  send({ type: 'limit', limit: { remove: false, kind: $('limitKind').value, text, key } });
+  $('limitText').value = '';
+}
+$('limitAdd').onclick = addLimit;
+$('pauseAsk').onclick = () => send({ type: 'table_pause', locked: true });
+$('pauseEnd').onclick = () => send({ type: 'table_pause', locked: false });
 function renderRelations(c) {
   const names = {};
   for (const p of c.players || []) names[p.id] = p.character || p.player;

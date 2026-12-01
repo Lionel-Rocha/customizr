@@ -106,6 +106,8 @@ public class GameServer {
 
     /** Camera travada pelo mestre, por cena ("" = a do grupo): quem entra depois ja chega travado. */
     private final Map<String, NetMessage> cameraLocks = new java.util.HashMap<>();
+    /** Alguem pediu pausa (nao guarda quem). */
+    private boolean paused;
     private final List<ClientHandler> clients = new CopyOnWriteArrayList<>();
     /** Musica e ambiente tocando agora (quem entra depois ouve o mesmo). */
     private final java.util.Map<String, com.vttcaseiro.model.AudioCommand> playingAudio = new java.util.LinkedHashMap<>();
@@ -1013,6 +1015,7 @@ public class GameServer {
                     from.send(NetMessage.sceneSync(sceneFor(from)));
                     NetMessage lock = cameraLocks.get("");
                     if (lock != null && !gmAccepted && !curtain(from)) from.send(lock);
+                    from.send(NetMessage.tablePause(paused));
                     // Quem acabou de entrar precisa receber o estado atual de
                     // tudo que ja foi sincronizado antes dele chegar -- senao
                     // so veria fichas/monstros/party sincronizados DEPOIS da
@@ -1121,6 +1124,30 @@ public class GameServer {
                         }
                     }
                     if (!any && !from.isGm()) from.send(NetMessage.chat("servidor", "Nenhum mestre conectado pra atender a loja."));
+                }
+                case "table_pause" -> {
+                    // qualquer um pede; so o mestre volta. Vai uma mensagem nova, sem nada de quem pediu.
+                    boolean on = Boolean.TRUE.equals(msg.locked);
+                    if (on == paused || !on && !from.isGm()) break;
+                    paused = on;
+                    broadcast(NetMessage.tablePause(on));
+                }
+                case "limit" -> {
+                    if (msg.limit == null) break;
+                    // anonimo: uma mensagem nova so com o pedido (nada da conexao nem dos outros campos)
+                    NetMessage.LimitRequest clean = new NetMessage.LimitRequest();
+                    clean.remove = msg.limit.remove;
+                    clean.kind = msg.limit.kind;
+                    clean.text = msg.limit.text;
+                    clean.key = msg.limit.key;
+                    boolean any = false;
+                    for (ClientHandler c : clients) {
+                        if (c.getSession() != null && c.isGm()) {
+                            c.send(NetMessage.limit(clean)); // so o que hospeda grava (ver Main)
+                            any = true;
+                        }
+                    }
+                    if (!any) from.send(NetMessage.chat("servidor", "Nenhum mestre conectado pra guardar os limites."));
                 }
                 case "session_answer" -> {
                     if (msg.sessionAnswer == null || from.isGm() || from.getSession().playerId() == null) break;

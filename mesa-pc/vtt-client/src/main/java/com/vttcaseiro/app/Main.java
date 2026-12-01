@@ -1252,6 +1252,20 @@ public class Main extends Application {
         };
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(cameraButtonByRole));
         cameraButtonByRole.run();
+        Button pauseButton = new Button("Pausa");
+        pauseButton.setId("pauseButton");
+        pauseButton.getStyleClass().add("button-flat");
+        pauseButton.setTooltip(new Tooltip("Pedir uma pausa sem mostrar quem pediu, e os limites da mesa."));
+        javafx.scene.control.MenuItem askPause = new javafx.scene.control.MenuItem("Pedir pausa (sem mostrar quem)");
+        askPause.setOnAction(e -> requestPause());
+        javafx.scene.control.MenuItem limitsItem = new javafx.scene.control.MenuItem("Limites da mesa...");
+        limitsItem.setOnAction(e -> openLimits());
+        javafx.scene.control.ContextMenu pauseMenu = new javafx.scene.control.ContextMenu(askPause, limitsItem);
+        pauseButton.setOnAction(e -> pauseMenu.show(pauseButton, javafx.geometry.Side.BOTTOM, 0, 4));
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
+            if (!networkService.isConnected()) showTablePause(false); // ao voltar, o servidor diz como esta
+            if (safetyView != null) safetyView.refresh();
+        }));
         Button tvButton = new Button("TV", com.vttcaseiro.view.Icons.icon("image", 14));
         tvButton.getStyleClass().add("button-flat");
         tvButton.setTooltip(new Tooltip("Tela da mesa pra TV ou segundo monitor (jogo presencial): mostra o mapa como os "
@@ -1275,7 +1289,7 @@ public class Main extends Application {
         searchButton.setTooltip(new Tooltip("Procura em tudo: fichas, monstros, cenas, lugares do mapa, Diário, Campanha e "
                 + "compêndio (Ctrl+K)"));
         searchButton.setOnAction(e -> showGlobalSearch());
-        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, returnSceneButton, cameraLockButton, tvButton,
+        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
                 playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel);
         return bar;
     }
@@ -3423,6 +3437,17 @@ public class Main extends Application {
         StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(progressPanel, new Insets(0, 14, 80, 0)); // acima da barra de acoes
         refreshProgress();
+        pauseResume.setId("pauseResume");
+        pauseResume.getStyleClass().add("button-primary");
+        pauseResume.setOnAction(e -> endPause());
+        pauseBanner.getChildren().setAll(pauseText(), pauseResume);
+        pauseBanner.setId("pauseBanner");
+        pauseBanner.getStyleClass().add("pause-banner");
+        pauseBanner.setAlignment(Pos.CENTER);
+        pauseBanner.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        pauseBanner.setVisible(false);
+        stack.getChildren().add(pauseBanner);
+        StackPane.setAlignment(pauseBanner, Pos.CENTER);
         reconnectBanner.getStyleClass().add("reconnect-banner");
         reconnectBanner.setMouseTransparent(true);
         reconnectBanner.setVisible(false);
@@ -5241,6 +5266,120 @@ public class Main extends Application {
         campaignView.withPlanActions(new PlanActions()).withProgressActions(new ProgressActions());
         if (editsCampaign()) campaignView.withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    // ---------------- pausa e limites da mesa
+
+    private final VBox pauseBanner = new VBox(12);
+    private final Button pauseResume = new Button("Continuar o jogo");
+    private Label tvPause;
+    private boolean tablePaused;
+    /** O relogio do turno foi parado pela pausa (volta junto com ela). */
+    private boolean pauseStoppedTimer;
+    private com.vttcaseiro.view.SafetyView safetyView;
+
+    private static Label pauseText() {
+        Label l = new Label("Pausa. Vamos parar um pouco. Ninguém precisa explicar o motivo.");
+        l.getStyleClass().add("pause-text");
+        l.setWrapText(true);
+        l.setMaxWidth(420);
+        l.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+        return l;
+    }
+
+    void requestPause() {
+        if (networkService.isConnected()) networkService.sendTablePause(true);
+        else showTablePause(true);
+    }
+
+    void endPause() {
+        if (!networkService.isGm()) return;
+        if (networkService.isConnected()) networkService.sendTablePause(false);
+        else showTablePause(false);
+    }
+
+    void showTablePause(boolean on) {
+        boolean gm = networkService.isGm();
+        pauseResume.setVisible(gm);
+        pauseResume.setManaged(gm);
+        pauseBanner.setVisible(on);
+        if (tvPause != null) tvPause.setVisible(on);
+        if (on == tablePaused) return;
+        tablePaused = on;
+        // quem manda no relogio do turno: o programa que hospeda (ou o unico, fora da rede)
+        if (table == null || !gm || networkService.isConnected() && networkService.getHostPort() <= 0) return;
+        var enc = sceneService.getScene().getEncounter();
+        if (on && enc.isActive() && enc.getTurnSeconds() > 0 && !enc.isTimerPaused()) {
+            pauseStoppedTimer = true;
+            table.setTurnTimerPaused(true);
+        } else if (!on && pauseStoppedTimer) {
+            pauseStoppedTimer = false;
+            table.setTurnTimerPaused(false);
+        }
+    }
+
+    void openLimits() {
+        if (safetyView == null) safetyView = new com.vttcaseiro.view.SafetyView(stage, new LimitActions());
+        safetyView.show();
+    }
+
+    /** So o programa que hospeda (ou fora da rede) guarda os limites. */
+    private boolean keepsLimits() {
+        return editsCampaign() && (!networkService.isConnected() || networkService.getHostPort() > 0);
+    }
+
+    void applyLimit(com.vttcaseiro.net.NetMessage.LimitRequest r) {
+        if (!keepsLimits()) return;
+        var limits = campaign.getLimits();
+        boolean changed = r.remove ? com.vttcaseiro.model.SafetyLimit.removeMine(limits, r.key)
+                : com.vttcaseiro.model.SafetyLimit.add(limits, "VEIL".equals(r.kind) ? com.vttcaseiro.model.SafetyLimit.Kind.VEIL
+                        : com.vttcaseiro.model.SafetyLimit.Kind.LINE, r.text, r.key);
+        if (changed) limitsChanged();
+    }
+
+    private void limitsChanged() {
+        campaignSave.stop(); // o pushCampaign ja leva o que estava esperando
+        pushCampaign();
+        logEntries.add(LogEntry.system("Os limites da mesa mudaram (botão Pausa > Limites da mesa)."));
+        if (safetyView != null) safetyView.refresh();
+    }
+
+    private class LimitActions implements com.vttcaseiro.view.SafetyView.Actions {
+        @Override public List<com.vttcaseiro.model.SafetyLimit> limits() {
+            return visiting && !campaignFromTable ? List.of() : List.copyOf(campaign.getLimits());
+        }
+        @Override public boolean canWrite() { return keepsLimits() || networkService.isConnected() && campaignFromTable; }
+        @Override public boolean canRemoveAny() { return keepsLimits(); }
+
+        @Override
+        public void add(com.vttcaseiro.model.SafetyLimit.Kind kind, String text, String key) {
+            var r = new com.vttcaseiro.net.NetMessage.LimitRequest();
+            r.kind = kind.name();
+            r.text = text;
+            r.key = key;
+            send(r);
+        }
+
+        @Override
+        public void removeMine(String key) {
+            var r = new com.vttcaseiro.net.NetMessage.LimitRequest();
+            r.remove = true;
+            r.key = key;
+            send(r);
+        }
+
+        private void send(com.vttcaseiro.net.NetMessage.LimitRequest r) {
+            if (keepsLimits()) applyLimit(r);
+            else networkService.sendLimit(r);
+        }
+
+        @Override
+        public void removeAny(com.vttcaseiro.model.SafetyLimit limit) {
+            if (keepsLimits() && campaign.getLimits().removeIf(l -> l.getText().equals(limit.getText()))) limitsChanged();
+        }
+
+        @Override public String loadMine() { return AppSettings.getString("limits.mine", "[]"); }
+        @Override public void saveMine(String json) { AppSettings.setString("limits.mine", json); }
     }
 
     // ---------------- relogios e desafios sobre o mapa
@@ -11111,6 +11250,7 @@ public class Main extends Application {
             if (tvView != null) tvView.release();
             tvView = null;
             tvProgress = null;
+            tvPause = null;
             tvStage = null;
         });
         if (!tvListening) {
@@ -11144,7 +11284,12 @@ public class Main extends Application {
         tvView.setPlayerScreen(true);
         tvView.setCameraLocked(true); // quem manda na camera e o mestre
         if (tvProgress == null) tvProgress = new com.vttcaseiro.view.ProgressPanel(null, () -> false);
-        root.getChildren().setAll(tvView, tvProgress);
+        if (tvPause == null) {
+            tvPause = pauseText();
+            tvPause.getStyleClass().add("pause-banner");
+            tvPause.setVisible(tablePaused);
+        }
+        root.getChildren().setAll(tvView, tvProgress, tvPause);
         StackPane.setAlignment(tvProgress, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(tvProgress, new Insets(0, 24, 24, 0));
         refreshProgress();
@@ -13328,6 +13473,16 @@ public class Main extends Application {
         }
 
         @Override
+        public void onTablePause(boolean on) {
+            onTable(() -> showTablePause(on));
+        }
+
+        @Override
+        public void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
+            onTable(() -> applyLimit(request));
+        }
+
+        @Override
         public void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
             onTable(() -> applySessionAnswer(answer));
         }
@@ -13542,6 +13697,7 @@ public class Main extends Application {
                 if (campaignView != null && campaignView.isShowing()) campaignView.reload(c);
                 remindNextSession(c);
                 refreshProgress();
+                if (safetyView != null) safetyView.refresh();
             });
         }
 

@@ -117,6 +117,18 @@ public class NetMessage {
         public String player;
     }
 
+    /** "limit": limite anonimo da mesa. O servidor repassa so isto, nunca quem mandou. */
+    public LimitRequest limit;
+
+    public static class LimitRequest {
+        public boolean remove;
+        /** LINE ou VEIL. */
+        public String kind;
+        public String text;
+        /** Chave de quem escreveu (pra tirar depois); so o mestre recebe e guarda so o hash. */
+        public String key;
+    }
+
     /** "session_answer": o jogador diz se pode numa data da proxima sessao (quem grava e o mestre que hospeda). */
     public SessionAnswer sessionAnswer;
 
@@ -641,6 +653,21 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "shops_sync";
         m.shops = shops;
+        return m;
+    }
+
+    public static NetMessage limit(LimitRequest r) {
+        NetMessage m = new NetMessage();
+        m.type = "limit";
+        m.limit = r;
+        return m;
+    }
+
+    /** Pausa da mesa ({@code locked} = pausada). Nunca leva o nome de quem pediu. */
+    public static NetMessage tablePause(boolean on) {
+        NetMessage m = new NetMessage();
+        m.type = "table_pause";
+        m.locked = on;
         return m;
     }
 

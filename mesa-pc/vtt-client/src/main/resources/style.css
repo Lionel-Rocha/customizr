@@ -1387,6 +1387,22 @@
     -fx-text-fill: -c-muted;
     -fx-font-size: 10px;
 }
+/* ---------- Pausa ---------- */
+.pause-banner {
+    -fx-background-color: -c-surface;
+    -fx-background-radius: 14;
+    -fx-border-color: -c-accent;
+    -fx-border-radius: 14;
+    -fx-border-width: 2;
+    -fx-padding: 22 30 22 30;
+    -fx-effect: dropshadow(gaussian, #000000AA, 24, 0.3, 0, 4);
+}
+.pause-text {
+    -fx-text-fill: -c-text;
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+}
+
 /* ---------- Mapa de relacoes ---------- */
 .relations-surface { -fx-background-color: -c-bg-deep; }
 .relation-person {

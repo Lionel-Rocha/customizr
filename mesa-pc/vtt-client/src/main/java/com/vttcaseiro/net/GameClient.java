@@ -63,6 +63,14 @@ public class GameClient {
         default void onShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         }
 
+        /** A mesa foi pausada (ou voltou). */
+        default void onTablePause(boolean on) {
+        }
+
+        /** So pro mestre: limite anonimo pra guardar ou tirar. */
+        default void onLimit(NetMessage.LimitRequest request) {
+        }
+
         /** So pro mestre: um jogador quer comprar/vender. */
         default void onSessionAnswer(NetMessage.SessionAnswer answer) {
         }
@@ -632,6 +640,8 @@ public class GameClient {
                         msg.pollOptions, msg.pollCounts == null ? java.util.List.of() : msg.pollCounts, msg.pollVote);
             }
             case "shops_sync" -> listener.onShops(msg.shops == null ? java.util.List.of() : msg.shops);
+            case "table_pause" -> listener.onTablePause(Boolean.TRUE.equals(msg.locked));
+            case "limit" -> { if (msg.limit != null) listener.onLimit(msg.limit); }
             case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
             case "shop_request" -> { if (msg.shopRequest != null) listener.onShopRequest(msg.shopRequest); }
             case "camera_lock" -> {
@@ -1030,6 +1040,14 @@ public class GameClient {
 
     public void sendShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         send(NetMessage.shopsSync(shops));
+    }
+
+    public void sendTablePause(boolean on) {
+        send(NetMessage.tablePause(on));
+    }
+
+    public void sendLimit(NetMessage.LimitRequest r) {
+        send(NetMessage.limit(r));
     }
 
     public void sendSessionAnswer(NetMessage.SessionAnswer a) {

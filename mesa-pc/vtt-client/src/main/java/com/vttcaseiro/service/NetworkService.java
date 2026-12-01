@@ -80,6 +80,12 @@ public class NetworkService {
         default void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
         }
 
+        default void onTablePause(boolean on) {
+        }
+
+        default void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
+        }
+
         default void onShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest request) {
         }
 
@@ -695,6 +701,16 @@ public class NetworkService {
             }
 
             @Override
+            public void onTablePause(boolean on) {
+                listener.onTablePause(on);
+            }
+
+            @Override
+            public void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
+                listener.onLimit(request);
+            }
+
+            @Override
             public void onSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer answer) {
                 listener.onSessionAnswer(answer);
             }
@@ -1241,6 +1257,14 @@ public class NetworkService {
 
     public void sendShops(List<com.vttcaseiro.model.Shop> shops) {
         if (client != null) client.sendShops(shops);
+    }
+
+    public void sendTablePause(boolean on) {
+        if (client != null) client.sendTablePause(on);
+    }
+
+    public void sendLimit(com.vttcaseiro.net.NetMessage.LimitRequest r) {
+        if (client != null) client.sendLimit(r);
     }
 
     public void sendSessionAnswer(com.vttcaseiro.net.NetMessage.SessionAnswer a) {
