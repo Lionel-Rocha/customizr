@@ -21,8 +21,8 @@ jobs:
       run:
         working-directory: mesa-pc/vtt-client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
@@ -46,10 +46,16 @@ jobs:
               echo "::error title=$(basename "$f" .txt)::$TEXTO"
             fi
           done
-          ls target/surefire-reports/*.dump* 2>/dev/null | while read -r d; do echo "::error title=O Java parou::$(head -5 "$d" | tr '\r\n' '  ')"; done
+          # o Maven anota aqui ate o aviso inofensivo de que os testes e as bibliotecas estao em discos diferentes:
+          # so e erro se sobrar alguma outra coisa
+          for d in target/surefire-reports/*.dump*; do
+            [ -f "$d" ] || continue
+            RESTO="$(tr -d '\r' < "$d" | grep -vE "^# Created at |^Boot Manifest-JAR contains absolute paths in classpath |^Hint: <argLine>-Djdk\.net\.URLClassPath\.disableClassPathURLCheck=true</argLine>|^'other' has different root|^[[:space:]]*$" | head -5 | tr '\n' ' ' || true)"
+            if [ -n "$RESTO" ]; then echo "::error title=O Java parou::$RESTO"; fi
+          done
       - name: Relatorio (se falhar)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: relatorio-mesa
           path: mesa-pc/vtt-client/target/surefire-reports
@@ -60,8 +66,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: oracle
           java-version: '27'
@@ -71,7 +77,7 @@ jobs:
         run: mvn -B -ntp test
       - name: Relatorio (se falhar)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: relatorio-site
           path: target/surefire-reports
@@ -85,8 +91,8 @@ jobs:
       run:
         working-directory: front
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm

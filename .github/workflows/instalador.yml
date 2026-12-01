@@ -24,10 +24,10 @@ jobs:
         working-directory: mesa-pc/vtt-client
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # o numero da versao e a quantidade de commits
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
