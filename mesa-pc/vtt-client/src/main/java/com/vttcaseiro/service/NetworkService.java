@@ -213,8 +213,8 @@ public class NetworkService {
     private com.vttcaseiro.net.WebGateway webGateway;
 
     /** Ligacao com a ponte (mesa aberta pela internet sem abrir porta). null = sem ponte. */
-    private com.vttcaseiro.relay.RelayHostLink relayLink;
-    private String relayAddress;
+    private volatile com.vttcaseiro.relay.RelayHostLink relayLink;
+    private volatile String relayAddress;
 
     /**
      * Abre a mesa (ja hospedada aqui) numa ponte: jogadores entram pelo endereco da ponte + codigo.
@@ -222,24 +222,57 @@ public class NetworkService {
      */
     public void openRelay(String relayHost, int relayPort, String code, String secret,
                           java.util.function.Consumer<String> statusMessages) throws IOException {
-        if (server == null) throw new IllegalStateException("Hospede a mesa primeiro.");
-        closeRelay();
-        com.vttcaseiro.net.WebGateway web = webGateway;
-        com.vttcaseiro.relay.RelayHostLink link = new com.vttcaseiro.relay.RelayHostLink(relayHost, relayPort, code, secret,
-                server::acceptTunneled, web == null ? null : web::acceptTunneled, statusMessages);
-        link.start();
-        relayLink = link;
-        relayAddress = relayHost + ":" + relayPort;
+        openRelay(relayHost, relayPort, code, secret, "", false, statusMessages);
     }
 
+    /**
+     * Igual, com a chave dos mestres da ponte. {@code keepTrying}: falha passageira nao desiste (tenta em segundo plano).
+     * @return true se a mesa ja esta na ponte
+     */
+    public boolean openRelay(String relayHost, int relayPort, String code, String secret, String key, boolean keepTrying,
+                             java.util.function.Consumer<String> statusMessages) throws IOException {
+        com.vttcaseiro.relay.RelayHostLink link;
+        synchronized (relayLock) {
+            com.vttcaseiro.net.GameServer hosted = server;
+            if (hosted == null) throw new IllegalStateException("Hospede a mesa primeiro.");
+            closeRelay();
+            com.vttcaseiro.net.WebGateway web = webGateway;
+            link = new com.vttcaseiro.relay.RelayHostLink(relayHost, relayPort, code, secret, key, hosted.isTls(),
+                    hosted::acceptTunneled, web == null ? null : web::acceptTunneled, statusMessages);
+            relayLink = link; // ja aqui: fechar a mesa enquanto a ponte responde cancela esta ligacao
+            relayAddress = relayHost + ":" + relayPort;
+        }
+        boolean ready;
+        try {
+            ready = link.start(keepTrying);
+        } catch (IOException | RuntimeException ex) {
+            synchronized (relayLock) {
+                if (relayLink == link) closeRelay();
+            }
+            throw ex;
+        }
+        synchronized (relayLock) {
+            if (relayLink != link) { // a mesa fechou (ou foi pra outra ponte) no meio
+                link.stop();
+                throw new IOException("a mesa foi fechada");
+            }
+        }
+        return ready;
+    }
+
+    private final Object relayLock = new Object();
+
     public void closeRelay() {
-        if (relayLink != null) relayLink.stop();
-        relayLink = null;
-        relayAddress = null;
+        synchronized (relayLock) {
+            if (relayLink != null) relayLink.stop();
+            relayLink = null;
+            relayAddress = null;
+        }
     }
 
     public String getRelayCode() {
-        return relayLink == null ? null : relayLink.getCode();
+        com.vttcaseiro.relay.RelayHostLink link = relayLink;
+        return link == null || !link.isRunning() ? null : link.getCode(); // (parada = a ponte recusou de vez)
     }
 
     public String getRelayAddress() {
@@ -490,6 +523,7 @@ public class NetworkService {
         client = link.client = new GameClient(adapt(listener, link), imageAssetStore, AppSettings.getOrCreatePlayerId());
         client.setPlayerSecret(AppSettings.getOrCreatePlayerKey());
         client.setSpectator(joinAsSpectator);
+        client.setTlsPrompt(prompt);
         if (tlsOn) client.useTls(prompt);
         client.useRelay(pendingRelayCode);
         String relayCodeUsed = pendingRelayCode;
@@ -501,6 +535,7 @@ public class NetworkService {
             // Conectar na porta nao e entrar: so vale quando o servidor aceita (senha certa, e uma mesa mesmo...)
             link.client.awaitJoined(GameClient.JOIN_TIMEOUT_MS);
             if (client != link.client) throw new IOException("a entrada foi cancelada");
+            this.tls = link.client.isTls();
             link.joined = true;
             connectionCount++;
         } catch (IOException | RuntimeException ex) {
@@ -875,6 +910,7 @@ public class NetworkService {
                 stopWebGateway();
                 if (kicked) lastConnect = null;
                 if (server != null) {
+                    closeRelay(); // a mesa deste computador fechou: sai da ponte tambem
                     server.stop();
                     server = null;
                 }
@@ -953,7 +989,12 @@ public class NetworkService {
     }
 
     /** Codigo da mesa na ponte desta conexao (null = conexao direta). */
-    private String connectedRelayCode;
+    private volatile String connectedRelayCode;
+
+    /** Entrei na mesa pela ponte, com este codigo (null = direto). */
+    public String getConnectedRelayCode() {
+        return connectedRelayCode;
+    }
 
     private String connectedHost;
     private int connectedPort;

@@ -658,7 +658,7 @@ public class MesaSelectorView {
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         if (owner != null) dialog.initOwner(owner);
         dialog.setTitle("Entrar numa mesa online");
-        dialog.setHeaderText("O mestre te passa o endereço (ou o código da ponte) e a senha, se tiver.");
+        dialog.setHeaderText("O mestre te passa o código (ou o endereço) e a senha, se tiver.");
         javafx.scene.control.TextField name = new javafx.scene.control.TextField(AppSettings.getString("online.nome", ""));
         name.setPromptText("Como você aparece pra mesa");
         javafx.scene.control.TextField host = new javafx.scene.control.TextField(AppSettings.getString("online.host", ""));
@@ -680,15 +680,36 @@ public class MesaSelectorView {
             }
         });
         javafx.scene.control.TextField code = new javafx.scene.control.TextField(AppSettings.getString("online.codigo", ""));
-        code.setPromptText("só se for pela ponte (ex.: K7P-Q2X)");
+        code.setPromptText("ex.: K7P-Q2X ou K7P-Q2X@ponte.com");
+        com.vttcaseiro.relay.RelayInvite.Address known = com.vttcaseiro.app.RelaySettings.forJoining().orElse(null);
+        Label way = new Label();
+        way.getStyleClass().add("label-muted");
+        way.setWrapText(true);
+        way.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        Runnable refreshWay = () -> {
+            var t = com.vttcaseiro.app.RelaySettings.target(code.getText(), host.getText(), port.getText(), known);
+            boolean byCode = !code.getText().isBlank();
+            boolean knowsRelay = byCode && com.vttcaseiro.relay.RelayInvite.parse(code.getText())
+                    .map(i -> i.address() != null || known != null).orElse(false);
+            host.setDisable(knowsRelay);
+            port.setDisable(knowsRelay);
+            way.setText(t.problem() != null ? t.problem()
+                    : byCode ? "Vai pela ponte " + t.host() + (knowsRelay ? ". Pra entrar pelo endereço, apague o código." : ".")
+                    : "Vai direto pelo endereço (mesma rede, VPN ou porta aberta).");
+        };
         code.textProperty().addListener((o, a, b) -> {
-            if (b != null && !b.isBlank() && "55055".equals(port.getText())) port.setText("55070");
             // sem codigo e conexao direta: a porta volta pra da mesa (antes a da ponte ficava guardada pra sempre)
-            else if ((b == null || b.isBlank()) && "55070".equals(port.getText())) port.setText("55055");
+            if ((b == null || b.isBlank()) && "55070".equals(port.getText())) port.setText("55055");
+            refreshWay.run();
         });
+        host.textProperty().addListener((o, a, b) -> refreshWay.run());
+        port.textProperty().addListener((o, a, b) -> refreshWay.run());
+        refreshWay.run();
         javafx.scene.control.PasswordField password = new javafx.scene.control.PasswordField();
         password.setPromptText("se a mesa tiver");
         javafx.scene.control.CheckBox tls = new javafx.scene.control.CheckBox("Mesa criptografada (TLS)");
+        tls.setTooltip(new javafx.scene.control.Tooltip("Pelo código, o programa descobre sozinho. Pelo endereço, marque se o "
+                + "mestre ligou a criptografia. Marcado, só entra se ela estiver ligada."));
         tls.setSelected(AppSettings.getBool("online.tls", false));
         // como entrar: jogador (padrao), mestre (com a senha de mestre) ou so assistindo
         javafx.scene.control.ToggleGroup roleGroup = new javafx.scene.control.ToggleGroup();
@@ -710,12 +731,17 @@ public class MesaSelectorView {
         grid.setHgap(10);
         grid.setVgap(8);
         grid.addRow(0, new Label("Seu nome"), name);
-        grid.addRow(1, new Label("Endereço"), new HBox(6, host, new Label(":"), port));
-        grid.addRow(2, new Label("Código da ponte"), code);
-        grid.addRow(3, new Label("Senha da mesa"), password);
-        grid.add(tls, 1, 4);
-        grid.addRow(5, new Label("Entrar como"), roleRow);
-        grid.add(gmPassword, 1, 6);
+        grid.addRow(1, new Label("Código ou convite"), code);
+        grid.addRow(2, new Label("ou Endereço"), new HBox(6, host, new Label(":"), port));
+        grid.add(way, 1, 3);
+        grid.addRow(4, new Label("Senha da mesa"), password);
+        grid.add(tls, 1, 5);
+        grid.addRow(6, new Label("Entrar como"), roleRow);
+        grid.add(gmPassword, 1, 7);
+        for (javafx.scene.Node n : grid.getChildren()) { // o nome do campo aparece inteiro; quem encolhe e o campo
+            Integer column = javafx.scene.layout.GridPane.getColumnIndex(n);
+            if (n instanceof Label l && (column == null || column == 0)) l.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        }
         HBox.setHgrow(host, Priority.ALWAYS);
         grid.setPrefWidth(460);
         dialog.getDialogPane().setContent(grid);
@@ -724,16 +750,20 @@ public class MesaSelectorView {
         dialog.getDialogPane().getButtonTypes().addAll(enter, javafx.scene.control.ButtonType.CANCEL);
         javafx.scene.Node enterNode = dialog.getDialogPane().lookupButton(enter);
         enterNode.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
-                () -> name.getText().isBlank() || host.getText().isBlank(), name.textProperty(), host.textProperty()));
+                () -> name.getText().isBlank() || com.vttcaseiro.app.RelaySettings.target(code.getText(), host.getText(),
+                        port.getText(), known).problem() != null,
+                name.textProperty(), host.textProperty(), port.textProperty(), code.textProperty()));
         if (dialog.showAndWait().filter(b -> b == enter).isEmpty()) return Optional.empty();
-        JoinRequest req = new JoinRequest(name.getText().trim(), host.getText().trim(), port.getText().trim(),
-                code.getText().trim(), password.getText(), tls.isSelected(), asGm.isSelected(),
+        var target = com.vttcaseiro.app.RelaySettings.target(code.getText(), host.getText(), port.getText(), known);
+        JoinRequest req = new JoinRequest(name.getText().trim(), target.host(), target.port(),
+                target.relayCode(), password.getText(), tls.isSelected(), asGm.isSelected(),
                 asGm.isSelected() ? gmPassword.getText() : "", asSpectator.isSelected());
         AppSettings.setString("online.papel", asGm.isSelected() ? "mestre" : asSpectator.isSelected() ? "espectador" : "jogador");
         AppSettings.setString("online.nome", req.playerName());
-        AppSettings.setString("online.host", req.host());
-        AppSettings.setString("online.porta", req.port());
-        AppSettings.setString("online.codigo", req.relayCode());
+        // (o que foi digitado: o endereco da ponte nao entra no lugar do endereco direto)
+        AppSettings.setString("online.host", host.getText().trim());
+        AppSettings.setString("online.porta", port.getText().trim());
+        AppSettings.setString("online.codigo", code.getText().trim());
         AppSettings.setBool("online.tls", req.tls());
         return Optional.of(req);
     }

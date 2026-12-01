@@ -332,7 +332,20 @@ public class GameClient {
     /** Conectar com criptografia (chame antes de connect). prompt null = aceita codigo novo sem perguntar. */
     public void useTls(TlsSupport.TrustPrompt prompt) {
         this.tlsEnabled = true;
+        this.tlsInUse = true;
         this.tlsPrompt = prompt;
+    }
+
+    /** Quem confirma o codigo da mesa, se ela usar TLS (pela ponte, o proprio programa descobre que usa). */
+    public void setTlsPrompt(TlsSupport.TrustPrompt prompt) {
+        this.tlsPrompt = prompt;
+    }
+
+    private volatile boolean tlsInUse;
+
+    /** Esta conexao ficou criptografada? */
+    public boolean isTls() {
+        return tlsInUse;
     }
 
     /** Codigo da mesa na ponte (null = conexao direta). host/port viram o endereco da ponte. */
@@ -357,11 +370,24 @@ public class GameClient {
         this.masterPassword = masterPassword;
         if (relayCode != null) {
             // Pela ponte: a conexao vem ja ligada ao mestre; o TLS (se tiver) e de ponta a ponta.
-            Socket raw = com.vttcaseiro.relay.RelayHostLink.join(host, port, relayCode);
-            if (tlsEnabled) {
-                javax.net.ssl.SSLSocket s = (javax.net.ssl.SSLSocket) TlsSupport.trustAllClient().getSocketFactory()
-                        .createSocket(raw, host, port, true);
-                TlsSupport.verify(s, "ponte:" + relayCode, tlsPrompt);
+            com.vttcaseiro.relay.RelayHostLink.Joined joinedRelay =
+                    com.vttcaseiro.relay.RelayHostLink.joinTable(host, port, relayCode);
+            Socket raw = joinedRelay.socket();
+            // A ponte avisa que a mesa usa TLS (ninguem precisa marcar). Ela so liga, nunca desliga: quem marcou continua
+            // exigindo, e o codigo da mesa e conferido com o mestre como sempre.
+            tlsInUse = tlsEnabled || joinedRelay.tls();
+            if (tlsInUse) {
+                javax.net.ssl.SSLSocket s;
+                try {
+                    s = (javax.net.ssl.SSLSocket) TlsSupport.trustAllClient().getSocketFactory()
+                            .createSocket(raw, host, port, true);
+                    s.setSoTimeout(CONNECT_TIMEOUT_MS);
+                    TlsSupport.verify(s, "ponte:" + relayCode, tlsPrompt);
+                    s.setSoTimeout(0);
+                } catch (IOException | RuntimeException ex) {
+                    raw.close();
+                    throw ex;
+                }
                 socket = s;
             } else {
                 socket = raw;

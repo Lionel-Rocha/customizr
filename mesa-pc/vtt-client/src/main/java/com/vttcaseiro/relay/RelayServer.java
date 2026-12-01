@@ -26,13 +26,17 @@ import java.util.regex.Pattern;
  *
  * <p>Protocolo (uma linha de texto, depois bytes crus):</p>
  * <ul>
- *   <li>{@code CUSTOMIZR-HOST <codigo> <segredo>}: o programa do mestre registra a mesa e deixa
- *       essa conexao aberta. A ponte manda {@code OPEN <id> GAME|WEB <ip>} quando chega alguem
+ *   <li>{@code CUSTOMIZR-HOST2 <codigo> <segredo> TLS|PLAIN}: o programa do mestre pede pra abrir a mesa. A ponte
+ *       responde {@code CHALLENGE <desafio>}, o mestre manda {@code PROOF <prova>} (ver {@link RelayKey}; "-" se a
+ *       ponte nao tem chave) e, com {@code OK}, deixa essa conexao aberta. (O antigo {@code CUSTOMIZR-HOST <codigo>
+ *       <segredo>} so funciona em ponte sem chave.) A ponte manda {@code OPEN <id> GAME|WEB <ip>} quando chega alguem
  *       e {@code PING} de tempos em tempos.</li>
  *   <li>{@code CUSTOMIZR-ACCEPT <codigo> <id> <segredo>}: o mestre abre uma conexao nova pra
  *       cada jogador; a ponte responde {@code OK} e liga as duas pontas.</li>
- *   <li>{@code CUSTOMIZR-JOIN <codigo>}: o programa do jogador pede a mesa; recebe {@code OK}
- *       (e dai fala o protocolo do jogo normalmente, inclusive TLS de ponta a ponta) ou {@code ERR ...}.</li>
+ *   <li>{@code CUSTOMIZR-JOIN2 <codigo>}: o programa do jogador pede a mesa; recebe {@code OK TLS} ou
+ *       {@code OK PLAIN} (a mesa usa criptografia de ponta a ponta?) e dai fala o protocolo do jogo normalmente.
+ *       (O antigo {@code CUSTOMIZR-JOIN} recebe so {@code OK}.)</li>
+ *   <li>Recusas: {@code ERR motivo} (tentar de novo igual nao adianta) ou {@code BUSY motivo} (passageiro).</li>
  *   <li>Navegador: {@code http://ponte:porta/?mesa=CODIGO} vira um cookie e cada pedido HTTP/WebSocket
  *       e repassado pro mestre.</li>
  * </ul>
@@ -48,6 +52,36 @@ public final class RelayServer implements Closeable {
     static final int HANDSHAKE_TIMEOUT_MS = 10_000;
     static final int PAIR_TIMEOUT_MS = 15_000;
     static final int PING_MS = 25_000;
+    /** Tempo total pra dizer o que quer (mandar um byte de cada vez nao segura a conexao). */
+    static final long MAX_WAIT_MS = 20_000;
+    static final int MAX_CONNECTIONS = 2000;
+    /** O programa e o navegador mandam um sinal a cada 10 s, e a mesa responde: calado dos dois lados so se travou. */
+    static final long LIVE_IDLE_MS = 90_000;
+    /** Pedido comum do navegador (pagina, imagem, som): pode baixar por muito tempo, mas nao ficar parado. */
+    static final long WEB_IDLE_MS = 180_000;
+    static final long WATCH_MS = 5_000;
+    /** O codigo continua do mesmo mestre por esse tempo depois que ele sai (a internet dele pode ter caido). */
+    static final long RESERVED_MS = 24 * 60 * 60_000L;
+    static final int MAX_RESERVED = 5000;
+    private static final String MONTH_LIMIT = "a ponte chegou ao limite de dados deste mês";
+    private static final String BLOCKED = "muitas tentativas erradas. Espere 5 minutos";
+
+    /**
+     * Como a ponte funciona.
+     *
+     * @param hostKey           chave dos mestres (vazia = qualquer um abre mesa: so pra teste ou rede fechada)
+     * @param monthlyLimitBytes limite de dados por mes (entrada + saida; 0 = sem limite)
+     * @param usageFile         onde guarda o uso do mes (null = so na memoria)
+     */
+    public record Options(String hostKey, long monthlyLimitBytes, java.nio.file.Path usageFile) {
+        public Options {
+            hostKey = hostKey == null ? "" : hostKey.strip();
+            if (!hostKey.isEmpty() && hostKey.length() < RelayKey.MIN_LENGTH) {
+                throw new IllegalArgumentException("A chave da ponte precisa ter pelo menos " + RelayKey.MIN_LENGTH + " letras.");
+            }
+        }
+    }
+
     private static final Pattern CODE = Pattern.compile("[A-Z0-9-]{4,16}");
     private static final Pattern SECRET = Pattern.compile("[A-Za-z0-9]{16,64}");
 
@@ -55,16 +89,63 @@ public final class RelayServer implements Closeable {
     private final Map<String, Mesa> mesas = new ConcurrentHashMap<>();
     private final SecureRandom random = new SecureRandom();
     private volatile boolean running = true;
+    private final Options options;
+    private final RelayUsage usage;
+    private final RelayLimits limits = new RelayLimits(System::currentTimeMillis);
+    /** Quem conectou e ainda nao disse o que quer: desde quando (nanoTime) e de onde. */
+    private final Map<Socket, Waiting> waiting = new ConcurrentHashMap<>();
+    private final java.util.Set<Tunnel> tunnels = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger connections = new AtomicInteger();
+    /** Codigo -> de quem e, mesmo com a mesa fechada (o que nao e usado ha mais tempo sai primeiro). */
+    private final Map<String, Owner> owners = new java.util.LinkedHashMap<>(16, 0.75f, true);
+    private volatile long liveIdleMs = LIVE_IDLE_MS;
+    private volatile long webIdleMs = WEB_IDLE_MS;
+    private volatile long maxWaitMs = MAX_WAIT_MS;
+    private volatile long watchMs = WATCH_MS;
+
+    private record Waiting(String ip, long since) {
+    }
+
+    private record Owner(String secret, long lastSeen) {
+    }
+
+    /** Uma ligacao jogador-mestre e a ultima vez que chegou algo de cada lado. */
+    private static final class Tunnel {
+        final Socket player;
+        final Socket host;
+        /** Conversa ao vivo: os DOIS lados tem que dar sinal (senao um PC desligado ficaria recebendo pra sempre). */
+        final boolean live;
+        volatile long fromPlayer = System.nanoTime();
+        volatile long fromHost = fromPlayer;
+
+        Tunnel(Socket player, Socket host, boolean live) {
+            this.player = player;
+            this.host = host;
+            this.live = live;
+        }
+
+        boolean stuck(long now, long liveIdle, long webIdle) {
+            long player = (now - fromPlayer) / 1_000_000, host = (now - fromHost) / 1_000_000;
+            return live ? Math.max(player, host) > liveIdle : Math.min(player, host) > webIdle;
+        }
+
+        void close() {
+            closeQuietly(player);
+            closeQuietly(host);
+        }
+    }
 
     private static final class Mesa {
         final String code;
         final String secret;
+        final boolean tls;
         final Socket control;
         final OutputStream controlOut;
         final Map<String, Pending> pending = new ConcurrentHashMap<>();
         final AtomicInteger tunnels = new AtomicInteger();
 
-        Mesa(String code, String secret, Socket control) throws IOException {
+        Mesa(String code, String secret, boolean tls, Socket control) throws IOException {
+            this.tls = tls;
             this.code = code;
             this.secret = secret;
             this.control = control;
@@ -85,7 +166,15 @@ public final class RelayServer implements Closeable {
     private record Pending(CompletableFuture<Socket> host) {
     }
 
+    /** Ponte aberta, sem limite de dados (testes e rede fechada). */
     public RelayServer(int port) throws IOException {
+        this(port, new Options("", 0, null));
+    }
+
+    public RelayServer(int port, Options options) throws IOException {
+        this.options = options;
+        this.usage = new RelayUsage(options.monthlyLimitBytes(), options.usageFile(),
+                () -> java.time.YearMonth.now(java.time.ZoneOffset.UTC));
         server = new ServerSocket();
         server.setReuseAddress(true);
         server.bind(new InetSocketAddress(port));
@@ -99,8 +188,28 @@ public final class RelayServer implements Closeable {
         return mesas.size();
     }
 
+    /** Pros testes nao esperarem minutos. Chame antes de start(). */
+    void useTimes(long liveIdle, long webIdle, long maxWait, long watch) {
+        liveIdleMs = liveIdle;
+        webIdleMs = webIdle;
+        maxWaitMs = maxWait;
+        watchMs = watch;
+    }
+
+    int tunnelCount() {
+        return tunnels.size();
+    }
+
+    int connectionCount() {
+        return connections.get();
+    }
+
+    long bytesThisMonth() {
+        return usage.bytesThisMonth();
+    }
+
     public void start() {
-        Thread accept = Thread.ofPlatform().daemon().name("ponte-accept").start(this::acceptLoop);
+        Thread.ofPlatform().daemon().name("ponte-accept").start(this::acceptLoop);
         Thread.ofPlatform().daemon().name("ponte-ping").start(() -> {
             while (running) {
                 try {
@@ -109,22 +218,81 @@ public final class RelayServer implements Closeable {
                     return;
                 }
                 for (Mesa m : mesas.values()) {
-                    if (!m.sendLine("PING")) dropMesa(m);
+                    // cada um na sua: um mestre que parou de ler nao atrasa o sinal dos outros
+                    Thread.ofVirtual().start(() -> {
+                        if (!m.sendLine("PING")) dropMesa(m);
+                    });
                 }
             }
         });
-        if (accept == null) throw new IllegalStateException();
+        Thread.ofPlatform().daemon().name("ponte-vigia").start(this::watchLoop);
+    }
+
+    /** Fecha o que travou e, no limite do mes, tudo que gasta dados. */
+    private void watchLoop() {
+        long lastSave = System.nanoTime();
+        while (running) {
+            try {
+                Thread.sleep(watchMs);
+            } catch (InterruptedException ex) {
+                return;
+            }
+            try {
+                long now = System.nanoTime();
+                boolean over = usage.exceeded();
+                for (Tunnel t : tunnels) {
+                    if (over || t.stuck(now, liveIdleMs, webIdleMs)) t.close();
+                }
+                waiting.forEach((socket, w) -> {
+                    if ((now - w.since()) / 1_000_000 > maxWaitMs) closeQuietly(socket);
+                });
+                if ((now - lastSave) / 1_000_000 >= 30_000) {
+                    usage.save();
+                    limits.cleanUp();
+                    lastSave = now;
+                }
+            } catch (RuntimeException ex) {
+                System.err.println("Vigia da ponte: " + ex); // um erro aqui nao pode desligar a vigia
+            }
+        }
     }
 
     private void acceptLoop() {
         while (running) {
+            Socket s;
             try {
-                Socket s = server.accept();
-                Thread.ofVirtual().start(() -> handle(s));
+                s = server.accept();
             } catch (IOException ex) {
                 if (!running) return;
+                try {
+                    Thread.sleep(200); // ex.: sem arquivos livres no sistema; insistir sem parar so gastaria o processador
+                } catch (InterruptedException stop) {
+                    return;
+                }
+                continue;
             }
+            String ip = RelayLimits.addressOf(s.getInetAddress());
+            if (connections.get() >= MAX_CONNECTIONS || !limits.startWaiting(ip)) {
+                closeQuietly(s);
+                continue;
+            }
+            connections.incrementAndGet();
+            waiting.put(s, new Waiting(ip, System.nanoTime()));
+            Thread.ofVirtual().start(() -> {
+                try {
+                    handle(s, ip);
+                } finally {
+                    doneWaiting(s);
+                    connections.decrementAndGet();
+                }
+            });
         }
+    }
+
+    /** Ja disse o que quer (ou saiu). */
+    private void doneWaiting(Socket s) {
+        Waiting w = waiting.remove(s);
+        if (w != null) limits.stopWaiting(w.ip());
     }
 
     @Override
@@ -133,28 +301,37 @@ public final class RelayServer implements Closeable {
         closeQuietly(server);
         for (Mesa m : mesas.values()) closeQuietly(m.control);
         mesas.clear();
+        for (Tunnel t : tunnels) t.close();
+        for (Socket s : waiting.keySet()) closeQuietly(s);
+        usage.save();
     }
 
     // ------------------------------------------------------------------ conexoes
 
-    private void handle(Socket s) {
+    private void handle(Socket s, String ip) {
         try {
             s.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
             s.setTcpNoDelay(true);
+            s.setKeepAlive(true);
             InputStream in = s.getInputStream();
             String first = readLine(in, 2048);
             if (first == null) {
                 closeQuietly(s);
                 return;
             }
-            if (first.startsWith("CUSTOMIZR-HOST ")) {
-                host(s, in, first.split(" "));
+            String[] parts = first.split(" ");
+            if (first.startsWith("CUSTOMIZR-HOST2 ")) {
+                boolean ok = parts.length == 4 && (parts[3].equals("TLS") || parts[3].equals("PLAIN"));
+                host(s, in, ip, ok ? parts[1] : "", ok ? parts[2] : "", ok && parts[3].equals("TLS"), true);
+            } else if (first.startsWith("CUSTOMIZR-HOST ")) {
+                boolean ok = parts.length == 3;
+                host(s, in, ip, ok ? parts[1] : "", ok ? parts[2] : "", false, false);
             } else if (first.startsWith("CUSTOMIZR-ACCEPT ")) {
-                accept(s, first.split(" "));
-            } else if (first.startsWith("CUSTOMIZR-JOIN ")) {
-                join(s, first.split(" "));
+                accept(s, parts);
+            } else if (first.startsWith("CUSTOMIZR-JOIN2 ") || first.startsWith("CUSTOMIZR-JOIN ")) {
+                join(s, ip, parts);
             } else if (first.matches("^(GET|POST|HEAD|PUT|OPTIONS) \\S+ HTTP/1\\.[01]$")) {
-                web(s, in, first);
+                web(s, in, ip, first);
             } else {
                 closeQuietly(s);
             }
@@ -163,30 +340,56 @@ public final class RelayServer implements Closeable {
         }
     }
 
-    private void host(Socket s, InputStream in, String[] parts) throws IOException {
-        if (parts.length != 3 || !CODE.matcher(parts[1]).matches() || !SECRET.matcher(parts[2]).matches()) {
-            reply(s, "ERR pedido inválido");
-            closeQuietly(s);
+    private static void refuse(Socket s, String answer) throws IOException {
+        reply(s, answer);
+        closeQuietly(s);
+    }
+
+    private void host(Socket s, InputStream in, String ip, String code, String secret, boolean tls, boolean proves)
+            throws IOException {
+        if (!CODE.matcher(code).matches() || !SECRET.matcher(secret).matches()) {
+            refuse(s, "ERR pedido inválido");
             return;
         }
-        String code = parts[1];
-        Mesa old = mesas.get(code);
-        if (old != null && !old.secret.equals(parts[2])) {
-            reply(s, "ERR esse código de mesa já está em uso por outro mestre");
-            closeQuietly(s);
+        if (limits.isBlocked(ip)) {
+            refuse(s, "BUSY " + BLOCKED);
             return;
         }
-        if (old == null && mesas.size() >= MAX_MESAS) {
-            reply(s, "ERR a ponte está cheia");
-            closeQuietly(s);
+        if (proves) {
+            String challenge = RelayKey.newChallenge();
+            reply(s, "CHALLENGE " + challenge);
+            String answer = readLine(in, 256);
+            if (answer == null || !answer.startsWith("PROOF ")) {
+                closeQuietly(s);
+                return;
+            }
+            if (!options.hostKey().isEmpty() && !RelayKey.same(answer.substring(6),
+                    RelayKey.prove(options.hostKey(), challenge, code, secret))) {
+                if (!answer.equals("PROOF -")) limits.wrongKey(ip); // sem chave nenhuma nao e chute
+                refuse(s, answer.equals("PROOF -") ? "ERR esta ponte pede a chave dos mestres" : "ERR a chave da ponte está errada");
+                return;
+            }
+        } else if (!options.hostKey().isEmpty()) {
+            refuse(s, "ERR esta ponte pede a chave dos mestres. Atualize o Customizr");
             return;
         }
-        if (old != null) dropMesa(old); // o mesmo mestre reconectando
-        Mesa m = new Mesa(code, parts[2], s);
-        mesas.put(code, m);
-        m.sendLine("OK");
+        if (usage.exceeded()) {
+            refuse(s, "BUSY " + MONTH_LIMIT);
+            return;
+        }
+        Mesa m = new Mesa(code, secret, tls, s);
+        String refusal;
+        synchronized (owners) { // conferir e registrar de uma vez: dois pedidos juntos nao pegam o mesmo codigo
+            refusal = register(m);
+        }
+        if (refusal != null) {
+            refuse(s, refusal);
+            return;
+        }
+        doneWaiting(s);
         s.setSoTimeout(PING_MS * 3);
         try {
+            m.sendLine("OK");
             // Linhas do mestre (PONG) so mantem a conexao viva; quando ela cai, a mesa sai da ponte.
             while (running && readLine(in, 256) != null) {
                 // nada
@@ -194,8 +397,35 @@ public final class RelayServer implements Closeable {
         } catch (SocketTimeoutException ex) {
             // mestre sumiu
         } finally {
-            if (mesas.get(code) == m) dropMesa(m);
+            dropMesa(m);
+            synchronized (owners) {
+                if (owners.containsKey(code)) owners.put(code, new Owner(secret, System.currentTimeMillis()));
+            }
         }
+    }
+
+    /** Poe a mesa na ponte; devolve o motivo se nao der. Chamar com a trava de owners. */
+    private String register(Mesa m) {
+        long now = System.currentTimeMillis();
+        Mesa old = mesas.get(m.code);
+        Owner owner = owners.get(m.code);
+        boolean taken = old != null ? !RelayKey.same(old.secret, m.secret)
+                : owner != null && now - owner.lastSeen() < RESERVED_MS && !RelayKey.same(owner.secret(), m.secret);
+        if (taken) return "ERR esse código de mesa já está em uso por outro mestre";
+        if (old == null && mesas.size() >= MAX_MESAS) return "BUSY a ponte está cheia";
+        if (old != null) dropMesa(old); // o mesmo mestre reconectando
+        mesas.put(m.code, m);
+        owners.put(m.code, new Owner(m.secret, now));
+        if (owners.size() > MAX_RESERVED) {
+            var it = owners.entrySet().iterator();
+            while (it.hasNext()) {
+                if (!mesas.containsKey(it.next().getKey())) {
+                    it.remove();
+                    break;
+                }
+            }
+        }
+        return null;
     }
 
     private void dropMesa(Mesa m) {
@@ -207,7 +437,7 @@ public final class RelayServer implements Closeable {
 
     private void accept(Socket s, String[] parts) throws IOException {
         Mesa m = parts.length == 4 ? mesas.get(parts[1]) : null;
-        if (m == null || !m.secret.equals(parts[3])) {
+        if (m == null || !RelayKey.same(m.secret, parts[3])) {
             closeQuietly(s);
             return;
         }
@@ -217,11 +447,13 @@ public final class RelayServer implements Closeable {
             return;
         }
         s.setSoTimeout(0);
+        doneWaiting(s);
         if (!p.host().complete(s)) closeQuietly(s);
     }
 
     /** Pede ao mestre uma conexao pra este jogador e espera ela chegar. */
     private Socket openTunnel(Mesa m, String kind, Socket player) throws IOException {
+        if (usage.exceeded()) throw new IOException(MONTH_LIMIT);
         if (m.pending.size() >= MAX_PENDING_PER_MESA || m.tunnels.get() >= MAX_TUNNELS_PER_MESA) {
             throw new IOException("mesa cheia");
         }
@@ -238,29 +470,46 @@ public final class RelayServer implements Closeable {
             return p.host().get(PAIR_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (Exception ex) {
             m.pending.remove(id);
+            // o mestre pode ter atendido neste exato momento: essa conexao nao pode ficar esquecida aberta
+            if (!p.host().completeExceptionally(new IOException("tarde demais")) && !p.host().isCompletedExceptionally()) {
+                closeQuietly(p.host().getNow(null));
+            }
             throw new IOException("o mestre não respondeu");
         }
     }
 
-    private void join(Socket s, String[] parts) throws IOException {
-        Mesa m = parts.length == 2 ? mesas.get(parts[1].trim().toUpperCase()) : null;
+    private void join(Socket s, String ip, String[] parts) throws IOException {
+        if (limits.isBlocked(ip)) {
+            refuse(s, "BUSY " + BLOCKED);
+            return;
+        }
+        String code = parts.length == 2 ? parts[1].trim().toUpperCase(java.util.Locale.ROOT) : "";
+        Mesa m = mesas.get(code);
         if (m == null) {
-            reply(s, "ERR mesa não encontrada nesta ponte (o mestre abriu a mesa? o código está certo?)");
-            closeQuietly(s);
+            limits.wrongCode(ip, code);
+            refuse(s, "ERR mesa não encontrada nesta ponte (o mestre abriu a mesa? o código está certo?)");
             return;
         }
-        Socket hostSide;
+        doneWaiting(s);
+        if (!limits.playerIn(ip)) {
+            refuse(s, "BUSY muitas conexões desse endereço ao mesmo tempo");
+            return;
+        }
         try {
-            hostSide = openTunnel(m, "GAME", s);
-        } catch (IOException ex) {
-            reply(s, "ERR " + ex.getMessage());
-            closeQuietly(s);
-            return;
+            Socket hostSide;
+            try {
+                hostSide = openTunnel(m, "GAME", s);
+            } catch (IOException ex) {
+                refuse(s, "BUSY " + ex.getMessage());
+                return;
+            }
+            pipe(m, s, hostSide, true, () -> {
+                reply(hostSide, "OK");
+                reply(s, parts[0].equals("CUSTOMIZR-JOIN2") ? m.tls ? "OK TLS" : "OK PLAIN" : "OK");
+            });
+        } finally {
+            limits.playerOut(ip);
         }
-        reply(hostSide, "OK");
-        reply(s, "OK");
-        s.setSoTimeout(0);
-        pipe(m, s, hostSide, null);
     }
 
     // ------------------------------------------------------------------ navegador
@@ -268,10 +517,11 @@ public final class RelayServer implements Closeable {
     private static final Pattern QUERY_MESA = Pattern.compile("[?&]mesa=([A-Za-z0-9-]{4,16})");
     private static final Pattern COOKIE_MESA = Pattern.compile("(?i)customizr_mesa=([A-Z0-9-]{4,16})");
 
-    private void web(Socket s, InputStream in, String requestLine) throws IOException {
+    private void web(Socket s, InputStream in, String ip, String requestLine) throws IOException {
         ByteArrayOutputStream head = new ByteArrayOutputStream();
         head.write((requestLine + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
         String cookieMesa = null;
+        boolean live = false;
         while (true) {
             String line = readLine(in, 8192);
             if (line == null) {
@@ -284,6 +534,7 @@ public final class RelayServer implements Closeable {
                 return;
             }
             if (line.isEmpty()) break;
+            if (line.regionMatches(true, 0, "Upgrade:", 0, 8)) live = line.toLowerCase(java.util.Locale.ROOT).contains("websocket");
             if (line.regionMatches(true, 0, "Cookie:", 0, 7)) {
                 Matcher c = COOKIE_MESA.matcher(line);
                 if (c.find()) cookieMesa = c.group(1).toUpperCase();
@@ -299,7 +550,13 @@ public final class RelayServer implements Closeable {
             closeQuietly(s);
             return;
         }
+        if (cookieMesa != null && limits.isBlocked(ip)) {
+            raw(s, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 300\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            closeQuietly(s);
+            return;
+        }
         Mesa m = cookieMesa == null ? null : mesas.get(cookieMesa);
+        if (m == null && cookieMesa != null) limits.wrongCode(ip, cookieMesa);
         if (m == null) {
             String msg = cookieMesa == null ? "" : "<p style='color:#E98D87'>Mesa " + cookieMesa
                     + " não está aberta agora nesta ponte.</p>";
@@ -317,56 +574,72 @@ public final class RelayServer implements Closeable {
             closeQuietly(s);
             return;
         }
-        Socket hostSide;
+        doneWaiting(s);
+        boolean in60 = limits.playerIn(ip);
         try {
-            hostSide = openTunnel(m, "WEB", s);
-        } catch (IOException ex) {
-            raw(s, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            closeQuietly(s);
-            return;
+            Socket hostSide;
+            try {
+                if (!in60) throw new IOException("muitas conexões");
+                hostSide = openTunnel(m, "WEB", s);
+            } catch (IOException ex) {
+                raw(s, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                closeQuietly(s);
+                return;
+            }
+            pipe(m, s, hostSide, live, () -> {
+                reply(hostSide, "OK");
+                hostSide.getOutputStream().write(head.toByteArray());
+                hostSide.getOutputStream().flush();
+            });
+        } finally {
+            if (in60) limits.playerOut(ip);
         }
-        reply(hostSide, "OK");
-        s.setSoTimeout(0);
-        pipe(m, s, hostSide, head.toByteArray());
     }
 
     // ------------------------------------------------------------------ util
 
-    /** Liga as duas pontas ate uma fechar. {@code firstToHost} = bytes ja lidos do jogador. */
-    private void pipe(Mesa m, Socket player, Socket host, byte[] firstToHost) {
+    private interface Greeting {
+        void send() throws IOException;
+    }
+
+    /** Liga as duas pontas ate uma fechar (ou a vigia ver que travou). {@code greeting} = o que vai antes. */
+    private void pipe(Mesa m, Socket player, Socket host, boolean live, Greeting greeting) {
+        Tunnel t = new Tunnel(player, host, live);
+        tunnels.add(t); // antes da primeira escrita: se ela travar, a vigia tambem ve
         m.tunnels.incrementAndGet();
         try {
-            if (firstToHost != null) {
-                host.getOutputStream().write(firstToHost);
-                host.getOutputStream().flush();
-            }
-            Thread up = Thread.ofVirtual().start(() -> copy(player, host));
-            copy(host, player);
+            player.setSoTimeout(0);
+            greeting.send();
+            if (!running) return;
+            Thread up = Thread.ofVirtual().start(() -> copy(t, true));
+            copy(t, false);
             up.join(2000);
         } catch (IOException | InterruptedException ex) {
             // fecha abaixo
         } finally {
+            t.close();
+            tunnels.remove(t);
             m.tunnels.decrementAndGet();
-            closeQuietly(player);
-            closeQuietly(host);
         }
     }
 
-    private static void copy(Socket from, Socket to) {
+    private void copy(Tunnel t, boolean fromPlayer) {
         byte[] buf = new byte[16 * 1024];
         try {
-            InputStream in = from.getInputStream();
-            OutputStream out = to.getOutputStream();
+            InputStream in = (fromPlayer ? t.player : t.host).getInputStream();
+            OutputStream out = (fromPlayer ? t.host : t.player).getOutputStream();
             int n;
             while ((n = in.read(buf)) >= 0) {
+                if (fromPlayer) t.fromPlayer = System.nanoTime();
+                else t.fromHost = System.nanoTime();
+                usage.relayed(n);
                 out.write(buf, 0, n);
                 out.flush();
             }
         } catch (IOException ignored) {
             // uma ponta caiu
         } finally {
-            closeQuietly(from);
-            closeQuietly(to);
+            t.close();
         }
     }
 
@@ -408,17 +681,56 @@ public final class RelayServer implements Closeable {
         }
     }
 
+    /** Configuracao pelas variaveis do servidor: a chave nao aparece na lista de programas nem no registro. */
+    static Options optionsFrom(Map<String, String> env) {
+        String limit = env.getOrDefault("PONTE_LIMITE_GB", "").strip();
+        double gb;
+        try {
+            gb = limit.isEmpty() ? 0 : Double.parseDouble(limit.replace(',', '.'));
+        } catch (NumberFormatException ex) {
+            gb = -1;
+        }
+        // numero errado nao pode virar "sem limite" sem ninguem perceber
+        if (!Double.isFinite(gb) || gb < 0) throw new IllegalArgumentException("PONTE_LIMITE_GB inválido: " + limit);
+        String dir = env.getOrDefault("STATE_DIRECTORY", "").split(":")[0];
+        return new Options(env.get("PONTE_CHAVE"), (long) (gb * 1_000_000_000L),
+                java.nio.file.Path.of(dir.isEmpty() ? "." : dir).resolve("uso-da-ponte.properties"));
+    }
+
+    private static String gb(long bytes) {
+        return String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1e9);
+    }
+
     public static void main(String[] args) throws Exception {
         int port = DEFAULT_PORT;
         if (args.length > 0) port = Integer.parseInt(args[0]);
-        RelayServer relay = new RelayServer(port);
+        Options options;
+        RelayServer relay;
+        try {
+            options = optionsFrom(System.getenv());
+            relay = new RelayServer(port, options);
+        } catch (IllegalArgumentException | IOException ex) {
+            System.err.println("A ponte não ligou: " + ex.getMessage());
+            System.exit(2);
+            return;
+        }
         relay.start();
-        System.out.println("Ponte do Customizr escutando na porta " + relay.getPort()
-                + ". Os mestres usam \"Abrir mesa na ponte\" (aba Rede) com o endereço deste servidor.");
+        System.out.println("Ponte do Customizr escutando na porta " + relay.getPort() + ".");
+        System.out.println(options.hostKey().isEmpty()
+                ? "ATENÇÃO: sem chave (PONTE_CHAVE). Qualquer pessoa que achar este endereço pode abrir mesas e gastar seus dados."
+                : "Só abre mesa quem tem a chave dos mestres.");
+        System.out.println(options.monthlyLimitBytes() == 0 ? "Sem limite de dados por mês (PONTE_LIMITE_GB)."
+                : "Limite de dados por mês: " + gb(options.monthlyLimitBytes()) + " (já usados: " + gb(relay.bytesThisMonth()) + ").");
         Runtime.getRuntime().addShutdownHook(new Thread(relay::close));
-        while (true) {
+        int lastMesas = -1;
+        for (int minute = 0; ; minute++) {
+            int now = relay.mesaCount();
+            if (now != lastMesas || minute % 60 == 0) { // so quando muda e de hora em hora: nao enche o registro
+                System.out.println("mesas abertas: " + now + ", jogadores ligados: " + relay.tunnelCount()
+                        + ", dados no mês: " + gb(relay.bytesThisMonth()));
+                lastMesas = now;
+            }
             Thread.sleep(60_000);
-            System.out.println("mesas abertas: " + relay.mesaCount());
         }
     }
 }

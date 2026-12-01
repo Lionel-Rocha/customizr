@@ -100,7 +100,7 @@ de cima (`vtt-caseiro-classes`), que so chama o de `vtt-client`.
 - **Jogador:** na tela inicial, **"Entrar numa mesa online"** (nao precisa criar mesa antes: o
   programa guarda o que vier daquela mesa numa pasta escondida, `.online`, dentro da pasta das
   mesas). Ja dentro de uma mesa: painel **Rede** > "Entrar numa mesa online...". Pede o nome, o
-  endereco (ou o codigo da ponte) e a senha, se tiver. O programa lembra o endereco, nunca a senha.
+  codigo ou convite da ponte (ou o endereco, pra entrar direto) e a senha, se tiver. O programa lembra o endereco, nunca a senha.
 
 ### Jogadores pelo navegador (sem instalar nada)
 
@@ -181,16 +181,17 @@ O mestre e os jogadores conectam NELA (de dentro pra fora, entao nenhum roteador
 liga um no outro pelo **codigo da mesa**. A mesa continua rodando no PC do mestre.
 
 1. Dois cliques em **`Criar ponte do Customizr.cmd`** (pasta de cima): gera a pasta
-   **`Customizr-Ponte`** com o `customizr-ponte.jar` (16 KB, so precisa de Java 25+) e um guia
+   **`Customizr-Ponte`** com o `customizr-ponte.jar` (pequeno, so precisa de Java 25+) e um guia
    (`LEIA-ME.md`: rodar no Linux, como servico, Docker, liberar a porta 55070).
 2. Mestre: painel **Rede** > "Hospedar aqui" > **"▸ Senhas, criptografia e ponte"** > endereco da
-   ponte (ex.: `meuservidor.com:55070`) > **Abrir mesa na ponte**. Aparece o codigo da mesa
-   (ex.: `K7P-Q2X`, sempre o mesmo pra essa mesa).
-3. Jogador: **"Entrar numa mesa online"** (tela inicial, ou painel Rede) > endereco `meuservidor.com`,
-   porta `55070` e o **codigo da ponte**; pelo navegador, `http://meuservidor.com:55070/?mesa=K7P-Q2X`.
+   ponte (ex.: `meuservidor.com`) e a **chave da ponte** (so os mestres tem) > **Abrir mesa na ponte** >
+   **Copiar convite**. Das proximas vezes a mesa entra na ponte sozinha ao abrir.
+3. Jogador: **"Entrar numa mesa online"** (tela inicial, ou painel Rede) > cola o convite
+   (`K7P-Q2X@meuservidor.com`; depois da primeira vez, so o codigo `K7P-Q2X`); pelo navegador, `http://meuservidor.com:55070/?mesa=K7P-Q2X`.
 
 No servidor Linux, `sudo bash instalar-no-servidor.sh` (vem na pasta da ponte) instala o Java se
-faltar, copia pra `/opt/customizr-ponte`, cria o servico (liga sozinho no boot) e libera a porta.
+faltar, copia pra `/opt/customizr-ponte`, cria a chave dos mestres e o limite de dados por mes
+(`/etc/customizr-ponte.env`), cria o servico (liga sozinho no boot) e libera a porta.
 
 Com TLS ligado, o jogo pelo programa vai criptografado de ponta a ponta (a ponte nao le nada).
 Pelo navegador, o trecho ate a ponte e http. Os sons da mesa tambem passam pela ponte, e o
