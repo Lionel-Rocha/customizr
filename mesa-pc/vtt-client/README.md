@@ -433,6 +433,21 @@ depois tambem ve. Cada um pode esconder so pra si, e qualquer mestre encerra.
 - Encerrar volta a musica em loop que tocava antes (uma lista em sequencia e parada e nao volta). Se o mestre trocou a
   musica no meio, fica a que ele escolheu. Pelo navegador, encerrar a cena nao mexe na musica.
 
+### Invocacoes e transformacoes
+
+Botao direito num token (so o mestre):
+
+- **Invocar criaturas...**: escolhe um monstro da mesa e quantas. Elas aparecem em volta, sem ficar em cima de outros
+  tokens (as paredes nao contam: confira o lugar), com o mesmo dono de quem invocou. A iniciativa pode ser a mesma, rolada
+  ou nenhuma. Se dependem da concentracao, o mestre recebe um aviso quando ela para. **Dispensar invocacoes** tira todas.
+- **Transformar em...**: imagem, tamanho, visao no escuro, deslocamento, ataques, CA, resistencias e salvaguardas passam a
+  ser da forma; o PV continua o mesmo. As opcoes Polymorph e Wild Shape ja vem preenchidas (no Wild Shape, confira os PV
+  temporarios, que sao o nivel de Druid, e as proficiencias). Testes de pericia e iniciativa continuam os da ficha.
+  **Voltar a forma original** devolve tudo. Se os PV temporarios da forma acabam, o mestre recebe um aviso; nada volta
+  sozinho.
+- A aparencia original fica so com o mestre (na Campanha), pra um disfarce nao ser descoberto. Quem controla o token ve a
+  ficha e os ataques da forma se o monstro estiver visivel aos jogadores.
+
 ### Pausa e limites da mesa
 
 O botao **Pausa** (no alto) e o cartao "Pausa e limites" do navegador servem pra todos:

@@ -299,8 +299,45 @@ public class TokenModel {
         return null;
     }
 
+    /** Forma que o token assumiu (id do monstro); null = a dele mesmo. Como ele era fica so com o mestre. */
+    private String formId;
+    /** Na forma, INT, SAB e CAR continuam as dele (Wild Shape). */
+    private boolean formKeepsMind;
+    /** Token que invocou este (null = nao e invocacao). */
+    private String summonerId;
+    /** A invocacao depende da concentracao de quem invocou. */
+    private boolean summonConcentration;
+
+    public String getFormId() { return formId; }
+    public boolean isFormKeepsMind() { return formKeepsMind; }
+
+    public void setForm(String mobId, boolean keepsMind) {
+        formId = shortId(mobId);
+        formKeepsMind = formId != null && keepsMind;
+    }
+
+    public String getSummonerId() { return summonerId; }
+    public boolean isSummonConcentration() { return summonConcentration; }
+
+    public void setSummoner(String tokenId, boolean concentration) {
+        summonerId = shortId(tokenId);
+        summonConcentration = summonerId != null && concentration;
+    }
+
+    private static String shortId(String id) {
+        return id == null || id.isBlank() || id.length() > 100 ? null : id;
+    }
+
     public void copyStateFrom(TokenModel other) {
         if (other == null) return;
+        // a forma acabou e antes dela nao havia imagem: tira a da forma
+        if (formId != null && other.formId == null && other.imageAssetId == null) {
+            this.imageAssetId = null;
+            this.imagePath = other.imagePath;
+            this.imageData = other.imageData;
+        }
+        setForm(other.formId, other.formKeepsMind);
+        setSummoner(other.summonerId, other.summonConcentration);
         this.name = other.name;
         setShape(other.shape);
         this.layer = other.layer;

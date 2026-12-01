@@ -510,6 +510,7 @@ public class Main extends Application {
                 mapView.rebuildTokens();
                 refreshInitiativeList();
                 scheduleSceneAutosave();
+                watchForms(token);
             }
 
             @Override
@@ -620,6 +621,9 @@ public class Main extends Application {
     /** Deslocamento do token em pes (ficha: "9 m" / "30 ft"; monstro: deslocamento a pe). 0 = nao sabe. */
     private int speedFeetOf(TokenModel token) {
         try {
+            if (token.getFormId() != null) {
+                return mobService.findById(token.getFormId()).map(MobSheet::getSpeedWalk).orElse(0);
+            }
             if (token.getCharacterSheetId() != null) {
                 Optional<CharacterSheet> sheet = characterService.findById(token.getCharacterSheetId());
                 if (sheet.isPresent()) return speedTextToFeet(sheet.get().getSpeed());
@@ -869,6 +873,21 @@ public class Main extends Application {
             characterService.findById(token.getCharacterSheetId()).ifPresentOrElse(
                     Main.this::openSheetView,
                     () -> showError("A ficha ligada a este token não esta nesta mesa (ainda não sincronizou?)."));
+        }
+
+        @Override public void summon(TokenModel token) { showSummonDialog(token); }
+        @Override public int summons(TokenModel token) {
+            return com.vttcaseiro.service.FormService.summonsOf(sceneService.getScene(), token).size();
+        }
+        @Override public void dismissSummons(TokenModel token) { Main.this.dismissSummons(token); }
+        @Override public void transform(TokenModel token) { showTransformDialog(token); }
+        @Override public void revertForm(TokenModel token) { Main.this.revertForm(token); }
+
+        @Override
+        public void openForm(TokenModel token) {
+            mobService.findById(token.getFormId() == null ? "" : token.getFormId()).ifPresentOrElse(
+                    mob -> openMobView(mob, token),
+                    () -> showError("A ficha dessa forma não está nesta mesa (o mestre pode mostrar o monstro aos jogadores)."));
         }
 
         @Override public void damage(TokenModel token, int amount) {
@@ -5274,6 +5293,176 @@ public class Main extends Application {
         campaignView.withPlanActions(new PlanActions()).withProgressActions(new ProgressActions());
         if (editsCampaign()) campaignView.withStoryActions(new StoryActions()).withGmActions(new CampaignActions());
         campaignView.show();
+    }
+
+    // ---------------- invocacoes e transformacoes
+
+    /** Quem estava se concentrando com invocacoes em jogo (pra avisar quando parar). */
+    private final java.util.Set<String> concentratingSummoners = new java.util.HashSet<>();
+
+    /** Monstro da mesa pelo nome; null (com aviso) se nao deu pra abrir. */
+    private MobSheet mobNamed(String name) {
+        try {
+            return mobService.open(name);
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra abrir " + name + ": " + ex.getMessage());
+            return null;
+        }
+    }
+
+    /** Imagem do monstro guardada na mesa (a embutida vira imagem da mesa); null = sem imagem. */
+    private String mobImage(MobSheet mob) {
+        if (mob.getPortraitImageAssetId() != null || mob.getImageData() == null) return mob.getPortraitImageAssetId();
+        try {
+            return imageAssetService.importBase64(mob.getImageData());
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    private void tell(TokenModel token, String text) {
+        if (token.isHiddenFromPlayers()) logEntries.add(LogEntry.system(text + " (escondido: só você vê)"));
+        else announce(text);
+    }
+
+    void showSummonDialog(TokenModel summoner) {
+        if (!masterOnly("invoca criaturas")) return;
+        javafx.scene.control.Spinner<Integer> count = new javafx.scene.control.Spinner<>(1, com.vttcaseiro.service.FormService.MAX_SUMMONS, 1);
+        count.setPrefWidth(80);
+        ComboBox<String> initiative = new ComboBox<>();
+        initiative.getItems().addAll("A mesma de quem invocou", "Rolar", "Sem iniciativa");
+        initiative.setValue(initiative.getItems().get(0));
+        CheckBox concentration = new CheckBox("Depende da concentração de " + summoner.getName() + " (avisa quando parar)");
+        concentration.setSelected(com.vttcaseiro.service.FormService.concentrating(summoner));
+        HBox row = new HBox(8, new Label("Quantas"), count, new Label("Iniciativa"), initiative);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label hint = new Label("Quem controla " + summoner.getName() + " também controla as criaturas.");
+        hint.getStyleClass().add("label-muted");
+        new com.vttcaseiro.view.MonsterDialog(stage, "Invocar: " + summoner.getName(), "Invocar", mobService.list(), n -> { },
+                new VBox(8, row, concentration, hint)).showAndWait().map(this::mobNamed).ifPresent(mob ->
+                summon(summoner, mob, count.getValue(), concentration.isSelected(), initiative.getSelectionModel().getSelectedIndex()));
+    }
+
+    /** {@code initiative}: 0 a mesma, 1 rolar, 2 nenhuma. */
+    void summon(TokenModel summoner, MobSheet mob, int count, boolean concentration, int initiative) {
+        if (!networkService.isGm() || sceneService.getScene().findToken(summoner.getId()).isEmpty()) return;
+        List<TokenModel> made = com.vttcaseiro.service.FormService.summon(sceneService.getScene(), summoner, mob, count,
+                concentration, initiative == 0, mapView.mapWidth(), mapView.mapHeight());
+        String image = mobImage(mob);
+        List<String> rolled = new ArrayList<>();
+        for (TokenModel t : made) {
+            if (image != null) {
+                t.setImageAssetId(image);
+                t.setImageData(null);
+            }
+            if (initiative == 1) {
+                t.setInitiative(1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(20) + t.getInitiativeBonus());
+                rolled.add(String.valueOf(t.getInitiative()));
+            }
+            addTokenToScene(t);
+        }
+        if (concentration && com.vttcaseiro.service.FormService.concentrating(summoner)) concentratingSummoners.add(summoner.getId());
+        tell(summoner, summoner.getName() + " invocou " + (made.size() == 1 ? mob.getName() : made.size() + "x " + mob.getName()) + "."
+                + (rolled.isEmpty() ? "" : " Iniciativa: " + String.join(", ", rolled) + "."));
+    }
+
+    void dismissSummons(TokenModel summoner) {
+        if (!networkService.isGm()) return;
+        concentratingSummoners.remove(summoner.getId());
+        List<TokenModel> gone = com.vttcaseiro.service.FormService.summonsOf(sceneService.getScene(), summoner);
+        for (TokenModel t : gone) tokenActions.remove(t); // cada uma volta com Ctrl+Z
+        if (!gone.isEmpty()) tell(summoner, "As invocações de " + summoner.getName() + " foram embora.");
+    }
+
+    void showTransformDialog(TokenModel token) {
+        if (!masterOnly("transforma tokens")) return;
+        if (!editsCampaign()) {
+            showError("A campanha desta mesa ainda não chegou. Tente de novo daqui a pouco.");
+            return;
+        }
+        Optional<CharacterSheet> sheet = table.linkedSheet(token);
+        ComboBox<String> how = new ComboBox<>();
+        how.getItems().addAll("Polymorph", "Wild Shape", "Outra");
+        how.setValue(sheet.isPresent() ? "Wild Shape" : "Outra");
+        javafx.scene.control.Spinner<Integer> temp = new javafx.scene.control.Spinner<>(0, 9999, 0);
+        temp.setEditable(true);
+        temp.setPrefWidth(100);
+        CheckBox mind = new CheckBox("Mantém INT, SAB e CAR dele");
+        CheckBox drop = new CheckBox("Os PV temporários somem ao voltar");
+        CheckBox chat = new CheckBox("Avisar no chat");
+        chat.setSelected(sheet.isPresent() && !token.isHiddenFromPlayers()); // um PdM disfarcado nao se entrega sozinho
+        MobSheet[] picked = new MobSheet[1];
+        Runnable preset = () -> {
+            boolean wild = how.getValue().equals("Wild Shape");
+            mind.setSelected(wild);
+            drop.setSelected(how.getValue().equals("Polymorph"));
+            temp.getValueFactory().setValue(how.getValue().equals("Polymorph") && picked[0] != null ? picked[0].getHitPointsAverage()
+                    : wild ? sheet.map(CharacterSheet::getLevel).orElse(0) : 0);
+        };
+        how.valueProperty().addListener((o, a, b) -> preset.run());
+        preset.run();
+        HBox row = new HBox(8, new Label("Como"), how, new Label("PV temporários"), temp);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label hint = new Label("O PV continua o mesmo. Imagem, tamanho, visão no escuro, CA, resistências e salvaguardas passam a "
+                + "ser da forma. No Wild Shape, confira os PV temporários (nível de Druid) e as proficiências dele.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        new com.vttcaseiro.view.MonsterDialog(stage, "Transformar: " + token.getName(), "Transformar", mobService.list(), n -> {
+            picked[0] = mobNamed(n);
+            preset.run();
+        }, new VBox(8, row, mind, drop, chat, hint)).showAndWait().map(this::mobNamed).ifPresent(mob ->
+                transform(token, mob, temp.getValue() == null ? 0 : temp.getValue(), mind.isSelected(), drop.isSelected(), chat.isSelected()));
+    }
+
+    void transform(TokenModel token, MobSheet mob, int tempHp, boolean keepsMind, boolean dropTemp, boolean chat) {
+        if (!editsCampaign() || token.getFormId() != null || sceneService.getScene().findToken(token.getId()).isEmpty()) return;
+        int had = token.getTempHp() == null ? 0 : token.getTempHp();
+        boolean gains = tempHp > had; // PV temporario nao soma: fica o maior
+        String image = mobImage(mob);
+        // os PV temporarios antes da forma (senao pareceria que ja acabaram)
+        if (gains) table.setHp(token, token.getCurrentHp(), token.getMaxHp(), tempHp);
+        table.editToken(token, t -> campaign.getOriginalForms().put(t.getId(),
+                com.vttcaseiro.service.FormService.transform(t, mob, image, keepsMind, dropTemp && gains)));
+        saveForms();
+        String text = token.getName() + " se transformou em " + mob.getName() + ".";
+        if (chat) tell(token, text);
+        else logEntries.add(LogEntry.system(text + " (só você vê)"));
+    }
+
+    void revertForm(TokenModel token) {
+        if (!editsCampaign() || token.getFormId() == null) return;
+        com.vttcaseiro.model.OriginalForm o = campaign.getOriginalForms().remove(token.getId());
+        MobSheet own = token.getMobSheetId() == null ? null : mobService.findById(token.getMobSheetId()).orElse(null);
+        table.editToken(token, t -> com.vttcaseiro.service.FormService.revert(t, o, table.linkedSheet(t).orElse(null), own));
+        if (o != null && o.dropTempHp) table.setHp(token, token.getCurrentHp(), token.getMaxHp(), null);
+        table.linkedSheet(token).ifPresent(table::pushSheetToTokens); // o retrato pode ter mudado no meio
+        saveForms();
+        logEntries.add(LogEntry.system(token.getName() + " voltou à forma original (só você vê este aviso)."));
+    }
+
+    private void saveForms() {
+        campaignSave.stop(); // o pushCampaign ja leva o que estava esperando
+        pushCampaign();
+    }
+
+    /** So o mestre ve: PV temporarios da forma acabaram, ou quem invocou parou de se concentrar. Nada muda sozinho. */
+    private void watchForms(TokenModel token) {
+        if (!editsCampaign()) return;
+        com.vttcaseiro.model.OriginalForm o = token.getFormId() == null ? null : campaign.getOriginalForms().get(token.getId());
+        if (o != null && o.dropTempHp && !o.warned && token.getTempHp() == null) {
+            o.warned = true;
+            logEntries.add(LogEntry.system("Acabaram os PV temporários da forma de " + token.getName()
+                    + ". Se a magia termina, use o botão direito > Voltar à forma original."));
+        }
+        boolean linked = com.vttcaseiro.service.FormService.summonsOf(sceneService.getScene(), token).stream()
+                .anyMatch(TokenModel::isSummonConcentration);
+        if (!linked) return;
+        if (com.vttcaseiro.service.FormService.concentrating(token)) {
+            concentratingSummoners.add(token.getId());
+        } else if (concentratingSummoners.remove(token.getId())) {
+            logEntries.add(LogEntry.system(token.getName() + " parou de se concentrar. Se as criaturas somem, use o botão "
+                    + "direito > Dispensar invocações."));
+        }
     }
 
     // ---------------- cenas de historia
@@ -11428,7 +11617,9 @@ public class Main extends Application {
         CharacterSheet sheet = null;
         MobSheet mob = null;
         if (t != null && table.canControl(t)) {
-            if (t.getCharacterSheetId() != null) {
+            if (t.getFormId() != null) { // na forma, os ataques sao os dela (so aparece se a ficha dela esta aqui)
+                mob = mobService.findById(t.getFormId()).orElse(null);
+            } else if (t.getCharacterSheetId() != null) {
                 sheet = characterService.findOpen(t.getCharacterSheetId())
                         .or(() -> characterService.findById(t.getCharacterSheetId())).orElse(null);
             } else if (t.getMobSheetId() != null && networkService.isGm()) {

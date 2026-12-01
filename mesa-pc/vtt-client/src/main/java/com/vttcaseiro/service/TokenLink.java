@@ -55,7 +55,7 @@ public final class TokenLink {
             changed = true;
         }
         // retrato da ficha = imagem do token (trocou na ficha, troca no mapa)
-        if (sheet.getPortraitImageAssetId() != null && !Objects.equals(token.getImageAssetId(), sheet.getPortraitImageAssetId())) {
+        if (token.getFormId() == null && sheet.getPortraitImageAssetId() != null && !Objects.equals(token.getImageAssetId(), sheet.getPortraitImageAssetId())) {
             token.setImageAssetId(sheet.getPortraitImageAssetId());
             if (sheet.getPortraitImagePath() != null) token.setImagePath(sheet.getPortraitImagePath());
             changed = true;

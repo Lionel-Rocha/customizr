@@ -494,6 +494,8 @@ public class GameServer {
                             // token de jogador e sempre dele (nao cria token "de" outra pessoa)
                             msg.token.setOwnerId(from.getSession() != null ? from.getSession().playerId() : null);
                             msg.token.setHiddenFromPlayers(false);
+                            msg.token.setForm(null, false);
+                            msg.token.setSummoner(null, false);
                         }
                         if (msg.token.getImageAssetId() != null
                                 && !com.vttcaseiro.library.ImageAssetStore.isValidAssetId(msg.token.getImageAssetId())) {
@@ -515,6 +517,10 @@ public class GameServer {
                         from.send(NetMessage.chat("servidor", "Você não controla esse token."));
                     } else {
                         boolean wasHidden = token.get().isHiddenFromPlayers();
+                        if (!from.isGm()) { // forma e invocacao: so o mestre
+                            msg.token.setForm(token.get().getFormId(), token.get().isFormKeepsMind());
+                            msg.token.setSummoner(token.get().getSummonerId(), token.get().isSummonConcentration());
+                        }
                         String oldMob = token.get().getMobSheetId(), oldSheet = token.get().getCharacterSheetId();
                         token.get().copyStateFrom(msg.token);
                         if (from.isGm()) {

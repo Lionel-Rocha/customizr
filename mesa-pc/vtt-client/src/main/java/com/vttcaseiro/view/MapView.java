@@ -2402,6 +2402,28 @@ public class MapView extends Pane {
         /** Token ligado a ficha: abrir a janela dela. */
         void openSheet(TokenModel token);
 
+        /** Mestre: criar criaturas do lado do token, ligadas a ele. */
+        default void summon(TokenModel token) {
+        }
+
+        /** Mestre: quantas criaturas invocadas por ele estao na cena. */
+        default int summons(TokenModel token) {
+            return 0;
+        }
+
+        default void dismissSummons(TokenModel token) {
+        }
+
+        /** Mestre: assumir a forma de um monstro, ou voltar. */
+        default void transform(TokenModel token) {
+        }
+
+        default void revertForm(TokenModel token) {
+        }
+
+        default void openForm(TokenModel token) {
+        }
+
         /** Mestre: ver o mapa com a visao deste token (escuro, neblina, sem os ocultos). */
         default void viewAs(TokenModel token) {
         }
@@ -2733,6 +2755,9 @@ public class MapView extends Pane {
         if (token.getCharacterSheetId() != null || (token.getMobSheetId() != null && tokenActions.isGm())) {
             menu.getItems().add(menuItem("Abrir ficha", () -> tokenActions.openSheet(token)));
         }
+        if (token.getFormId() != null && canControl) {
+            menu.getItems().add(menuItem("Abrir ficha da forma", () -> tokenActions.openForm(token)));
+        }
         menu.getItems().add(menuItem(isTargeted(token) ? "Tirar a mira" : "Mirar (alvo do ataque)  Ctrl+clique (com Shift: mais um)",
                 () -> toggleTarget(token)));
         if (canControl) {
@@ -2759,6 +2784,16 @@ public class MapView extends Pane {
                     new javafx.scene.control.SeparatorMenuItem(),
                     menuItem("Remover do mapa", () -> tokenActions.remove(token)));
             if (tokenActions.isGm()) {
+                menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+                menu.getItems().add(menuItem("Invocar criaturas...", () -> tokenActions.summon(token)));
+                int summons = tokenActions.summons(token);
+                if (summons > 0) {
+                    menu.getItems().add(menuItem("Dispensar invocações (" + summons + ")", () -> tokenActions.dismissSummons(token)));
+                }
+                menu.getItems().add(token.getFormId() == null
+                        ? menuItem("Transformar em...", () -> tokenActions.transform(token))
+                        : menuItem("Voltar à forma original", () -> tokenActions.revertForm(token)));
+                menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
                 menu.getItems().add(menuItem("Dar controle a...", () -> tokenActions.giveControl(token)));
                 menu.getItems().add(menuItem("Ver o mapa como " + token.getName(), () -> tokenActions.viewAs(token)));
                 menu.getItems().add(token.isHiddenFromPlayers()

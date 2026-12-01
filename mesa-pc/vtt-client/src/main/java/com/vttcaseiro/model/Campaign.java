@@ -481,6 +481,8 @@ public class Campaign {
     private List<ProgressTracker> progress = new ArrayList<>();
     private List<DowntimeActivity> downtime = new ArrayList<>();
     private RelationMap relations = new RelationMap();
+    /** Como era cada token transformado, pelo id dele (so o mestre: revelaria disfarces). */
+    private java.util.Map<String, OriginalForm> originalForms = new java.util.LinkedHashMap<>();
     /** Cenas de historia preparadas (so do mestre: mostrar e outra mensagem). */
     private List<StoryScene> stories = new ArrayList<>();
     /** Assuntos que a mesa evita (anonimos, todos veem). */
@@ -519,6 +521,9 @@ public class Campaign {
     public List<DowntimeActivity> getDowntime() { return downtime == null ? downtime = new ArrayList<>() : downtime; }
     public RelationMap getRelations() { return relations == null ? relations = new RelationMap() : relations; }
     public List<SafetyLimit> getLimits() { return limits == null ? limits = new ArrayList<>() : limits; }
+    public java.util.Map<String, OriginalForm> getOriginalForms() {
+        return originalForms == null ? originalForms = new java.util.LinkedHashMap<>() : originalForms;
+    }
     public List<StoryScene> getStories() { return stories == null ? stories = new ArrayList<>() : stories; }
     public List<SessionLog> getSessions() { return sessions == null ? sessions = new ArrayList<>() : sessions; }
     public String getGmNotes() { return gmNotes == null ? "" : gmNotes; }
@@ -563,6 +568,7 @@ public class Campaign {
         c.secrets = new ArrayList<>();
         c.encounters = new ArrayList<>();
         c.stories = new ArrayList<>();
+        c.originalForms = new java.util.LinkedHashMap<>();
         c.getPlayers().removeIf(p -> !p.visible);
         c.getPlayers().forEach(p -> p.gmNotes = "");
         c.getNpcs().removeIf(n -> !n.visible);
@@ -640,6 +646,8 @@ public class Campaign {
         getNextSession().sanitize();
         getRelations().sanitize(RelationMap.people(this).keySet());
         SafetyLimit.sanitize(getLimits());
+        getOriginalForms().values().removeIf(java.util.Objects::isNull);
+        while (getOriginalForms().size() > 500) getOriginalForms().remove(getOriginalForms().keySet().iterator().next());
         trim(getStories());
         getStories().forEach(StoryScene::sanitize);
         trim(getDowntime());

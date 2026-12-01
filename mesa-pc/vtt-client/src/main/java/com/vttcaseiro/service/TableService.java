@@ -786,25 +786,31 @@ public class TableService {
         this.clock = clock;
     }
 
-    /** CA do token: ficha do personagem, bloco do monstro, ou desconhecida. */
+    /** Bloco que vale pro token: o da forma que assumiu ou, sem forma, o dele. */
+    private com.vttcaseiro.mob.MobSheet mobOf(TokenModel token) {
+        String id = token.getFormId() != null ? token.getFormId() : token.getMobSheetId();
+        return id == null ? null : mobLookup.apply(id);
+    }
+
+    /** CA do token: a da forma, ficha do personagem, bloco do monstro, ou desconhecida. */
     public Optional<Integer> armorClassOf(TokenModel token) {
-        Optional<CharacterSheet> sheet = linkedSheet(token);
+        Optional<CharacterSheet> sheet = token.getFormId() != null ? Optional.empty() : linkedSheet(token);
         if (sheet.isPresent()) return Optional.of(sheet.get().totalArmorClass());
-        com.vttcaseiro.mob.MobSheet mob = token.getMobSheetId() == null ? null : mobLookup.apply(token.getMobSheetId());
+        com.vttcaseiro.mob.MobSheet mob = mobOf(token);
         return mob == null ? Optional.empty()
                 : Optional.of(mob.getArmorClass() + com.vttcaseiro.character.EffectModifiers.acBonus(token.getEffects()));
     }
 
     /** Resistencias/imunidades/vulnerabilidades do token. */
     public com.vttcaseiro.character.DamageTypes.Defenses defensesOf(TokenModel token) {
-        Optional<CharacterSheet> sheet = linkedSheet(token);
+        Optional<CharacterSheet> sheet = token.getFormId() != null ? Optional.empty() : linkedSheet(token);
         com.vttcaseiro.character.DamageTypes.Defenses base;
         List<String> effects;
         if (sheet.isPresent()) {
             base = sheet.get().defenses();
             effects = sheet.get().getEffects();
         } else {
-            com.vttcaseiro.mob.MobSheet mob = token.getMobSheetId() == null ? null : mobLookup.apply(token.getMobSheetId());
+            com.vttcaseiro.mob.MobSheet mob = mobOf(token);
             base = mob == null ? com.vttcaseiro.character.DamageTypes.Defenses.NONE
                     : com.vttcaseiro.character.DamageTypes.defenses(mob.getDamageResistances(),
                     mob.getDamageImmunities(), mob.getDamageVulnerabilities());
@@ -1003,11 +1009,15 @@ public class TableService {
         int bonus;
         RollAdjustment adj;
         Optional<CharacterSheet> sheet = linkedSheet(token);
+        // na forma: o bonus e o do bloco dela (menos INT, SAB e CAR, se continuam as dele)
+        boolean mental = ability == Ability.INTELLIGENCE || ability == Ability.WISDOM || ability == Ability.CHARISMA;
+        com.vttcaseiro.mob.MobSheet form = token.getFormId() != null && !(token.isFormKeepsMind() && mental) ? mobOf(token) : null;
         if (sheet.isPresent()) {
             adj = sheet.get().rollAdjustment(RollKind.SAVING_THROW, ability, RollMode.NORMAL);
-            bonus = sheet.get().savingThrowBonus(ability);
+            bonus = form != null ? form.saveBonus(ability) : sheet.get().savingThrowBonus(ability);
         } else {
-            com.vttcaseiro.mob.MobSheet mob = token.getMobSheetId() == null ? null : mobLookup.apply(token.getMobSheetId());
+            com.vttcaseiro.mob.MobSheet mob = form != null ? form
+                    : token.getMobSheetId() == null ? null : mobLookup.apply(token.getMobSheetId());
             bonus = mob == null ? 0 : mob.saveBonus(ability);
             adj = com.vttcaseiro.character.CombatRules.rollAdjustment(token.getConditions(), 0,
                     RollKind.SAVING_THROW, ability, RollMode.NORMAL, token.getEffects(),
@@ -1555,7 +1565,8 @@ public class TableService {
         token.setImagePath(imagePath);
         publishTokenUpdate(token);
         Optional<CharacterSheet> sheet = linkedSheet(token);
-        if (sheet.isPresent() && assetId != null && canEditSheet(sheet.get())) {
+        // transformado: a imagem nova e da forma, o retrato da ficha continua
+        if (token.getFormId() == null && sheet.isPresent() && assetId != null && canEditSheet(sheet.get())) {
             sheet.get().setPortraitImageAssetId(assetId);
             if (imagePath != null) sheet.get().setPortraitImagePath(imagePath);
             afterSheetEditedOutside(sheet.get());
