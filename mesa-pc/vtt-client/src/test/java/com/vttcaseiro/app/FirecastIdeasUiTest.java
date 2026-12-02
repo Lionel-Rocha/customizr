@@ -148,6 +148,10 @@ class FirecastIdeasUiTest {
                 call(map, MapView.class, "moveToken", new Class<?>[]{TokenModel.class, double.class, double.class}, lyra, 140.0, 70.0);
                 assertEquals(210, owl.getX());
                 assertEquals(70, owl.getY());
+                // Ctrl+Z sem rede: quem segue volta junto
+                call(main, Main.class, "onUndoToken", new Class<?>[]{});
+                assertEquals(70, lyra.getX());
+                assertEquals(140, owl.getX(), "a coruja voltou com ela");
                 actions.follow(owl, null);
                 assertNull(owl.getFollowingId());
 

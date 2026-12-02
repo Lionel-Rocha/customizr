@@ -487,7 +487,7 @@ So aparecem os jogadores conectados agora (o programa so conhece quem ja entrou 
 
 Botao direito num token seu > **Seguir outro token...**: familiar, montaria, carroca ou escolta passa a andar junto. Quando
 quem vai na frente anda, quem segue anda o mesmo tanto (e quem segue esse tambem). Arrastar quem segue muda so a distancia
-dele. **Parar de seguir** desfaz. So no mesmo andar; ninguem segue a si mesmo nem em circulo, e um jogador nao segue um
+dele. **Parar de seguir** desfaz. Ctrl+Z no movimento de quem vai na frente traz quem segue junto. So no mesmo andar; ninguem segue a si mesmo nem em circulo, e um jogador nao segue um
 token escondido. Em rede, quem leva junto e a mesa do mestre, entao funciona pra quem joga pelo navegador tambem.
 
 ### Pausa e limites da mesa
@@ -661,7 +661,8 @@ mesmo. Funciona no navegador (o recado aparece na lista de quem esta na mesa). S
 Botao direito no botao de imagem do chat > **Atalhos de imagem...** > **Adicionar**: escolha uma imagem e um nome. Depois,
 **::nome::** no meio de uma mensagem manda essa imagem, e o resto do texto vai de legenda ("boa ::risada::"). O mesmo menu
 manda um atalho com um clique. Os atalhos ficam nesta mesa, neste computador (`atalhos-imagem.json`), como as macros: cada
-um tem os seus. Ainda nao ha atalhos no navegador.
+um tem os seus. Os do **mestre** valem pra todos quando ele hospeda: quem nao tem um atalho com aquele nome (inclusive no
+navegador) manda ::nome:: e sai a imagem do mestre.
 
 ### Marca da vez
 
@@ -671,8 +672,7 @@ tela ate quem esta na vez** faz a vista ir ate ele a cada turno (so na sua tela;
 ### Luz que tremula
 
 Botao direito numa luz do mapa > **Tremular (tocha, fogueira)**; num token, **Visao e luz... > A luz tremula**. O brilho
-oscila na tela de todos; o alcance da luz (o que cada um enxerga) nao muda. Por enquanto so no programa (no navegador a
-luz fica parada).
+oscila na tela de todos, no programa e no navegador; o alcance da luz (o que cada um enxerga) nao muda.
 
 ### Dividir o tesouro
 
@@ -683,7 +683,7 @@ chat.
 ### Conjuntos prontos
 
 Mapa > Paredes > **Conjuntos** (so o mestre): **Guardar uma area** e arrastar um retangulo guarda os objetos, paredes,
-portas e luzes de dentro (tokens nao). **Carimbar: nome** poe o conjunto a cada clique, com o canto de cima na casa clicada,
+portas e luzes de dentro (tokens nao). **Carimbar: nome** mostra o contorno do conjunto seguindo o mouse e poe o conjunto a cada clique, com o canto de cima na casa clicada,
 no andar que esta na tela; Esc para, Ctrl+Z tira o ultimo. Portas voltam fechadas. Ficam em `conjuntos/` na pasta da mesa.
 
 ### Neblina explorada
@@ -692,16 +692,12 @@ O que os tokens dos jogadores ja viram fica em penumbra (o mapa aparece, os toke
 ligada, isso fica guardado na cena: reabrindo a mesa ou voltando pra cena, o explorado continua (programa e navegador).
 Sem essa opcao, o explorado vale so ate fechar.
 
-### Dados animados
-
-Cada rolagem com total mostra um dado girando no canto do mapa que para no resultado (o d20 natural, dourado no 20 e
-vermelho no 1). So enfeite: o valor e o do chat. Desliga na engrenagem do alto > **Dados animados**.
-
 ### Efeitos visuais de magia
 
 Lancar uma magia pela ficha mostra um efeito no mapa pra todos (programa e navegador), na cor do tipo de dano: **explosao**
 onde a area foi solta (cone e linha: um raio na direcao), **raio** de quem lancou ate cada alvo nas magias de ataque e de
-dano direto, e **brilho** verde na cura ou neutro nas magias sem dado. Quem nao enxerga o lugar nao ve o efeito. Desliga
+dano direto, e **brilho** verde na cura ou neutro nas magias sem dado. Dano ou cura rolado a mao e aplicado pelos botoes
+do chat nos alvos marcados tambem mostra o efeito em cada alvo. Quem nao enxerga o lugar nao ve o efeito. Desliga
 na engrenagem > **Efeitos visuais de magia** (so pra voce).
 
 ### Copiar e colar tokens

@@ -318,6 +318,23 @@ public class MapView extends Pane {
             });
         }
         addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onArmedEvent);
+        // carimbo de conjunto: um retangulo tracejado do tamanho dele segue o mouse (ja encaixado na grade)
+        addEventFilter(MouseEvent.MOUSE_MOVED, e -> {
+            if (!TOOL_STAMP.equals(wallTool) || stampW <= 0) return;
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            double[] at = stampCorner(p.getX(), p.getY());
+            if (stampPreview == null) {
+                stampPreview = new javafx.scene.shape.Rectangle(0, 0, stampW, stampH);
+                stampPreview.setFill(Color.web("#E8A23E", 0.12));
+                stampPreview.setStroke(Color.web("#E8A23E"));
+                stampPreview.setStrokeWidth(2);
+                stampPreview.getStrokeDashArray().addAll(8.0, 5.0);
+                stampPreview.setMouseTransparent(true);
+                content.getChildren().add(stampPreview);
+            }
+            stampPreview.setX(at[0]);
+            stampPreview.setY(at[1]);
+        });
         addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
             if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE && ringToken != null) {
                 closeActionRing();
@@ -603,10 +620,31 @@ public class MapView extends Pane {
     /** Conjunto pronto: cada clique carimba o conjunto escolhido ali. */
     public static final String TOOL_STAMP = "stamp";
     private java.util.function.BiConsumer<Double, Double> stampHandler;
+    private double stampW;
+    private double stampH;
+    private javafx.scene.shape.Rectangle stampPreview;
 
     /** O que fazer a cada clique com TOOL_STAMP (o canto de cima do conjunto, ja encaixado na grade). */
     public void setStampHandler(java.util.function.BiConsumer<Double, Double> handler) {
+        setStampHandler(handler, 0, 0);
+    }
+
+    /** Igual, com o tamanho do conjunto pra prévia que segue o mouse. */
+    public void setStampHandler(java.util.function.BiConsumer<Double, Double> handler, double width, double height) {
         this.stampHandler = handler;
+        this.stampW = Math.max(0, width);
+        this.stampH = Math.max(0, height);
+    }
+
+    /** Canto de cima do conjunto pra este ponto: encaixado na casa (grade quadrada). */
+    private double[] stampCorner(double x, double y) {
+        com.vttcaseiro.model.GridSettings g = scene.getGrid();
+        double cell = g.getCellSize();
+        if (!g.isHex() && !g.isGridless() && cell > 1) {
+            x = Math.floor((x - g.getOffsetX()) / cell) * cell + g.getOffsetX();
+            y = Math.floor((y - g.getOffsetY()) / cell) * cell + g.getOffsetY();
+        }
+        return new double[]{x, y};
     }
 
     /** Zonas (armadilha, portal, dano, terreno, aviso): o mestre ve todas; o jogador so as visiveis. */
@@ -747,6 +785,10 @@ public class MapView extends Pane {
             content.getChildren().remove(zonePreview);
             zonePreview = null;
             wallStart = null;
+        }
+        if (stampPreview != null && !TOOL_STAMP.equals(tool)) {
+            content.getChildren().remove(stampPreview);
+            stampPreview = null;
         }
         if (tool == null && wallPreview != null) {
             content.getChildren().remove(wallPreview);
@@ -1130,14 +1172,8 @@ public class MapView extends Pane {
     private void startWall(Point2D p) {
         if (TOOL_STAMP.equals(wallTool)) {
             if (stampHandler == null) return;
-            double x = p.getX(), y = p.getY();
-            com.vttcaseiro.model.GridSettings g = scene.getGrid();
-            double cell = g.getCellSize();
-            if (!g.isHex() && !g.isGridless() && cell > 1) { // encaixa o canto na casa clicada
-                x = Math.floor((x - g.getOffsetX()) / cell) * cell + g.getOffsetX();
-                y = Math.floor((y - g.getOffsetY()) / cell) * cell + g.getOffsetY();
-            }
-            stampHandler.accept(x, y);
+            double[] at = stampCorner(p.getX(), p.getY());
+            stampHandler.accept(at[0], at[1]);
             return;
         }
         if (TOOL_ZONE.equals(wallTool) || TOOL_PREFAB.equals(wallTool)) {

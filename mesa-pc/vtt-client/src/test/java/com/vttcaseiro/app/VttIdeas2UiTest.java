@@ -14,7 +14,6 @@ import com.vttcaseiro.service.SceneService;
 import com.vttcaseiro.view.MapView;
 import com.vttcaseiro.view.TokenNode;
 import javafx.application.Platform;
-import javafx.collections.ObservableList;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.stage.Stage;
@@ -37,7 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Na janela de verdade: marca da vez, tocha tremulando, carimbo de conjunto, efeito de magia e dado animado. */
+/** Na janela de verdade: marca da vez, tocha tremulando, carimbo de conjunto e efeito de magia. */
 class VttIdeas2UiTest {
 
     private static boolean fxReady;
@@ -104,7 +103,7 @@ class VttIdeas2UiTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void turnFlickerStampEffectAndDice(@TempDir Path dir) throws Exception {
+    void turnFlickerStampAndEffect(@TempDir Path dir) throws Exception {
         Assumptions.assumeTrue(fxReady, "sem tela");
         Path mesa = Files.createDirectories(dir.resolve("Campanha"));
         AtomicReference<Stage> window = new AtomicReference<>();
@@ -172,11 +171,6 @@ class VttIdeas2UiTest {
                 map.playEffect(other);
                 assertEquals(3, fx.getChildren().size());
 
-                // dado animado no canto do mapa
-                ObservableList<LogEntry> log = (ObservableList<LogEntry>) field(main, Main.class, "logEntries");
-                log.add(LogEntry.roll("Ana", "d20", 23, 20));
-                Node stack = (Node) field(main, Main.class, "mapStack");
-                assertTrue(all(stack).stream().anyMatch(n -> n.getStyleClass().contains("dice-animation")), "o dado rola");
             });
             long end = System.currentTimeMillis() + 5000;
             while (System.currentTimeMillis() < end && !fxRef.get().getChildren().isEmpty()) Thread.sleep(100);

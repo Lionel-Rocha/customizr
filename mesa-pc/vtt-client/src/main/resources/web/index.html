@@ -906,6 +906,7 @@ function render(now) {
   requestAnimationFrame(render);
   S.pings = S.pings.filter(p => now - p.t0 < 2500);
   S.fx = S.fx.filter(f => now - f.t0 < 1100);
+  if (S.flickering && now - (S.lastFlicker || 0) > 90) { S.lastFlicker = now; S.dirty = true; } // ~11 por segundo
   const weather = S.scene && S.scene.weather;
   if (!S.dirty && S.pings.length === 0 && S.fx.length === 0 && !weather) return;
   S.dirty = false;
@@ -998,6 +999,18 @@ function render(now) {
     } else for (let col = 0; col * c < worldW; col++) for (let row = 0; row * c < worldH; row++) {
       if (canSee(vis, (col + 0.5) * c, (row + 0.5) * c)) S.explored.add(col + ',' + row);
     }
+  }
+  // Luz que tremula (tocha, fogueira): so o brilho oscila
+  S.flickering = false;
+  const glows = onFloor(sc.lights).filter(l => l.on !== false && l.flicker).map(l => [l.x, l.y, l.brightFeet || ((l.brightFeet || 0) + (l.dimFeet || 0))])
+    .concat(onFloor(sc.tokens).filter(t => t.lightFlicker && ((t.lightFeet || 0) + (t.dimLightFeet || 0)) > 0)
+      .map(t => { const [x, y] = centerOf(t); return [x, y, t.lightFeet || t.dimLightFeet]; }));
+  for (const [gx, gy, ft] of glows) {
+    const r = Math.min(4000, feetToPx(ft) * (0.96 + Math.random() * 0.08)); if (r <= 0) continue;
+    const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    gr.addColorStop(0, 'rgba(255,179,71,0.45)'); gr.addColorStop(1, 'rgba(255,140,26,0)');
+    ctx.save(); ctx.globalAlpha = 0.6 + Math.random() * 0.4; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    S.flickering = true;
   }
   // Tokens (empilhados pela camada: maior por cima)
   const stacked = onFloor(sc.tokens).map((t, i) => [t, i]).sort((a, b) => ((a[0].layer || 0) - (b[0].layer || 0)) || (a[1] - b[1])).map(p => p[0]);
@@ -1721,7 +1734,7 @@ function runChatLine(text) {
   } else if (/^\/voltei$/i.test(text)) {
     send({ type: 'away', away: false });
   } else if (/^\/(ajuda|help|\?)$/i.test(text)) {
-    addLog({ kind: 'system', text: 'Comandos: /r 2d6+3 (rola) | /gr 1d20 (escondida: só você e o mestre) | /w Nome mensagem (sussurro) | /w mestre msg | /me ação | [[1d20+5]] no meio do texto | /em Elvish texto (idioma) | /votar Pergunta? | A | B (enquete) | /ausente recado (saiu um pouco; /voltei ou qualquer mensagem tira)' });
+    addLog({ kind: 'system', text: 'Comandos: /r 2d6+3 (rola) | /gr 1d20 (escondida: só você e o mestre) | /w Nome mensagem (sussurro) | /w mestre msg | /me ação | [[1d20+5]] no meio do texto | /em Elvish texto (idioma) | /votar Pergunta? | A | B (enquete) | /ausente recado (saiu um pouco; /voltei ou qualquer mensagem tira) | ::nome:: manda a imagem desse atalho do mestre' });
   } else if (text.startsWith('/')) {
     addLog({ kind: 'system', text: 'Comando desconhecido. Digite /ajuda.' });
   } else send({ type: 'chat', text });

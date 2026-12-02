@@ -26,6 +26,8 @@ class FollowAwayNetTest {
         @Override public void onTokenMoved(String id, double x, double y) { pos.put(id, new double[]{x, y}); }
         @Override public void onPlayers(List<NetMessage.PlayerInfo> p) { players = List.copyOf(p); }
         @Override public void onTokenUpdated(TokenModel t) { updated.put(t.getId(), t); }
+        final List<String> images = new java.util.concurrent.CopyOnWriteArrayList<>();
+        @Override public void onChatImage(String p, String asset, String caption, String to) { images.add(asset + "|" + caption); }
     }
 
     private static void waitFor(BooleanSupplier c, String what) throws InterruptedException {
@@ -61,6 +63,8 @@ class FollowAwayNetTest {
         owl.setFollowingId(lyra.getId());
         horse.setFollowingId(lyra.getId());
         GameServer server = new GameServer(0, scene, null, null, "mestre");
+        String smile = "ab".repeat(32) + ".png";
+        server.setImageShortcuts(() -> List.of(new com.vttcaseiro.library.ImageShortcuts.Shortcut("risada", smile)));
         server.start();
         Rec gm = new Rec();
         Rec ana = new Rec();
@@ -93,6 +97,10 @@ class FollowAwayNetTest {
             anaC.sendChat("Ana", "cheguei");
             waitFor(() -> gm.players.stream().anyMatch(p -> "Ana".equals(p.name) && !p.away), "falou: voltou");
             waitFor(() -> gm.chats.stream().anyMatch(c -> c.contains("Ana voltou.")), "aviso de volta");
+
+            // atalho de imagem do mestre: vale pra quem nao tem o seu (navegador tambem)
+            anaC.sendChat("Ana", "boa ::risada::");
+            waitFor(() -> gm.images.contains(smile + "|boa"), "virou a imagem do atalho: " + gm.images);
         } finally {
             gmC.disconnect();
             anaC.disconnect();

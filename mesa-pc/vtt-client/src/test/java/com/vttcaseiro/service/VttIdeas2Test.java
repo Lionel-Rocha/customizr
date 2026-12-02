@@ -12,7 +12,6 @@ import com.vttcaseiro.model.SceneModel;
 import com.vttcaseiro.model.TokenModel;
 import com.vttcaseiro.model.Wall;
 import com.vttcaseiro.net.NetCodec;
-import com.vttcaseiro.view.DiceAnimation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,7 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Conjuntos prontos, divisao do tesouro, luz que tremula, efeitos de magia, dados animados e explorado guardado. */
+/** Conjuntos prontos, divisao do tesouro, luz que tremula, efeitos de magia e explorado guardado. */
 class VttIdeas2Test {
 
     private static final String IMG = "0123456789abcdef".repeat(4) + ".png";
@@ -117,15 +116,6 @@ class VttIdeas2Test {
         MapEffect odd = MapEffect.burst(0, 0, 10, null);
         odd.kind = "apagar-tudo";
         assertFalse(odd.valid());
-    }
-
-    @Test
-    void diceShowTheNaturalD20() {
-        assertEquals(17, DiceAnimation.faceOf(17, 24));
-        assertEquals(9, DiceAnimation.faceOf(null, 9));
-        assertEquals("#F2C14E", DiceAnimation.colorOf(20));
-        assertEquals("#E2483F", DiceAnimation.colorOf(1));
-        assertEquals("#F5EBDD", DiceAnimation.colorOf(null));
     }
 
     @Test

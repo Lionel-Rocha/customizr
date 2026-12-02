@@ -436,6 +436,7 @@ public class NetworkService {
         }
         this.tls = tlsOn;
         server.setPlayerKeysFile(playerKeysFile);
+        server.setImageShortcuts(imageShortcuts);
         try {
             server.start();
         } catch (IOException | RuntimeException ex) {
@@ -1318,6 +1319,13 @@ public class NetworkService {
     }
 
     private volatile java.util.Map<String, String> awayByName = java.util.Map.of();
+
+    private java.util.function.Supplier<java.util.List<com.vttcaseiro.library.ImageShortcuts.Shortcut>> imageShortcuts;
+
+    /** Atalhos de imagem desta mesa: quando eu hospedo, valem pro chat de todos. */
+    public void setImageShortcuts(java.util.function.Supplier<java.util.List<com.vttcaseiro.library.ImageShortcuts.Shortcut>> source) {
+        this.imageShortcuts = source;
+    }
 
     public void sendMapEffect(com.vttcaseiro.model.MapEffect e) {
         if (client != null) client.sendMapEffect(e);

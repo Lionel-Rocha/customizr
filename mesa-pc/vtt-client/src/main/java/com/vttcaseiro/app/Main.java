@@ -320,6 +320,7 @@ public class Main extends Application {
         this.mesaRepository = mesa;
         // quem e quem nesta mesa (chave de cada jogador): fica na pasta da mesa
         networkService.setPlayerKeysFile(mesa.getRoot().resolve("jogadores-chaves.json"));
+        networkService.setImageShortcuts(() -> new com.vttcaseiro.library.ImageShortcuts(mesa.getRoot()).list());
         this.mesaService = new MesaService(mesa);
         this.characterService = new CharacterService(mesa);
         this.mobService = new MobService(mesa);
@@ -427,13 +428,6 @@ public class Main extends Application {
         logEntries.addListener((ListChangeListener<LogEntry>) change -> {
             while (change.next()) {
                 if (change.wasAdded()) change.getAddedSubList().forEach(chatLog::append);
-                if (change.wasAdded() && mapStack != null && AppSettings.getBool("dadosAnimados", true)) {
-                    for (LogEntry e : change.getAddedSubList()) {
-                        if (e.type() == LogEntry.Type.ROLL && e.total() != null) {
-                            com.vttcaseiro.view.DiceAnimation.show(mapStack, e.author(), e.naturalD20(), e.total());
-                        }
-                    }
-                }
             }
         });
         sessionStartIndex = logEntries.size(); // o resumo da sessao comeca aqui (o historico de antes fica fora)
@@ -761,10 +755,17 @@ public class Main extends Application {
                 TokenModel token = current.get();
                 TokenModel before = entry.before();
                 if (token.getX() != before.getX() || token.getY() != before.getY()) {
+                    double dx = before.getX() - token.getX(), dy = before.getY() - token.getY();
                     token.setX(before.getX());
                     token.setY(before.getY());
                     sceneService.moveToken(token.getId(), before.getX(), before.getY());
                     networkService.sendMoveToken(token.getId(), before.getX(), before.getY());
+                    if (!networkService.isConnected()) { // quem segue volta junto (em rede a mesa do mestre leva)
+                        for (com.vttcaseiro.service.FollowRules.Moved f : com.vttcaseiro.service.FollowRules.drag(
+                                sceneService.getScene(), token, dx, dy)) {
+                            sceneService.moveToken(f.token().getId(), f.token().getX(), f.token().getY());
+                        }
+                    }
                 }
                 if (table.linkedSheet(token).isPresent()) {
                     // Ficha ligada: volta PV/condicoes/efeitos PELA FICHA (senao a
@@ -1086,7 +1087,7 @@ public class Main extends Application {
                 placed.getObjects().forEach(table::removeObject);
             }));
             scheduleSceneAutosave();
-        });
+        }, p.get().getWidth(), p.get().getHeight());
         mapView.setWallTool(MapView.TOOL_STAMP);
         logEntries.add(LogEntry.system("Clique no mapa pra carimbar \"" + name + "\" (pode repetir). Esc para."));
     }
@@ -6585,13 +6586,10 @@ public class Main extends Application {
             HBox scaleRow = new HBox(8, new Label("Tamanho da interface"), scaleBox);
             scaleRow.setAlignment(Pos.CENTER_LEFT);
             settings.getChildren().addAll(scaleRow, scaleHint);
-            CheckBox animatedDice = new CheckBox("Dados animados no canto do mapa a cada rolagem");
-            animatedDice.setSelected(AppSettings.getBool("dadosAnimados", true));
-            animatedDice.setOnAction(e -> AppSettings.setBool("dadosAnimados", animatedDice.isSelected()));
             CheckBox spellFx = new CheckBox("Efeitos visuais de magia no mapa (explosão, raio, brilho)");
             spellFx.setSelected(AppSettings.getBool("efeitosMagia", true));
             spellFx.setOnAction(e -> AppSettings.setBool("efeitosMagia", spellFx.isSelected()));
-            settings.getChildren().addAll(animatedDice, spellFx);
+            settings.getChildren().add(spellFx);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -7937,6 +7935,10 @@ public class Main extends Application {
                 if (heal) table.healTargets(targets, amount, null);
                 else table.damageTargets(targets, amount, damageTypeIn(rollText), null);
                 registerHpUndo(before, heal ? "Cura" : "Dano");
+                for (TokenModel t : targets) { // o efeito de magia tambem pro dano rolado a mao
+                    spellEffectOn(t, heal ? com.vttcaseiro.model.MapEffect.GLOW : com.vttcaseiro.model.MapEffect.BURST, null,
+                            heal ? "healing" : damageTypeIn(rollText));
+                }
             }
 
             @Override

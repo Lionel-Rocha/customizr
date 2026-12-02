@@ -806,6 +806,13 @@ public class GameServer {
                     }
                     msg.assetBase64 = null;
                     if (msg.text == null) msg.text = "";
+                    if (msg.assetId == null && imageShortcuts != null && msg.text.contains("::")) {
+                        var hit = com.vttcaseiro.library.ImageShortcuts.match(msg.text, imageShortcuts.get());
+                        if (hit.isPresent()) { // atalho do mestre (quem mandou nao tinha um com esse nome)
+                            msg.assetId = hit.get().shortcut().assetId();
+                            msg.text = hit.get().rest();
+                        }
+                    }
                     if (from.away && (!msg.text.isBlank() || msg.assetId != null)) setAway(from, false, null); // falou: voltou
                     // "falar como": mestre fala como qualquer PdM; jogador so como personagem dele, e todo mundo ve
                     // quem esta falando ("Lyra (Ana)"). Nome que nao e dele: sai com o nome da conta.
@@ -1232,6 +1239,13 @@ public class GameServer {
             log.warn("Não foi possível enviar a imagem " + assetId + ": " + ex.getMessage());
             return null;
         }
+    }
+
+    /** Atalhos de imagem do mestre: ::nome:: no chat de qualquer um (navegador tambem) vira a imagem. */
+    private volatile java.util.function.Supplier<List<com.vttcaseiro.library.ImageShortcuts.Shortcut>> imageShortcuts;
+
+    public void setImageShortcuts(java.util.function.Supplier<List<com.vttcaseiro.library.ImageShortcuts.Shortcut>> source) {
+        this.imageShortcuts = source;
     }
 
     /** Marca quem saiu um pouco (ou voltou), avisa no chat e atualiza a lista de quem esta na mesa. */
