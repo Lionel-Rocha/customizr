@@ -1801,6 +1801,11 @@
     -fx-background-radius: 6;
 }
 
+/* /ausente: bolinha apagada */
+.player-dot-afk {
+    -fx-opacity: 0.4;
+}
+
 /* grupo dividido: jogador em outra cena e o mestre olhando uma cena separada */
 .player-dot-away {
     -fx-border-color: -c-accent;

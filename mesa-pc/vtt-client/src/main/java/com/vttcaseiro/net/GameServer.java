@@ -400,7 +400,7 @@ public class GameServer {
     }
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
-    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "map_ping", "image_request");
+    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "map_ping", "image_request", "away");
 
     /** Quanto de imagem um jogador manda por conexao (o mestre nao tem limite). */
     static final long MAX_PLAYER_IMAGE_BYTES = 200L * 1024 * 1024;
@@ -457,6 +457,7 @@ public class GameServer {
             enter(from.sideScene);
             try {
             switch (msg.type) {
+                case "away" -> setAway(from, Boolean.TRUE.equals(msg.away), msg.text);
                 case "move_token" -> {
                     Optional<TokenModel> token = findToken(msg.tokenId);
                     if (token.isEmpty()) {
@@ -475,6 +476,12 @@ public class GameServer {
                         token.get().setY(msg.y);
                         routeTokenChange(msg, token.get().getId());
                         zoneEvents(token.get(), oldX, oldY);
+                        // quem segue este token anda junto
+                        for (com.vttcaseiro.service.FollowRules.Moved f : com.vttcaseiro.service.FollowRules.drag(scene, token.get(),
+                                msg.x - oldX, msg.y - oldY)) {
+                            routeTokenChange(NetMessage.moveToken(f.token().getId(), f.token().getX(), f.token().getY()), f.token().getId());
+                            zoneEvents(f.token(), f.oldX(), f.oldY());
+                        }
                     }
                 }
                 case "add_token" -> {
@@ -523,6 +530,16 @@ public class GameServer {
                             msg.token.setFloor(token.get().getFloor());
                             msg.token.setForm(token.get().getFormId(), token.get().isFormKeepsMind());
                             msg.token.setSummoner(token.get().getSummonerId(), token.get().isSummonConcentration());
+                            // seguir um token escondido mostraria pra onde ele anda
+                            String lead = msg.token.getFollowingId();
+                            if (lead != null && !lead.equals(token.get().getFollowingId())
+                                    && findToken(lead).map(TokenModel::isHiddenFromPlayers).orElse(true)) {
+                                msg.token.setFollowingId(token.get().getFollowingId());
+                            }
+                        }
+                        if (msg.token.getFollowingId() != null
+                                && com.vttcaseiro.service.FollowRules.wouldLoop(scene, token.get(), msg.token.getFollowingId())) {
+                            msg.token.setFollowingId(null);
                         }
                         String oldMob = token.get().getMobSheetId(), oldSheet = token.get().getCharacterSheetId();
                         token.get().copyStateFrom(msg.token);
@@ -783,6 +800,7 @@ public class GameServer {
                     }
                     msg.assetBase64 = null;
                     if (msg.text == null) msg.text = "";
+                    if (from.away && (!msg.text.isBlank() || msg.assetId != null)) setAway(from, false, null); // falou: voltou
                     // "falar como": mestre fala como qualquer PdM; jogador so como personagem dele, e todo mundo ve
                     // quem esta falando ("Lyra (Ana)"). Nome que nao e dele: sai com o nome da conta.
                     if (from.isSpectator()) {
@@ -1210,20 +1228,37 @@ public class GameServer {
         }
     }
 
+    /** Marca quem saiu um pouco (ou voltou), avisa no chat e atualiza a lista de quem esta na mesa. */
+    private void setAway(ClientHandler from, boolean on, String note) {
+        if (from.getSession() == null) return;
+        String n = on && note != null ? note.strip().replaceAll("\s+", " ") : "";
+        if (n.length() > 120) n = n.substring(0, 120);
+        if (from.away == on && java.util.Objects.equals(from.away ? from.awayNote : null, on ? n : null)) return;
+        from.away = on;
+        from.awayNote = on ? n : null;
+        String who = from.getSession().playerName();
+        broadcast(NetMessage.chat("servidor", on ? who + " está ausente" + (n.isEmpty() ? "." : ": " + n) : who + " voltou."));
+        broadcastPresence();
+    }
+
     private void broadcastPresence() {
         List<String> names = getConnectedSessions().stream()
                 .map(PlayerSession::displayName)
                 .collect(Collectors.toList());
         NetMessage presence = NetMessage.presence(names);
-        presence.players = getConnectedSessions().stream()
-                .map(NetMessage.PlayerInfo::of)
-                .collect(Collectors.toList());
+        presence.players = new java.util.ArrayList<>();
         NetMessage forGm = NetMessage.presence(names);
         forGm.players = new java.util.ArrayList<>();
         for (ClientHandler c : clients) {
             PlayerSession s = c.getSession();
             if (s == null) continue;
+            NetMessage.PlayerInfo pub = NetMessage.PlayerInfo.of(s);
+            pub.away = c.away;
+            pub.awayNote = c.away ? c.awayNote : null;
+            presence.players.add(pub);
             NetMessage.PlayerInfo info = NetMessage.PlayerInfo.of(s);
+            info.away = pub.away;
+            info.awayNote = pub.awayNote;
             info.sceneKey = c.sideScene;
             forGm.players.add(info);
         }

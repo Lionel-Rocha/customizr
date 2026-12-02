@@ -142,6 +142,20 @@ public class TableService {
         return sheet.getOwnerPlayerId() == null || Objects.equals(sheet.getOwnerPlayerId(), port.myPlayerId());
     }
 
+    /** {@code token} passa a seguir {@code leader} (null = para de seguir): anda junto quando ele anda. */
+    public void setFollowing(TokenModel token, TokenModel leader) {
+        if (!canControl(token)) {
+            port.error("Você não controla esse token.");
+            return;
+        }
+        if (leader != null && com.vttcaseiro.service.FollowRules.wouldLoop(scene(), token, leader.getId())) {
+            port.error(leader.getName() + " já segue " + token.getName() + ": um seguiria o outro em círculo.");
+            return;
+        }
+        token.setFollowingId(leader == null ? null : leader.getId());
+        publishTokenUpdate(token);
+    }
+
     /** So o mestre passa o controle de um token (e da ficha ligada) adiante. */
     public void giveControl(TokenModel token, String playerId, String playerName) {
         if (!port.isGm()) {

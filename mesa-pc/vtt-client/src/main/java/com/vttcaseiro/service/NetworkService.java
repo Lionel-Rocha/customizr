@@ -897,8 +897,11 @@ public class NetworkService {
                     if (p.playerId != null && !p.gm) ids.put(p.name, p.playerId);
                     if (p.sceneKey != null && !p.gm) where.put(p.name, p.sceneKey);
                 }
+                java.util.Map<String, String> gone = new java.util.LinkedHashMap<>();
+                for (var p : players) if (p.away && p.name != null) gone.put(p.name, p.awayNote == null ? "" : p.awayNote);
                 playerIdsByName = ids;
                 playerSceneByName = where;
+                awayByName = gone;
                 onlineInfo = java.util.List.copyOf(players);
                 listener.onPlayersChanged();
             }
@@ -1301,6 +1304,17 @@ public class NetworkService {
     }
 
     /** Jogadores fora da cena do grupo: nome -> cena (so o mestre sabe). */
+    /** Quem esta ausente (nome -> recado, pode ser vazio). */
+    public java.util.Map<String, String> getAwayPlayers() {
+        return awayByName;
+    }
+
+    private volatile java.util.Map<String, String> awayByName = java.util.Map.of();
+
+    public void sendAway(boolean on, String note) {
+        if (client != null) client.sendAway(on, note);
+    }
+
     public java.util.Map<String, String> getPlayerScenes() {
         return playerSceneByName;
     }

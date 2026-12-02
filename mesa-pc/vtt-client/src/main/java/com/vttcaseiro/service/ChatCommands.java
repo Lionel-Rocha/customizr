@@ -12,7 +12,7 @@ public final class ChatCommands {
     private ChatCommands() {
     }
 
-    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL }
+    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL, AWAY }
 
     /** {@code target} so em WHISPER; {@code text} = mensagem, expressao ou erro. */
     public record Command(Type type, String target, String text) {
@@ -22,7 +22,8 @@ public final class ChatCommands {
             + "e o mestre) | /w Nome mensagem (sussurro) | /w mestre mensagem (sussurro pros mestres) | "
             + "/tabela Nome (rola uma tabela aleatoria; /tabela sozinho lista) | /me acao (ex.: /me saca a espada) | "
             + "[[1d20+5]] no meio do texto rola ali mesmo. | /em Elvish texto (fala num idioma: quem nao conhece ve embaralhado) | "
-            + "/votar Pergunta? | Opcao 1 | Opcao 2 (enquete).";
+            + "/votar Pergunta? | Opcao 1 | Opcao 2 (enquete) | /ausente recado (avisa que saiu um pouco; /voltei ou qualquer "
+            + "mensagem tira) | ::nome:: manda a imagem desse atalho.";
 
     public static Command parse(String raw) {
         String text = raw == null ? "" : raw.trim();
@@ -56,6 +57,11 @@ public final class ChatCommands {
         if (lower.startsWith("/votar ") || lower.startsWith("/enquete ")) {
             return new Command(Type.POLL, null, text.substring(text.indexOf(' ') + 1).trim());
         }
+        if (lower.equals("/ausente") || lower.equals("/afk") || lower.startsWith("/ausente ") || lower.startsWith("/afk ")) {
+            int sp = text.indexOf(' ');
+            return new Command(Type.AWAY, "on", sp < 0 ? "" : text.substring(sp + 1).trim());
+        }
+        if (lower.equals("/voltei")) return new Command(Type.AWAY, "off", "");
         if (lower.equals("/tabela") || lower.equals("/t")) return new Command(Type.TABLE, null, "");
         if (lower.startsWith("/tabela ")) return new Command(Type.TABLE, null, text.substring(8).trim());
         if (lower.startsWith("/t ")) return new Command(Type.TABLE, null, text.substring(3).trim());

@@ -1678,8 +1678,12 @@ function runChatLine(text) {
     const question = parts.length && parts[0].endsWith('?') ? parts.shift() : '';
     if (parts.length < 2) addLog({ kind: 'system', text: 'Use: /votar Pergunta? | Opção 1 | Opção 2' });
     else send({ type: 'poll', text: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), label: question, pollOptions: parts.slice(0, 10) });
+  } else if ((m = text.match(/^\/(?:ausente|afk)(?:\s+(.*))?$/i))) {
+    send({ type: 'away', away: true, text: (m[1] || '').trim() || undefined });
+  } else if (/^\/voltei$/i.test(text)) {
+    send({ type: 'away', away: false });
   } else if (/^\/(ajuda|help|\?)$/i.test(text)) {
-    addLog({ kind: 'system', text: 'Comandos: /r 2d6+3 (rola) | /gr 1d20 (escondida: só você e o mestre) | /w Nome mensagem (sussurro) | /w mestre msg | /me ação | [[1d20+5]] no meio do texto | /em Elvish texto (idioma) | /votar Pergunta? | A | B (enquete)' });
+    addLog({ kind: 'system', text: 'Comandos: /r 2d6+3 (rola) | /gr 1d20 (escondida: só você e o mestre) | /w Nome mensagem (sussurro) | /w mestre msg | /me ação | [[1d20+5]] no meio do texto | /em Elvish texto (idioma) | /votar Pergunta? | A | B (enquete) | /ausente recado (saiu um pouco; /voltei ou qualquer mensagem tira)' });
   } else if (text.startsWith('/')) {
     addLog({ kind: 'system', text: 'Comando desconhecido. Digite /ajuda.' });
   } else send({ type: 'chat', text });
@@ -2163,7 +2167,8 @@ function renderShops() {
 }
 function renderPlayers() {
   const box = $('players'); box.innerHTML = '';
-  for (const p of S.players) box.append(el('div', {}, (p.name || p) + (p.gm ? ' (mestre)' : '')));
+  for (const p of S.players) box.append(el('div', {}, (p.name || p) + (p.gm ? ' (mestre)' : '')
+    + (p.away ? ' (ausente' + (p.awayNote ? ': ' + p.awayNote : '') + ')' : '')));
 }
 </script>
 </body>

@@ -904,6 +904,10 @@ public class GameClient {
         send(NetMessage.gmRequest(request));
     }
 
+    public void sendAway(boolean on, String note) {
+        send(NetMessage.away(on, note));
+    }
+
     public void sendMapPing(double x, double y) {
         send(NetMessage.mapPing(x, y));
     }

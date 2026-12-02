@@ -230,6 +230,10 @@ public class NetMessage {
         /** Esta so assistindo. */
         public boolean spectator;
 
+        /** Saiu um pouco (/ausente), com o recado dele (pode ser vazio). */
+        public boolean away;
+        public String awayNote;
+
         static PlayerInfo of(PlayerSession s) {
             PlayerInfo p = new PlayerInfo(s.playerId(), s.playerName(), s.gm());
             p.spectator = s.spectator();
@@ -322,6 +326,17 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "kicked";
         m.text = reason;
+        return m;
+    }
+
+    /** "away": {@code away} true = saiu um pouco (texto = recado, opcional); false = voltou. */
+    public Boolean away;
+
+    public static NetMessage away(boolean on, String note) {
+        NetMessage m = new NetMessage();
+        m.type = "away";
+        m.away = on;
+        m.text = on && note != null && !note.isBlank() ? note.strip() : null;
         return m;
     }
 

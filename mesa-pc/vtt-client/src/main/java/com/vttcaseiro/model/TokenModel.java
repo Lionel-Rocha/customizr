@@ -322,6 +322,16 @@ public class TokenModel implements OnFloor {
         formKeepsMind = formId != null && keepsMind;
     }
 
+    /** Token que este segue: anda junto quando ele anda (null = ninguem). */
+    private String followingId;
+
+    public String getFollowingId() { return followingId; }
+
+    public void setFollowingId(String tokenId) {
+        followingId = shortId(tokenId);
+        if (followingId != null && followingId.equals(id)) followingId = null;
+    }
+
     public String getSummonerId() { return summonerId; }
     public boolean isSummonConcentration() { return summonConcentration; }
 
@@ -345,6 +355,7 @@ public class TokenModel implements OnFloor {
         setFloor(other.floor);
         setForm(other.formId, other.formKeepsMind);
         setSummoner(other.summonerId, other.summonConcentration);
+        setFollowingId(other.followingId);
         this.name = other.name;
         setShape(other.shape);
         this.layer = other.layer;

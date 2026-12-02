@@ -107,6 +107,9 @@ class ClientHandler implements Runnable {
     final java.util.Set<String> knownTokens = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Grupo dividido: cena separada em que este cliente esta (null = a do grupo). Pro mestre: a que ele olha. */
     volatile String sideScene;
+    /** Saiu um pouco (/ausente) e o recado. */
+    volatile boolean away;
+    volatile String awayNote;
     /** Bytes de imagem que este cliente ja mandou (jogador tem cota: nao enche o disco do mestre). */
     long uploadedImageBytes;
     /** Errou a senha da mesa ou a de mestre nesta conexao. */

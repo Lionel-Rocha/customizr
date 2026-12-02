@@ -616,6 +616,12 @@ public class Main extends Application {
                     onZoneEntered(z, token, null, null);
                 }
             }
+            if (!undoing && !networkService.isConnected()) { // em rede quem leva junto e a mesa do mestre
+                for (com.vttcaseiro.service.FollowRules.Moved f : com.vttcaseiro.service.FollowRules.drag(sceneService.getScene(),
+                        token, token.getX() - old[0], token.getY() - old[1])) {
+                    sceneService.moveToken(f.token().getId(), f.token().getX(), f.token().getY());
+                }
+            }
             if (undoing) return;
             TokenModel before = com.vttcaseiro.service.UndoService.copy(token);
             before.setX(old[0]);
@@ -886,6 +892,16 @@ public class Main extends Application {
         }
 
         @Override public void moveToFloor(TokenModel token, int floor) { Main.this.moveToFloor(token, floor); }
+        @Override public void chooseLeader(TokenModel token) { showFollowDialog(token); }
+        @Override public void follow(TokenModel token, String leaderId) {
+            TokenModel leader = leaderId == null ? null : sceneService.findToken(leaderId).orElse(null);
+            String before = com.vttcaseiro.service.FollowRules.leaderOf(sceneService.getScene(), token).map(TokenModel::getName).orElse(null);
+            table.setFollowing(token, leader);
+            if (java.util.Objects.equals(token.getFollowingId(), leader == null ? null : leader.getId())) {
+                logEntries.add(LogEntry.system(leader != null ? token.getName() + " agora segue " + leader.getName() + "."
+                        : token.getName() + " parou de seguir" + (before == null ? "." : " " + before + ".")));
+            }
+        }
         @Override public void summon(TokenModel token) { showSummonDialog(token); }
         @Override public int summons(TokenModel token) {
             return com.vttcaseiro.service.FormService.summonsOf(sceneService.getScene(), token).size();
@@ -1011,6 +1027,31 @@ public class Main extends Application {
                     players.containsKey(name) ? name : null));
         }
     };
+
+    /** Escolher quem {@code token} segue: os outros tokens da cena que eu vejo, no mesmo andar. */
+    private void showFollowDialog(TokenModel token) {
+        SceneModel scene = sceneService.getScene();
+        boolean gm = !networkService.isConnected() || networkService.isGm();
+        java.util.Map<String, TokenModel> byLabel = new java.util.LinkedHashMap<>();
+        for (TokenModel t : scene.getTokens()) {
+            if (t == token || (!gm && t.isHiddenFromPlayers()) || scene.floorOf(t) != scene.floorOf(token)) continue;
+            if (com.vttcaseiro.service.FollowRules.wouldLoop(scene, token, t.getId())) continue;
+            String label = t.getName() == null || t.getName().isBlank() ? "Token" : t.getName().strip();
+            String unique = label;
+            for (int n = 2; byLabel.containsKey(unique); n++) unique = label + " (" + n + ")";
+            byLabel.put(unique, t);
+        }
+        if (byLabel.isEmpty()) {
+            showError("Não há outro token neste andar pra " + token.getName() + " seguir.");
+            return;
+        }
+        List<String> names = new ArrayList<>(byLabel.keySet());
+        ChoiceDialog<String> dialog = new ChoiceDialog<>(names.get(0), names);
+        dialog.setTitle("Seguir: " + token.getName());
+        dialog.setHeaderText(null);
+        dialog.setContentText(token.getName() + " anda junto com:");
+        dialog.showAndWait().ifPresent(name -> tokenActions.follow(token, byLabel.get(name).getId()));
+    }
 
     /** Ficha de monstro com rolagens. {@code token} (pode ser null, aberta
      * pela lista) da o nome e as condicoes que mudam as rolagens. */
@@ -2801,6 +2842,7 @@ public class Main extends Application {
             com.vttcaseiro.importer.MapImageFit.Fitted img = com.vttcaseiro.importer.MapImageFit.fit(
                     java.nio.file.Files.readAllBytes(file.toPath()), file.getName());
             SceneModel scene = new SceneModel();
+            gridDefaults().applyTo(scene.getGrid());
             scene.setBackgroundImageAssetId(mesaRepository.getImageAssetStore().store(img.bytes(), "mapa" + img.extension()));
             String created = mesaService.createMap(scene, name.get());
             refreshMapList();
@@ -4557,6 +4599,9 @@ public class Main extends Application {
         box.getChildren().add(sectionLabel("Tamanho do mapa (em casas)"));
         box.getChildren().add(buildMapSizeControls());
 
+        box.getChildren().add(sectionLabel("Cenas novas"));
+        box.getChildren().add(buildGridDefaultControls());
+
         return new Tab("Mapa", wrapInScroll(scenesBox));
     }
 
@@ -4585,6 +4630,46 @@ public class Main extends Application {
         sceneConfigStage.setTitle("Configurar cena: " + (currentMapName != null ? currentMapName : "cena atual"));
         sceneConfigStage.show();
         sceneConfigStage.toFront();
+    }
+
+    private com.vttcaseiro.library.GridDefaults gridDefaults() {
+        return new com.vttcaseiro.library.GridDefaults(mesaRepository.getRoot());
+    }
+
+    /** "Usar esta grade nas cenas novas" / "Esquecer": a grade da cena aberta vira o padrao desta mesa. */
+    private javafx.scene.Node buildGridDefaultControls() {
+        Label now = new Label();
+        now.getStyleClass().add("label-muted");
+        now.setWrapText(true);
+        Runnable show = () -> now.setText(gridDefaults().load()
+                .map(g -> "Cenas novas desta mesa: " + com.vttcaseiro.library.GridDefaults.describe(g) + ".")
+                .orElse("Cenas novas usam a grade do programa (quadrada, casa de 70 px, 5 pés)."));
+        Button use = new Button("Usar esta grade nas cenas novas");
+        use.setTooltip(new Tooltip("Tipo de grade, tamanho da casa, pés por casa e se a grade aparece. Vale pras cenas criadas "
+                + "de uma imagem; mapas do Dungeondraft, Watabou e Azgaar continuam com a grade deles."));
+        use.setOnAction(e -> {
+            if (!masterOnly("muda a grade das cenas novas")) return;
+            try {
+                gridDefaults().save(sceneService.getScene().getGrid());
+                logEntries.add(LogEntry.system("Grade das cenas novas: "
+                        + com.vttcaseiro.library.GridDefaults.describe(sceneService.getScene().getGrid()) + "."));
+            } catch (IOException ex) {
+                showError("Não deu pra guardar a grade: " + ex.getMessage());
+            }
+            show.run();
+        });
+        Button forget = new Button("Voltar à grade do programa");
+        forget.setOnAction(e -> {
+            if (!masterOnly("muda a grade das cenas novas")) return;
+            try {
+                gridDefaults().clear();
+            } catch (IOException ex) {
+                showError("Não deu pra apagar a grade guardada: " + ex.getMessage());
+            }
+            show.run();
+        });
+        show.run();
+        return new VBox(6, now, new HBox(6, use, forget));
     }
 
     private javafx.scene.Node buildMapSizeControls() {
@@ -7725,7 +7810,12 @@ public class Main extends Application {
         Button imageButton = new Button("", com.vttcaseiro.view.Icons.icon("image", 16));
         imageButton.setMinWidth(Region.USE_PREF_SIZE);
         imageButton.setTooltip(new Tooltip("Mandar uma imagem no chat (JPG, JPEG, PNG ou GIF, até 4 MB). O texto da caixa"
-                + " vai junto como legenda. Também dá pra arrastar o arquivo pro chat."));
+                + " vai junto como legenda. Também dá pra arrastar o arquivo pro chat.\nBotão direito: atalhos de imagem"
+                + " (::nome:: no chat manda a imagem guardada)."));
+        imageButton.setOnContextMenuRequested(e -> {
+            imageShortcutMenu().show(imageButton, e.getScreenX(), e.getScreenY());
+            e.consume();
+        });
         imageButton.setOnAction(e -> {
             FileChooser chooser = new FileChooser();
             chooser.setTitle("Imagem para o chat");
@@ -7817,13 +7907,122 @@ public class Main extends Application {
             showError("Não deu pra mandar a imagem: " + ex.getMessage());
             return false;
         }
+        sendChatAsset(assetId, caption);
+        return true;
+    }
+
+    /** Manda no chat uma imagem que ja esta no banco de imagens da mesa. */
+    private void sendChatAsset(String assetId, String caption) {
         String text = caption == null ? "" : caption.trim();
         if (networkService.isConnected()) {
             networkService.sendChatImage(assetId, text, null);
         } else {
             logEntries.add(LogEntry.image(networkService.getPlayerName(), text, assetId, null));
         }
-        return true;
+    }
+
+    private com.vttcaseiro.library.ImageShortcuts imageShortcuts() {
+        return new com.vttcaseiro.library.ImageShortcuts(mesaRepository.getRoot());
+    }
+
+    /** Botao direito na imagem do chat: os atalhos pra mandar direto, e a janela pra cuidar deles. */
+    private javafx.scene.control.ContextMenu imageShortcutMenu() {
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+        for (com.vttcaseiro.library.ImageShortcuts.Shortcut s : imageShortcuts().list()) {
+            javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem("::" + s.name() + "::");
+            item.setMnemonicParsing(false);
+            item.setOnAction(e -> sendChatAsset(s.assetId(), ""));
+            menu.getItems().add(item);
+            if (menu.getItems().size() >= 25) break;
+        }
+        if (!menu.getItems().isEmpty()) menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        javafx.scene.control.MenuItem manage = new javafx.scene.control.MenuItem("Atalhos de imagem...");
+        manage.setOnAction(e -> showImageShortcuts());
+        menu.getItems().add(manage);
+        return menu;
+    }
+
+    /** Janela dos atalhos: ::nome:: no chat manda a imagem. */
+    private void showImageShortcuts() {
+        com.vttcaseiro.library.ImageShortcuts store = imageShortcuts();
+        javafx.scene.control.Dialog<Void> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(stage);
+        d.setTitle("Atalhos de imagem");
+        d.setHeaderText("Escreva ::nome:: no chat pra mandar a imagem. O resto da mensagem vai junto, como legenda.\n"
+                + "Os atalhos ficam nesta mesa, neste computador (cada um tem os seus).");
+        ListView<com.vttcaseiro.library.ImageShortcuts.Shortcut> list = new ListView<>();
+        list.setPrefSize(360, 300);
+        list.setPlaceholder(emptyHint("Nenhum atalho ainda.\nUse Adicionar e escolha uma imagem."));
+        list.setCellFactory(lv -> new ListCell<>() {
+            @Override protected void updateItem(com.vttcaseiro.library.ImageShortcuts.Shortcut s, boolean empty) {
+                super.updateItem(s, empty);
+                setMnemonicParsing(false);
+                if (empty || s == null) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                setText("::" + s.name() + "::");
+                javafx.scene.image.Image img = chatImageOf(s.assetId());
+                if (img == null) {
+                    setGraphic(null);
+                    return;
+                }
+                javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(img);
+                view.setFitWidth(40);
+                view.setFitHeight(40);
+                view.setPreserveRatio(true);
+                setGraphic(view);
+            }
+        });
+        Runnable reload = () -> list.getItems().setAll(store.list());
+        reload.run();
+        Button add = new Button("Adicionar...", com.vttcaseiro.view.Icons.icon("add", 14));
+        add.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Imagem do atalho");
+            chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
+            File file = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
+            if (file == null) return;
+            String suggested = com.vttcaseiro.library.ImageShortcuts.normalize(file.getName().replaceFirst("\\.[^.]+$", ""));
+            TextInputDialog ask = new TextInputDialog(suggested == null ? "" : suggested);
+            ask.initOwner(stage);
+            ask.setTitle("Nome do atalho");
+            ask.setHeaderText(null);
+            ask.setContentText("Nome (vira ::nome::):");
+            ask.showAndWait().ifPresent(name -> {
+                try {
+                    String assetId = imageAssetService.importFile(file.toPath());
+                    boolean replaced = store.find(name).isPresent();
+                    String saved = store.put(name, assetId);
+                    logEntries.add(LogEntry.system((replaced ? "Atalho trocado: ::" : "Atalho criado: ::") + saved + "::"));
+                    reload.run();
+                } catch (IOException | IllegalArgumentException ex) {
+                    showError("Não deu pra criar o atalho: " + ex.getMessage());
+                }
+            });
+        });
+        Button send = new Button("Mandar no chat");
+        send.setOnAction(e -> {
+            var s = list.getSelectionModel().getSelectedItem();
+            if (s != null) sendChatAsset(s.assetId(), "");
+        });
+        Button remove = new Button("Apagar");
+        remove.setOnAction(e -> {
+            var s = list.getSelectionModel().getSelectedItem();
+            if (s == null) return;
+            try {
+                store.remove(s.name());
+                reload.run();
+            } catch (IOException ex) {
+                showError("Não deu pra apagar o atalho: " + ex.getMessage());
+            }
+        });
+        send.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        remove.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        d.getDialogPane().setContent(new VBox(8, list, new HBox(6, add, send, remove)));
+        d.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
+        d.show();
     }
 
     private javafx.scene.image.Image chatImageOf(String assetId) {
@@ -7934,6 +8133,7 @@ public class Main extends Application {
         }
 
         SceneModel newScene = new SceneModel();
+        gridDefaults().applyTo(newScene.getGrid());
         newScene.setBackgroundImagePath(file.getAbsolutePath());
         Optional<String> bgAsset = importIntoAssetStoreOrWarn(file);
         if (bgAsset.isPresent()) {
@@ -9112,6 +9312,8 @@ public class Main extends Application {
         if (azgaar) {
             scene.getGrid().setVisible(false);
             scene.getGrid().setFeetPerCell(5280); // 1 celula ~ 1 milha: a regua vira distancia de viagem
+        } else {
+            gridDefaults().applyTo(scene.getGrid());
         }
         if (world != null && labels) {
             scene.setPins(world.pins(img.width(), img.height(), 60));
@@ -11713,8 +11915,27 @@ public class Main extends Application {
             if (gm) dot.getStyleClass().add("player-dot-gm");
             String away = gm ? null : networkService.getPlayerScenes().get(name);
             if (away != null) dot.getStyleClass().add("player-dot-away");
-            Tooltip.install(dot, new Tooltip(away == null ? who : who + " -- separado, em: " + away));
-            if (!gm && networkService.isGm()) {
+            String afk = networkService.getAwayPlayers().get(name);
+            if (afk != null) dot.getStyleClass().add("player-dot-afk");
+            boolean me = name.equals(networkService.getPlayerName());
+            String tip = away == null ? who : who + " -- separado, em: " + away;
+            if (afk != null) tip += " -- ausente" + (afk.isBlank() ? "" : ": " + afk);
+            if (me) tip += afk != null ? "\nClique: voltei." : "\nClique: marcar que saí um pouco (ou /ausente recado no chat).";
+            Tooltip.install(dot, new Tooltip(tip));
+            if (me) {
+                dot.setCursor(javafx.scene.Cursor.HAND);
+                dot.setOnMouseClicked(e -> {
+                    if (afk != null) {
+                        setAway(false, null);
+                        return;
+                    }
+                    TextInputDialog ask = new TextInputDialog("");
+                    ask.setTitle("Ausente");
+                    ask.setHeaderText(null);
+                    ask.setContentText("Recado (opcional, ex.: volto em 10 min):");
+                    ask.showAndWait().ifPresent(n -> setAway(true, n));
+                });
+            } else if (!gm && networkService.isGm()) {
                 dot.setCursor(javafx.scene.Cursor.HAND);
                 dot.setOnMouseClicked(e -> splitMenu(name, away).show(dot, javafx.geometry.Side.BOTTOM, 0, 4));
             }
@@ -14093,6 +14314,7 @@ public class Main extends Application {
                 }
                 refreshConnectionButton();
                 refreshOnlinePlayers.run();
+                refreshPlayersStrip(); // quem esta ausente pode ter mudado sem a lista de nomes mudar
                 refreshPlayersStrip();
                 refreshSceneStrip();
             });
@@ -14487,14 +14709,29 @@ public class Main extends Application {
                             com.vttcaseiro.dice.InlineRolls.expand(cmd.text())));
                 }
             }
-            case TEXT, EMOTE -> say(cmd.text());
+            case TEXT -> {
+                var shortcut = com.vttcaseiro.library.ImageShortcuts.match(cmd.text(), imageShortcuts().list());
+                if (shortcut.isPresent()) sendChatAsset(shortcut.get().shortcut().assetId(), shortcut.get().rest());
+                else say(cmd.text());
+            }
+            case EMOTE -> say(cmd.text());
             case TABLE -> rollRandomTable(cmd.text(), gmOnlyMode());
             case LANGUAGE -> {
                 if (networkService.isConnected()) networkService.sendChatLanguage(cmd.text(), cmd.target());
                 else logEntries.add(LogEntry.chat(networkService.getPlayerName(), "[" + cmd.target() + "] " + cmd.text()));
             }
             case POLL -> startPoll(cmd.text());
+            case AWAY -> setAway("on".equals(cmd.target()), cmd.text());
         }
+    }
+
+    /** /ausente e /voltei (ou clicar na propria bolinha): so faz sentido numa mesa em rede. */
+    private void setAway(boolean on, String note) {
+        if (!networkService.isConnected()) {
+            logEntries.add(LogEntry.system("Ausente só aparece pros outros numa mesa em rede."));
+            return;
+        }
+        networkService.sendAway(on, note);
     }
 
     // ---------------- Tabelas aleatorias ----------------

@@ -319,6 +319,10 @@ limite da mesa (4 MB, que tambem vai pela rede pros jogadores).
   ou **Sem grade**. No hex os tokens encaixam no centro do hexagono, as setas do teclado andam de
   hexagono em hexagono e a regua conta passos. Sem grade, o token fica onde soltar e a regua mede em
   linha reta. Os jogadores (inclusive no navegador) recebem a grade nova na hora.
+- **Grade das cenas novas** (Configurar cena > "Cenas novas"): **Usar esta grade nas cenas novas** guarda o tipo de grade,
+  o tamanho da casa, os pes por casa e se a grade aparece, e toda cena criada de uma imagem nesta mesa ja nasce assim.
+  Mapas do Dungeondraft, Watabou e Azgaar continuam com a grade deles. **Voltar a grade do programa** esquece. Fica em
+  `grade-padrao.json` na pasta da mesa.
 - **Objetos** (barra do mapa > **Objetos**, so o mestre): imagens soltas por cima do fundo -- moveis,
   arvores, baus, carrocas. "Do computador..." (pode escolher varias; PNG com fundo transparente fica
   melhor) ou "Da galeria...". Com **Editar objetos** ligado: arraste pra mover (encaixa em meia casa;
@@ -465,6 +469,13 @@ Botao direito num token (so o mestre):
   sozinho.
 - A aparencia original fica so com o mestre (na Campanha), pra um disfarce nao ser descoberto. Quem controla o token ve a
   ficha e os ataques da forma se o monstro estiver visivel aos jogadores.
+
+### Token que segue outro
+
+Botao direito num token seu > **Seguir outro token...**: familiar, montaria, carroca ou escolta passa a andar junto. Quando
+quem vai na frente anda, quem segue anda o mesmo tanto (e quem segue esse tambem). Arrastar quem segue muda so a distancia
+dele. **Parar de seguir** desfaz. So no mesmo andar; ninguem segue a si mesmo nem em circulo, e um jogador nao segue um
+token escondido. Em rede, quem leva junto e a mesa do mestre, entao funciona pra quem joga pelo navegador tambem.
 
 ### Pausa e limites da mesa
 
@@ -625,6 +636,19 @@ sai do servidor. A mesma palavra embaralha sempre igual. Funciona no navegador t
 **/votar Pergunta? | Opcao 1 | Opcao 2** (ou opcoes entre aspas): vira um cartao no chat; cada um clica pra votar (da
 pra trocar) e as contas aparecem na hora, pra todos (programa e navegador). Ate 10 opcoes; quem entra depois ve as
 enquetes abertas.
+
+### Ausente
+
+**/ausente** (ou /afk), com um recado opcional (**/ausente volto em 10 min**): avisa no chat e a sua bolinha fica apagada
+no alto, com o recado na dica. **/voltei**, ou mandar qualquer mensagem, tira. No programa, clicar na propria bolinha faz o
+mesmo. Funciona no navegador (o recado aparece na lista de quem esta na mesa). Sem rede, so explica.
+
+### Atalhos de imagem no chat
+
+Botao direito no botao de imagem do chat > **Atalhos de imagem...** > **Adicionar**: escolha uma imagem e um nome. Depois,
+**::nome::** no meio de uma mensagem manda essa imagem, e o resto do texto vai de legenda ("boa ::risada::"). O mesmo menu
+manda um atalho com um clique. Os atalhos ficam nesta mesa, neste computador (`atalhos-imagem.json`), como as macros: cada
+um tem os seus. Ainda nao ha atalhos no navegador.
 
 ### Copiar e colar tokens
 

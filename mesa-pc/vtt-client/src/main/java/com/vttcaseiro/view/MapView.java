@@ -2507,6 +2507,14 @@ public class MapView extends Pane {
         default void moveToFloor(TokenModel token, int floor) {
         }
 
+        /** Escolher quem este token segue (anda junto quando ele anda). */
+        default void chooseLeader(TokenModel token) {
+        }
+
+        /** Passa a seguir {@code leaderId} (null = para de seguir). */
+        default void follow(TokenModel token, String leaderId) {
+        }
+
         /** Mestre: ver o mapa com a visao deste token (escuro, neblina, sem os ocultos). */
         default void viewAs(TokenModel token) {
         }
@@ -2864,6 +2872,7 @@ public class MapView extends Pane {
                     menuItem("Altura...", () -> askElevation(token)),
                     facingMenu(token),
                     menuItem("Trocar imagem...", () -> tokenActions.changeImage(token)),
+                    followMenuItem(token),
                     new javafx.scene.control.SeparatorMenuItem(),
                     menuItem("Remover do mapa", () -> tokenActions.remove(token)));
             if (tokenActions.isGm()) {
@@ -3391,15 +3400,32 @@ public class MapView extends Pane {
         return wallTool == null && drawTool == null && !measuring && !templating && fogTool == null && !pinTool;
     }
 
+    /** "Seguir outro token..." ou "Parar de seguir Fulano". */
+    private javafx.scene.control.MenuItem followMenuItem(TokenModel token) {
+        java.util.Optional<TokenModel> leader = com.vttcaseiro.service.FollowRules.leaderOf(scene, token);
+        if (token.getFollowingId() != null) {
+            javafx.scene.control.MenuItem stop = menuItem("Parar de seguir " + leader.map(TokenModel::getName).orElse("(saiu da cena)"),
+                    () -> tokenActions.follow(token, null));
+            stop.setMnemonicParsing(false);
+            return stop;
+        }
+        return menuItem("Seguir outro token...", () -> tokenActions.chooseLeader(token));
+    }
+
     /** Mesmo deslocamento pros outros selecionados que eu controlo (e sem atravessar parede). */
     private void moveRestOfSelection(TokenModel moved, double[] old) {
         if (!selectedIds.contains(moved.getId()) || selectedIds.size() < 2) return;
         double dx = moved.getX() - old[0];
         double dy = moved.getY() - old[1];
+        double fx = moved.getX(), fy = moved.getY();
+        // quem segue alguem da selecao vai junto com ele (mover os dois daria o dobro)
+        java.util.Set<String> ids = new java.util.HashSet<>(selectedIds);
         for (TokenModel o : getSelectedTokens()) {
-            if (o == moved) continue;
+            if (o == moved || com.vttcaseiro.service.FollowRules.followsAny(scene, o, ids)) continue;
             moveToken(o, o.getX() + dx, o.getY() + dy);
         }
+        // arrastei quem segue: ele fica onde eu soltei, mesmo que o da frente o tenha levado junto
+        if (com.vttcaseiro.service.FollowRules.followsAny(scene, moved, ids)) moveToken(moved, fx, fy);
     }
 
     private boolean moveToken(TokenModel t, double x, double y) {
