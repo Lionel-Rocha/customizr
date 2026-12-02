@@ -427,6 +427,13 @@ public class Main extends Application {
         logEntries.addListener((ListChangeListener<LogEntry>) change -> {
             while (change.next()) {
                 if (change.wasAdded()) change.getAddedSubList().forEach(chatLog::append);
+                if (change.wasAdded() && mapStack != null && AppSettings.getBool("dadosAnimados", true)) {
+                    for (LogEntry e : change.getAddedSubList()) {
+                        if (e.type() == LogEntry.Type.ROLL && e.total() != null) {
+                            com.vttcaseiro.view.DiceAnimation.show(mapStack, e.author(), e.naturalD20(), e.total());
+                        }
+                    }
+                }
             }
         });
         sessionStartIndex = logEntries.size(); // o resumo da sessao comeca aqui (o historico de antes fica fora)
@@ -525,6 +532,7 @@ public class Main extends Application {
             @Override
             public void onEncounterChanged() {
                 mapView.rebuildTokens();
+                followTurn();
                 refreshInitiativeList();
                 scheduleSceneAutosave();
             }
@@ -1035,6 +1043,111 @@ public class Main extends Application {
             });
         }
     };
+
+    /** Guarda o que esta no retangulo (neste andar) como conjunto pronto. */
+    private void savePrefabFrom(double x, double y, double w, double h) {
+        mapView.setWallTool(null);
+        com.vttcaseiro.model.Prefab p = com.vttcaseiro.model.Prefab.capture(sceneService.getScene(), sceneService.getViewFloor(), x, y, w, h);
+        if (p.parts() == 0) {
+            showError("Nada dentro da área: o conjunto guarda objetos, paredes, portas e luzes (tokens não).");
+            return;
+        }
+        TextInputDialog ask = new TextInputDialog("");
+        ask.initOwner(stage);
+        ask.setTitle("Guardar conjunto");
+        ask.setHeaderText(p.getObjects().size() + " objeto(s), " + p.getWalls().size() + " parede(s)/porta(s), "
+                + p.getLights().size() + " luz(es).");
+        ask.setContentText("Nome do conjunto:");
+        ask.showAndWait().ifPresent(name -> {
+            try {
+                String saved = new com.vttcaseiro.library.PrefabStore(mesaRepository.getRoot()).save(name, p);
+                logEntries.add(LogEntry.system("Conjunto guardado: " + saved + ". Mapa > Paredes > Conjuntos > Carimbar."));
+            } catch (IOException | IllegalArgumentException ex) {
+                showError("Não deu pra guardar o conjunto: " + ex.getMessage());
+            }
+        });
+    }
+
+    /** Cada clique no mapa carimba o conjunto ali (canto de cima na casa clicada), ate o Esc. */
+    private void startStamping(String name) {
+        if (!masterOnly("coloca conjuntos")) return;
+        java.util.Optional<com.vttcaseiro.model.Prefab> p = new com.vttcaseiro.library.PrefabStore(mesaRepository.getRoot()).load(name);
+        if (p.isEmpty()) {
+            showError("Não deu pra abrir o conjunto " + name + ".");
+            return;
+        }
+        toolsOff.run();
+        mapView.setStampHandler((x, y) -> {
+            com.vttcaseiro.model.Prefab placed = p.get().placedAt(x, y, sceneService.getViewFloor());
+            if (!table.addPrefab(placed)) return;
+            pushUndo(new UndoAction("Conjunto " + name, () -> {
+                placed.getWalls().forEach(table::removeWall);
+                placed.getLights().forEach(table::removeLight);
+                placed.getObjects().forEach(table::removeObject);
+            }));
+            scheduleSceneAutosave();
+        });
+        mapView.setWallTool(MapView.TOOL_STAMP);
+        logEntries.add(LogEntry.system("Clique no mapa pra carimbar \"" + name + "\" (pode repetir). Esc para."));
+    }
+
+    /** Efeito visual de magia: em rede vai pra todos pelo servidor (e volta pra mim); sem rede, so aqui. */
+    void showMapEffect(com.vttcaseiro.model.MapEffect e) {
+        e.floor = sceneService.getViewFloor();
+        if (networkService.isConnected()) networkService.sendMapEffect(e);
+        else if (AppSettings.getBool("efeitosMagia", true)) mapView.playEffect(e);
+    }
+
+    /** Explosao/raio/brilho no token {@code target} (raio sai de {@code from}, se houver). */
+    private void spellEffectOn(TokenModel target, String kind, TokenModel from, String damageType) {
+        SceneModel s = sceneService.getScene();
+        double cell = Math.max(10, s.getGrid().getCellSize());
+        double[] c = com.vttcaseiro.service.ZoneRules.center(s, target, target.getX(), target.getY());
+        double r = cell * Math.max(target.getWidthCells(), target.getHeightCells()) * 0.75;
+        String type = damageType == null || damageType.isBlank() ? null : damageType;
+        if (com.vttcaseiro.model.MapEffect.BOLT.equals(kind) && from != null) {
+            double[] o = com.vttcaseiro.service.ZoneRules.center(s, from, from.getX(), from.getY());
+            showMapEffect(com.vttcaseiro.model.MapEffect.bolt(o[0], o[1], c[0], c[1], r, type));
+        } else if (com.vttcaseiro.model.MapEffect.GLOW.equals(kind)) {
+            showMapEffect(com.vttcaseiro.model.MapEffect.glow(c[0], c[1], r, type));
+        } else {
+            showMapEffect(com.vttcaseiro.model.MapEffect.burst(c[0], c[1], r, type));
+        }
+    }
+
+    /** Explosao onde a area de magia foi solta (cone e linha: no meio do caminho). */
+    private void areaEffect(String shape, double sizePx, String damageType) {
+        double[] p = mapView.lastArmedPoint();
+        if (p == null) return;
+        double[] o = mapView.lastArmedOrigin();
+        String type = damageType == null || damageType.isBlank() ? null : damageType;
+        if (("Cone".equals(shape) || "Linha".equals(shape)) && o != null) {
+            double dx = p[0] - o[0], dy = p[1] - o[1], len = Math.hypot(dx, dy);
+            double ux = len < 1 ? 1 : dx / len, uy = len < 1 ? 0 : dy / len;
+            double half = sizePx / 2;
+            showMapEffect(com.vttcaseiro.model.MapEffect.bolt(o[0], o[1], o[0] + ux * sizePx, o[1] + uy * sizePx,
+                    "Cone".equals(shape) ? half : Math.max(20, half / 3), type));
+        } else {
+            showMapEffect(com.vttcaseiro.model.MapEffect.burst(p[0], p[1], "Cubo".equals(shape) ? sizePx * 0.7 : sizePx, type));
+        }
+    }
+
+    private String lastTurnId;
+
+    /** Turno novo: com "Levar a tela ate quem esta na vez" ligado, a vista vai ate o token (se eu o vejo). */
+    private void followTurn() {
+        com.vttcaseiro.model.Encounter fight = sceneService.getScene().getEncounter();
+        String now = fight != null && fight.isActive() ? fight.getCurrentTokenId() : null;
+        if (java.util.Objects.equals(now, lastTurnId)) return;
+        lastTurnId = now;
+        if (now == null || !com.vttcaseiro.app.AppSettings.getBool("seguirVez", false)) return;
+        sceneService.findToken(now).ifPresent(t -> {
+            SceneModel s = sceneService.getScene();
+            if (s.floorOf(t) != mapView.getViewFloor()) return;
+            double cell = Math.max(10, s.getGrid().getCellSize());
+            mapView.centerOn(t.getX() + cell * t.getWidthCells() / 2.0, t.getY() + cell * t.getHeightCells() / 2.0, true);
+        });
+    }
 
     /** Escolher quem {@code token} segue: os outros tokens da cena que eu vejo, no mesmo andar. */
     private void showFollowDialog(TokenModel token) {
@@ -3421,6 +3534,11 @@ public class Main extends Application {
         mapView.setPingHandler(p -> networkService.sendMapPing(p.getX(), p.getY()));
         mapView.setWallHandler(new MapView.WallHandler() {
             @Override
+            public void prefabArea(double x, double y, double w, double h) {
+                savePrefabFrom(x, y, w, h);
+            }
+
+            @Override
             public void addZone(double x, double y, double w, double h) {
                 com.vttcaseiro.model.MapZone z = new com.vttcaseiro.model.MapZone(x, y, w, h, com.vttcaseiro.model.MapZone.TRAP);
                 if (!editZoneDialog(z, true)) return;
@@ -4002,7 +4120,45 @@ public class Main extends Application {
             cb.getStyleClass().add("menu-check");
             visionMenu.getItems().add(item);
         }
-        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, lightBtn, zoneBtn, wallEraseBtn, visionMenu);
+        javafx.scene.control.MenuButton prefabMenu = new javafx.scene.control.MenuButton("Conjuntos");
+        prefabMenu.getStyleClass().add("tool-button");
+        prefabMenu.setTooltip(new Tooltip("Conjuntos prontos (acampamento, taverna, ponte): guarde objetos, paredes, portas e "
+                + "luzes de uma área e carimbe em qualquer cena desta mesa. Esc para de carimbar."));
+        prefabMenu.setOnShowing(e -> {
+            prefabMenu.getItems().clear();
+            javafx.scene.control.MenuItem saveArea = new javafx.scene.control.MenuItem("Guardar uma área (arraste um retângulo)");
+            saveArea.setOnAction(a -> {
+                if (!masterOnly("guarda conjuntos")) return;
+                toolsOff.run();
+                mapView.setWallTool(MapView.TOOL_PREFAB);
+                logEntries.add(LogEntry.system("Arraste um retângulo em volta do que vai no conjunto (Esc cancela)."));
+            });
+            prefabMenu.getItems().add(saveArea);
+            List<String> names = new com.vttcaseiro.library.PrefabStore(mesaRepository.getRoot()).names();
+            if (!names.isEmpty()) {
+                prefabMenu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+                javafx.scene.control.Menu del = new javafx.scene.control.Menu("Apagar");
+                for (String n : names) {
+                    javafx.scene.control.MenuItem place = new javafx.scene.control.MenuItem("Carimbar: " + n);
+                    place.setMnemonicParsing(false);
+                    place.setOnAction(a -> startStamping(n));
+                    prefabMenu.getItems().add(place);
+                    javafx.scene.control.MenuItem gone = new javafx.scene.control.MenuItem(n);
+                    gone.setMnemonicParsing(false);
+                    gone.setOnAction(a -> {
+                        try {
+                            new com.vttcaseiro.library.PrefabStore(mesaRepository.getRoot()).delete(n);
+                            logEntries.add(LogEntry.system("Conjunto apagado: " + n + "."));
+                        } catch (IOException ex) {
+                            showError("Não deu pra apagar: " + ex.getMessage());
+                        }
+                    });
+                    del.getItems().add(gone);
+                }
+                prefabMenu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), del);
+            }
+        });
+        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, lightBtn, zoneBtn, wallEraseBtn, visionMenu, prefabMenu);
         toolHotkeys = List.of(measureBtn, templateBtn, penBtn, textBtn, eraserBtn, fogRevealBtn, fogCoverBtn, wallBtn, doorBtn);
         toolsOff = () -> {
             allTools.forEach(t -> t.setSelected(false));
@@ -6429,6 +6585,13 @@ public class Main extends Application {
             HBox scaleRow = new HBox(8, new Label("Tamanho da interface"), scaleBox);
             scaleRow.setAlignment(Pos.CENTER_LEFT);
             settings.getChildren().addAll(scaleRow, scaleHint);
+            CheckBox animatedDice = new CheckBox("Dados animados no canto do mapa a cada rolagem");
+            animatedDice.setSelected(AppSettings.getBool("dadosAnimados", true));
+            animatedDice.setOnAction(e -> AppSettings.setBool("dadosAnimados", animatedDice.isSelected()));
+            CheckBox spellFx = new CheckBox("Efeitos visuais de magia no mapa (explosão, raio, brilho)");
+            spellFx.setSelected(AppSettings.getBool("efeitosMagia", true));
+            spellFx.setOnAction(e -> AppSettings.setBool("efeitosMagia", spellFx.isSelected()));
+            settings.getChildren().addAll(animatedDice, spellFx);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -6865,7 +7028,9 @@ public class Main extends Application {
         addItemButton.setOnAction(e -> onAddPartyItem());
         Button transferItemButton = new Button("Passar 1 do escolhido pra ficha aberta", com.vttcaseiro.view.Icons.icon("send", 14));
         transferItemButton.setOnAction(e -> onTransferPartyItemToLastOpenedCharacter());
-        Button splitCoinsButton = new Button("Dividir as moedas do baú entre os membros", com.vttcaseiro.view.Icons.icon("party", 14));
+        Button splitCoinsButton = new Button("Dividir o tesouro...", com.vttcaseiro.view.Icons.icon("party", 14));
+        splitCoinsButton.setTooltip(new Tooltip("Moedas do baú divididas entre quem você marcar (a sobra fica no baú ou vai pra "
+                + "alguém) e cada item do baú pra quem você escolher, tudo de uma vez."));
         splitCoinsButton.setOnAction(e -> onSplitPartyCoins());
         partyCoinsLabel = new Label();
         partyCoinsLabel.getStyleClass().add("label-muted");
@@ -6993,6 +7158,12 @@ public class Main extends Application {
         combatActiveButtons = List.of(nextTurnButton, endButton);
         box.getChildren().add(buttonGrid(rollAllButton, startButton, nextTurnButton, endButton));
         combatToolButtons = List.of(pullButton, editButton, turnTimerButton);
+        CheckBox followTurnBox = new CheckBox("Levar a tela até quem está na vez");
+        followTurnBox.setSelected(com.vttcaseiro.app.AppSettings.getBool("seguirVez", false));
+        followTurnBox.setTooltip(new Tooltip("No começo de cada turno a tela vai até o token da vez (só nesta tela). "
+                + "O token da vez sempre ganha um anel dourado."));
+        followTurnBox.setOnAction(e -> com.vttcaseiro.app.AppSettings.setBool("seguirVez", followTurnBox.isSelected()));
+        box.getChildren().add(followTurnBox);
 
         box.getChildren().add(sectionLabel("Mestre: grupo inteiro"));
         Button groupSaveButton = new Button("Salvaguarda...");
@@ -11487,10 +11658,10 @@ public class Main extends Application {
         return out;
     }
 
-    /** Divide as moedas do bau igualmente entre os membros (a sobra fica no bau). */
+    /** Dividir o tesouro: moedas entre quem for marcado (a sobra no bau ou pra alguem) e cada item pra quem o mestre escolher. */
     void onSplitPartyCoins() {
         if (!networkService.isGm()) {
-            showError("Só o mestre divide as moedas do baú.");
+            showError("Só o mestre divide o tesouro do baú.");
             return;
         }
         List<CharacterSheet> members = new ArrayList<>();
@@ -11503,16 +11674,88 @@ public class Main extends Application {
             showError("Ninguém no grupo ainda (Membros, acima).");
             return;
         }
-        String r = com.vttcaseiro.service.CoinSplit.split(partyService.getParty().getSharedInventory().getMoney(),
-                members.stream().map(m -> m.getInventory().getMoney()).toList());
-        if (r.isEmpty()) {
-            showError("Não tem moeda no baú pra dividir (ou dá menos de uma pra cada).");
+        com.vttcaseiro.inventory.Inventory chest = partyService.getParty().getSharedInventory();
+        String keep = "(fica no baú)";
+        List<String> names = new ArrayList<>();
+        names.add(keep);
+        for (CharacterSheet m : members) names.add(m.getName());
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(stage);
+        d.setTitle("Dividir o tesouro");
+        d.setHeaderText("Moedas no baú: " + com.vttcaseiro.service.CoinSplit.describe(chest.getMoney()));
+        VBox content = new VBox(8);
+        content.getChildren().add(sectionLabel("Quem entra na divisão das moedas"));
+        List<CheckBox> who = new ArrayList<>();
+        javafx.scene.layout.FlowPane whoRow = new javafx.scene.layout.FlowPane(10, 4);
+        for (CharacterSheet m : members) {
+            CheckBox c = new CheckBox(m.getName());
+            c.setMnemonicParsing(false);
+            c.setSelected(true);
+            who.add(c);
+            whoRow.getChildren().add(c);
+        }
+        ComboBox<String> rest = new ComboBox<>(FXCollections.observableArrayList(names));
+        rest.setValue(keep);
+        content.getChildren().addAll(whoRow, new HBox(6, new Label("A sobra que não divide vai pra:"), rest));
+        List<com.vttcaseiro.inventory.InventoryItem> items = new ArrayList<>(chest.getItems());
+        List<ComboBox<String>> itemTo = new ArrayList<>();
+        if (!items.isEmpty()) {
+            content.getChildren().add(sectionLabel("Itens do baú (a pilha inteira vai pra quem você escolher)"));
+            javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+            grid.setHgap(8);
+            grid.setVgap(4);
+            int row = 0;
+            for (com.vttcaseiro.inventory.InventoryItem it : items) {
+                ComboBox<String> to = new ComboBox<>(FXCollections.observableArrayList(names));
+                to.setValue(keep);
+                itemTo.add(to);
+                Label l = new Label(it.getName() + " x" + it.getQuantity());
+                l.setMnemonicParsing(false);
+                grid.addRow(row++, l, to);
+            }
+            ScrollPane sp = new ScrollPane(grid);
+            sp.setFitToWidth(true);
+            sp.setPrefViewportHeight(Math.min(260, 30.0 * items.size()));
+            content.getChildren().add(sp);
+        }
+        d.getDialogPane().setContent(content);
+        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+
+        java.util.Set<CharacterSheet> touched = new java.util.LinkedHashSet<>();
+        List<String> said = new ArrayList<>();
+        List<CharacterSheet> sharing = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) if (who.get(i).isSelected()) sharing.add(members.get(i));
+        int restIndex = names.indexOf(rest.getValue()) - 1;
+        CharacterSheet restTo = restIndex >= 0 ? members.get(restIndex) : null;
+        if (!sharing.isEmpty()) {
+            String r = com.vttcaseiro.service.CoinSplit.split(chest.getMoney(), sharing.stream().map(m -> m.getInventory().getMoney()).toList(),
+                    restTo == null ? null : restTo.getInventory().getMoney(), restTo == null ? null : restTo.getName());
+            if (!r.isEmpty()) {
+                touched.addAll(sharing);
+                if (restTo != null) touched.add(restTo);
+                said.add("moedas entre " + sharing.size() + ": " + r);
+            }
+        }
+        for (int i = 0; i < items.size(); i++) {
+            int to = names.indexOf(itemTo.get(i).getValue()) - 1;
+            if (to < 0) continue;
+            com.vttcaseiro.inventory.InventoryItem it = items.get(i);
+            CharacterSheet m = members.get(to);
+            if (chest.transferItemTo(m.getInventory(), it.getName(), it.getQuantity())) {
+                touched.add(m);
+                said.add(it.getQuantity() + "x " + it.getName() + " pra " + m.getName());
+            }
+        }
+        if (said.isEmpty()) {
+            showError("Nada foi dividido (sem moedas que deem pra cada um e nenhum item escolhido).");
             return;
         }
-        for (CharacterSheet m : members) sheetEdited(m);
+        for (CharacterSheet m : touched) sheetEdited(m);
         refreshPartyInventoryList();
-        savePartyAndSync("Moedas do baú divididas entre " + members.size() + ": " + r + ".");
-        announce("Moedas do baú divididas entre " + members.size() + ": " + r + ".");
+        String text = "Tesouro do baú dividido: " + String.join("; ", said) + ".";
+        savePartyAndSync(text);
+        announce(text);
     }
 
     /** XP pro grupo: valor pra cada um ou dividido; avisa quem pode subir de nivel e anota na Campanha. */
@@ -13553,6 +13796,7 @@ public class Main extends Application {
             String notice = com.vttcaseiro.service.CombatFlow.applySpellEffect(table, sceneService.getScene().getTokens(),
                     mapView.getTargets(), sheet, spell);
             if (notice != null) logEntries.add(LogEntry.system(notice));
+            if (notice != null) for (TokenModel t : mapView.getTargets()) spellEffectOn(t, com.vttcaseiro.model.MapEffect.GLOW, null, null);
         }
 
         @Override
@@ -13571,12 +13815,20 @@ public class Main extends Application {
                         + "Esc ou botão direito: sem área (usa os alvos marcados)."));
                 mapView.armArea(area.shape(), px, origin, inside -> {
                     mapView.setTargets(inside);
+                    areaEffect(area.shape(), px, spell.isHealing() ? "healing" : spell.getDamageType());
                     logEntries.add(LogEntry.system(spell.getName() + ": " + (inside.isEmpty() ? "ninguém dentro da área."
                             : inside.size() + " dentro da área (" + String.join(", ", inside.stream().map(TokenModel::getName).toList()) + ").")));
                     com.vttcaseiro.service.CombatFlow.castDice(table, roller, inside, sheet, spell, slotLevel, dice, hidden);
                 }, () -> com.vttcaseiro.service.CombatFlow.castDice(table, roller, mapView.getTargets(), sheet, spell,
                         slotLevel, dice, hidden));
                 return;
+            }
+            TokenModel caster = sceneService.getScene().getTokens().stream()
+                    .filter(t -> sheet.getId().equals(t.getCharacterSheetId())).findFirst().orElse(null);
+            for (TokenModel t : mapView.getTargets()) {
+                if (spell.isHealing()) spellEffectOn(t, com.vttcaseiro.model.MapEffect.GLOW, null, "healing");
+                else spellEffectOn(t, caster != null && caster != t ? com.vttcaseiro.model.MapEffect.BOLT
+                        : com.vttcaseiro.model.MapEffect.BURST, caster, spell.getDamageType());
             }
             com.vttcaseiro.service.CombatFlow.castDice(table, roller, mapView.getTargets(), sheet, spell, slotLevel,
                     dice, hidden);
@@ -14592,6 +14844,11 @@ public class Main extends Application {
         @Override
         public void onMapPing(String player, double x, double y) {
             onTable(() -> mapView.showPing(x, y, player));
+        }
+
+        @Override
+        public void onMapEffect(com.vttcaseiro.model.MapEffect effect) {
+            if (AppSettings.getBool("efeitosMagia", true)) onTable(() -> mapView.playEffect(effect));
         }
 
         @Override

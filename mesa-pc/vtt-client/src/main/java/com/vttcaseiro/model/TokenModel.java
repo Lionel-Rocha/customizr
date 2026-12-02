@@ -237,6 +237,12 @@ public class TokenModel implements OnFloor {
     public int getLightFeet() { return lightFeet; }
     public void setLightFeet(int feet) { this.lightFeet = Math.max(0, Math.min(1000, feet)); }
 
+    /** A luz que ele carrega tremula (tocha): so o brilho na tela, o alcance nao muda. */
+    private boolean lightFlicker;
+
+    public boolean isLightFlicker() { return lightFlicker; }
+    public void setLightFlicker(boolean flicker) { this.lightFlicker = flicker; }
+
     // ---------------- 5.5e: luz plena + penumbra, sentidos, altura e direcao
 
     /** Penumbra alem da luz plena ({@code lightFeet} = luz plena). Tocha: 20 plena + 20 penumbra. */
@@ -380,6 +386,7 @@ public class TokenModel implements OnFloor {
         setVisionFeet(other.visionFeet); // (pelos setters: valor da rede fica no limite)
         setLightFeet(other.lightFeet);
         setDimLightFeet(other.dimLightFeet);
+        this.lightFlicker = other.lightFlicker;
         setBlindsightFeet(other.blindsightFeet);
         setTremorsenseFeet(other.tremorsenseFeet);
         setTruesightFeet(other.truesightFeet);

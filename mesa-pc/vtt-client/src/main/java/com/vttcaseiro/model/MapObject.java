@@ -74,6 +74,14 @@ public class MapObject implements OnFloor {
     public void setLocked(boolean locked) { this.locked = locked; }
 
     /** Copia com id novo (Duplicar), um pouco deslocada. */
+    /** Copia com id novo, deslocada, no andar dado (conjuntos prontos). */
+    public MapObject copyAt(double dx, double dy, int toFloor) {
+        MapObject c = duplicate(dx, dy);
+        c.locked = locked;
+        c.setFloor(toFloor);
+        return c;
+    }
+
     public MapObject duplicate(double dx, double dy) {
         MapObject c = new MapObject(assetId, x + dx, y + dy, width, height);
         c.name = name;

@@ -51,6 +51,16 @@ public class Wall implements OnFloor {
         return w;
     }
 
+    /** Copia com id novo, deslocada, no andar dado (conjuntos prontos). Porta volta fechada. */
+    public Wall copyAt(double dx, double dy, int toFloor) {
+        Wall w = new Wall(x1 + dx, y1 + dy, x2 + dx, y2 + dy, door);
+        w.window = window;
+        w.locked = locked;
+        w.secret = secret;
+        w.setFloor(toFloor);
+        return w;
+    }
+
     public String getId() { return id; }
     public double getX1() { return x1; }
     public double getY1() { return y1; }

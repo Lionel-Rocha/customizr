@@ -81,6 +81,70 @@ public class TokenNode extends StackPane {
     private javafx.scene.Group targetMarker;
 
     /** Mira (alvo do proximo ataque): circulo vermelho com marcas nas 4 direcoes. */
+    private javafx.scene.Node flickerGlow;
+
+    /** Brilho da luz que tremula (null = sem luz tremulando); o mapa anima todos juntos. */
+    public javafx.scene.Node getFlickerGlow() {
+        return flickerGlow;
+    }
+
+    private void addFlickerGlow(double w, double h) {
+        int feet = model.getLightFeet() > 0 ? model.getLightFeet() : model.lightReachFeet();
+        double fpc = grid.getFeetPerCell() <= 0 ? 5 : grid.getFeetPerCell();
+        double r = Math.min(4000, feet / fpc * grid.getCellSize());
+        if (r <= 0) return;
+        javafx.scene.shape.Circle glow = new javafx.scene.shape.Circle(r);
+        glow.setFill(new javafx.scene.paint.RadialGradient(0, 0, 0.5, 0.5, 0.5, true, javafx.scene.paint.CycleMethod.NO_CYCLE,
+                new javafx.scene.paint.Stop(0, Color.web("#FFB347", 0.45)), new javafx.scene.paint.Stop(1, Color.web("#FF8C1A", 0))));
+        glow.setMouseTransparent(true);
+        glow.setManaged(false);
+        glow.setLayoutX(w / 2);
+        glow.setLayoutY(h / 2);
+        flickerGlow = glow;
+        getChildren().add(0, glow);
+    }
+
+    private javafx.scene.Node turnMarker;
+    private javafx.animation.Animation turnPulse;
+
+    /** Anel dourado pulsando: e a vez deste token no combate. */
+    public void setTurn(boolean turn) {
+        if (turn == (turnMarker != null)) return;
+        if (!turn) {
+            if (turnPulse != null) turnPulse.stop();
+            getChildren().remove(turnMarker);
+            turnMarker = null;
+            turnPulse = null;
+            return;
+        }
+        double w = grid.getCellSize() * model.getWidthCells(), h = grid.getCellSize() * model.getHeightCells();
+        javafx.scene.shape.Circle glow = new javafx.scene.shape.Circle(Math.max(w, h) / 2 + 7);
+        glow.setFill(Color.TRANSPARENT);
+        glow.setStroke(Color.web("#F2C14E"));
+        glow.setStrokeWidth(4);
+        glow.setEffect(new javafx.scene.effect.DropShadow(14, Color.web("#F2C14E")));
+        glow.setMouseTransparent(true);
+        glow.setManaged(false);
+        glow.setLayoutX(w / 2);
+        glow.setLayoutY(h / 2);
+        glow.getStyleClass().add("token-turn-marker");
+        turnMarker = glow;
+        getChildren().add(0, glow); // atras da imagem
+        javafx.animation.ScaleTransition pulse = new javafx.animation.ScaleTransition(javafx.util.Duration.millis(900), glow);
+        pulse.setFromX(0.94);
+        pulse.setFromY(0.94);
+        pulse.setToX(1.06);
+        pulse.setToY(1.06);
+        pulse.setAutoReverse(true);
+        pulse.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        pulse.play();
+        turnPulse = pulse;
+    }
+
+    public boolean isTurn() {
+        return turnMarker != null;
+    }
+
     public void setTargeted(boolean targeted) {
         if (targetMarker != null) targetMarker.setVisible(targeted);
     }
@@ -272,6 +336,8 @@ public class TokenNode extends StackPane {
         targetMarker.setLayoutY(h / 2);
         targetMarker.setVisible(false);
         getChildren().add(targetMarker);
+
+        if (model.isLightFlicker() && model.lightReachFeet() > 0) addFlickerGlow(w, h);
 
         Label label = new Label(model.getName());
         label.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE); // token pequeno (Miudo): o nome passa da borda em vez de cortar

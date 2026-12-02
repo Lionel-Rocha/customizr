@@ -29,6 +29,11 @@ public class Fog {
         return index().contains(key(col, row));
     }
 
+    /** As casas abertas ("col,linha"; na grade hexagonal "q,r"), so pra ler. */
+    public java.util.Set<String> revealedCells() {
+        return java.util.Collections.unmodifiableSet(index());
+    }
+
     public int revealedCount() {
         return index().size();
     }

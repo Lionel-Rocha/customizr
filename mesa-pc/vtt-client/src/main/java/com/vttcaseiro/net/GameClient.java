@@ -82,6 +82,10 @@ public class GameClient {
         default void onShopRequest(NetMessage.ShopRequest request) {
         }
 
+        /** Efeito visual de magia de alguem da mesa (inclusive meu, que volta do servidor). */
+        default void onMapEffect(com.vttcaseiro.model.MapEffect effect) {
+        }
+
         /** O mestre puxou a tela pra este ponto. */
         default void onMapPull(String player, double x, double y) {
             onMapPing(player, x, y);
@@ -771,6 +775,7 @@ public class GameClient {
                     else listener.onMapPing(msg.player, msg.x, msg.y);
                 }
             }
+            case "map_fx" -> { if (msg.effect != null && msg.effect.valid()) listener.onMapEffect(msg.effect); }
             case "pong" -> lastPongTime = System.currentTimeMillis();
             case "challenge" -> {
                 challenged = true;
@@ -902,6 +907,10 @@ public class GameClient {
 
     public void sendGmRequest(com.vttcaseiro.model.GmRequest request) {
         send(NetMessage.gmRequest(request));
+    }
+
+    public void sendMapEffect(com.vttcaseiro.model.MapEffect e) {
+        send(NetMessage.mapEffect(e));
     }
 
     public void sendAway(boolean on, String note) {

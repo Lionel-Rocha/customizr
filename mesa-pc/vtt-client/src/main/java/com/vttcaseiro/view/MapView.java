@@ -272,7 +272,7 @@ public class MapView extends Pane {
         visionLayer.setMouseTransparent(true);
         // Desenhos ficam embaixo dos tokens e da neblina (nao revelam area escondida).
         // A mascara de visao fica por cima dos tokens (esconde o que o jogador nao ve).
-        content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, lightLayer, auraLayer, tokenLayer, visionLayer,
+        content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, flickerLayer, lightLayer, auraLayer, tokenLayer, fxLayer, visionLayer,
                 fogCanvas, pinLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup);
         getChildren().add(content);
         setStyle("-fx-background-color: -c-bg;");
@@ -577,6 +577,10 @@ public class MapView extends Pane {
         }
 
         /** Retangulo arrastado com a ferramenta Zona. */
+        /** Retangulo arrastado com TOOL_PREFAB: guardar o que esta dentro como conjunto. */
+        default void prefabArea(double x, double y, double w, double h) {
+        }
+
         default void addZone(double x, double y, double w, double h) {
         }
 
@@ -594,6 +598,16 @@ public class MapView extends Pane {
     public static final String TOOL_LIGHT = "light";
     public static final String TOOL_WALL_ERASE = "wall-erase";
     public static final String TOOL_ZONE = "zone";
+    /** Conjunto pronto: arrastar um retangulo guarda o que esta dentro. */
+    public static final String TOOL_PREFAB = "prefab";
+    /** Conjunto pronto: cada clique carimba o conjunto escolhido ali. */
+    public static final String TOOL_STAMP = "stamp";
+    private java.util.function.BiConsumer<Double, Double> stampHandler;
+
+    /** O que fazer a cada clique com TOOL_STAMP (o canto de cima do conjunto, ja encaixado na grade). */
+    public void setStampHandler(java.util.function.BiConsumer<Double, Double> handler) {
+        this.stampHandler = handler;
+    }
 
     /** Zonas (armadilha, portal, dano, terreno, aviso): o mestre ve todas; o jogador so as visiveis. */
     private final javafx.scene.Group zoneLayer = new javafx.scene.Group();
@@ -729,7 +743,7 @@ public class MapView extends Pane {
         boolean zoneChanged = TOOL_ZONE.equals(tool) != TOOL_ZONE.equals(wallTool);
         this.wallTool = tool;
         if (zoneChanged) redrawZones();
-        if (zonePreview != null && !TOOL_ZONE.equals(tool)) {
+        if (zonePreview != null && !TOOL_ZONE.equals(tool) && !TOOL_PREFAB.equals(tool)) {
             content.getChildren().remove(zonePreview);
             zonePreview = null;
             wallStart = null;
@@ -985,9 +999,56 @@ public class MapView extends Pane {
         return menu;
     }
 
+    /** Brilhos que tremulam (luzes do mapa e tochas dos tokens): um relogio so pra todos. */
+    private final java.util.List<javafx.scene.Node> flickerNodes = new java.util.ArrayList<>();
+    private final javafx.scene.Group flickerLayer = new javafx.scene.Group();
+    private javafx.animation.AnimationTimer flickerTimer;
+    private long flickerLast;
+    private final java.util.Random flickerRandom = new java.util.Random();
+
+    private void refreshFlicker() {
+        if (flickerNodes.isEmpty()) {
+            if (flickerTimer != null) flickerTimer.stop();
+            return;
+        }
+        if (flickerTimer == null) {
+            flickerTimer = new javafx.animation.AnimationTimer() {
+                @Override public void handle(long now) {
+                    if (now - flickerLast < 90_000_000L) return; // ~11 vezes por segundo
+                    flickerLast = now;
+                    for (javafx.scene.Node n : flickerNodes) {
+                        n.setOpacity(0.6 + flickerRandom.nextDouble() * 0.4);
+                        double s = 0.96 + flickerRandom.nextDouble() * 0.08;
+                        n.setScaleX(s);
+                        n.setScaleY(s);
+                    }
+                }
+            };
+        }
+        flickerTimer.start();
+    }
+
+    /** Luzes fixas que tremulam: o brilho aparece pra todos (o icone, so pro mestre). */
+    private void redrawFlickerLights() {
+        flickerNodes.removeIf(n -> n.getParent() == flickerLayer);
+        flickerLayer.getChildren().clear();
+        for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
+            if (!l.isOn() || !l.isFlicker() || l.reachFeet() <= 0) continue;
+            double r = feetToPx(l.getBrightFeet() > 0 ? l.getBrightFeet() : l.reachFeet());
+            javafx.scene.shape.Circle glow = new javafx.scene.shape.Circle(l.getX(), l.getY(), Math.min(4000, r));
+            glow.setFill(new javafx.scene.paint.RadialGradient(0, 0, 0.5, 0.5, 0.5, true, javafx.scene.paint.CycleMethod.NO_CYCLE,
+                    new javafx.scene.paint.Stop(0, Color.web("#FFB347", 0.45)), new javafx.scene.paint.Stop(1, Color.web("#FF8C1A", 0))));
+            glow.setMouseTransparent(true);
+            flickerLayer.getChildren().add(glow);
+            flickerNodes.add(glow);
+        }
+        refreshFlicker();
+    }
+
     /** Luzes fixas: so o mestre ve o icone (arrasta pra mover; botao direito: acender, editar, tirar). */
     private void redrawLights(boolean gm) {
         lightLayer.getChildren().clear();
+        redrawFlickerLights();
         if (!gm) return;
         for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
             javafx.scene.shape.Circle glow = new javafx.scene.shape.Circle(l.getX(), l.getY(), 13,
@@ -1030,6 +1091,8 @@ public class MapView extends Pane {
                 javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
                 menu.getItems().addAll(
                         menuItem(l.isOn() ? "Apagar" : "Acender", () -> wallHandler.editLight(l, "Luz", x -> x.setOn(!x.isOn()))),
+                        menuItem(l.isFlicker() ? "Parar de tremular" : "Tremular (tocha, fogueira)",
+                                () -> wallHandler.editLight(l, "Luz", x -> x.setFlicker(!x.isFlicker()))),
                         menuItem("Editar...", () -> wallHandler.editLightDialog(l)),
                         menuItem("Tirar do mapa", () -> wallHandler.removeLight(l)));
                 menu.show(icon, e.getScreenX(), e.getScreenY());
@@ -1065,7 +1128,19 @@ public class MapView extends Pane {
     }
 
     private void startWall(Point2D p) {
-        if (TOOL_ZONE.equals(wallTool)) {
+        if (TOOL_STAMP.equals(wallTool)) {
+            if (stampHandler == null) return;
+            double x = p.getX(), y = p.getY();
+            com.vttcaseiro.model.GridSettings g = scene.getGrid();
+            double cell = g.getCellSize();
+            if (!g.isHex() && !g.isGridless() && cell > 1) { // encaixa o canto na casa clicada
+                x = Math.floor((x - g.getOffsetX()) / cell) * cell + g.getOffsetX();
+                y = Math.floor((y - g.getOffsetY()) / cell) * cell + g.getOffsetY();
+            }
+            stampHandler.accept(x, y);
+            return;
+        }
+        if (TOOL_ZONE.equals(wallTool) || TOOL_PREFAB.equals(wallTool)) {
             wallStart = snapWallPoint(p.getX(), p.getY());
             zonePreview = new javafx.scene.shape.Rectangle(wallStart[0], wallStart[1], 0, 0);
             zonePreview.setFill(Color.web("#E8A23E", 0.15));
@@ -1112,7 +1187,9 @@ public class MapView extends Pane {
             wallStart = null;
             double w = end[0] - start[0];
             double h = end[1] - start[1];
-            if (Math.abs(w) >= 10 && Math.abs(h) >= 10 && wallHandler != null) wallHandler.addZone(start[0], start[1], w, h);
+            if (Math.abs(w) < 10 || Math.abs(h) < 10 || wallHandler == null) return;
+            if (TOOL_PREFAB.equals(wallTool)) wallHandler.prefabArea(start[0], start[1], w, h);
+            else wallHandler.addZone(start[0], start[1], w, h);
             return;
         }
         double[] end = snapWallPoint(p.getX(), p.getY());
@@ -1251,6 +1328,20 @@ public class MapView extends Pane {
             for (int c = c0; c < c1; c++) {
                 for (int r = r0; r < r1; r++) {
                     if (visibleArea.contains((c + 0.5) * cellSize, (r + 0.5) * cellSize)) exploredCells.add(((long) c << 32) | r);
+                }
+            }
+        }
+        // "Neblina pela visao" guarda na cena o que o grupo ja viu: volta como explorado ao reabrir a mesa
+        if (!gm && !asPlayer && scene.isFogByVision() && scene.fogAt(viewFloor).isEnabled()) {
+            for (String cellKey : scene.fogAt(viewFloor).revealedCells()) {
+                int comma = cellKey.indexOf(',');
+                if (comma < 0) continue;
+                try {
+                    int a = Integer.parseInt(cellKey.substring(0, comma).strip());
+                    int b = Integer.parseInt(cellKey.substring(comma + 1).strip());
+                    exploredCells.add(scene.getGrid().isHex() ? hexKey(a, b) : ((long) a << 32) | b);
+                } catch (NumberFormatException ignored) {
+                    // casa estragada no arquivo: so pula
                 }
             }
         }
@@ -2110,6 +2201,97 @@ public class MapView extends Pane {
         requestFocus();
     }
 
+    private double[] lastArmedPoint;
+
+    /** Onde a ultima area de magia foi solta (pro efeito visual), e de onde ela saiu (cone/linha). */
+    public double[] lastArmedPoint() {
+        return lastArmedPoint;
+    }
+
+    public double[] lastArmedOrigin() {
+        return armedOrigin;
+    }
+
+    // ---------------- efeitos visuais de magia (abaixo da escuridao: quem nao ve o lugar nao ve o efeito)
+
+    private final javafx.scene.Group fxLayer = new javafx.scene.Group();
+
+    public void playEffect(com.vttcaseiro.model.MapEffect e) {
+        if (e == null || !e.valid() || scene.knownFloor(e.floor) != viewFloor) return;
+        Color c = Color.web(com.vttcaseiro.model.MapEffect.colorOf(e.damageType));
+        javafx.scene.Group g = new javafx.scene.Group();
+        g.setMouseTransparent(true);
+        fxLayer.getChildren().add(g);
+        javafx.animation.Animation anim;
+        if (com.vttcaseiro.model.MapEffect.BOLT.equals(e.kind)) {
+            javafx.scene.shape.Line beam = new javafx.scene.shape.Line(e.fromX, e.fromY, e.fromX, e.fromY);
+            beam.setStroke(c);
+            beam.setStrokeWidth(5);
+            beam.setStrokeLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
+            beam.setEffect(new javafx.scene.effect.DropShadow(16, c));
+            javafx.scene.shape.Circle hit = burstCircle(e.x, e.y, Math.max(20, e.radius), c);
+            hit.setScaleX(0.1);
+            hit.setScaleY(0.1);
+            g.getChildren().addAll(beam, hit);
+            javafx.animation.Timeline travel = new javafx.animation.Timeline(
+                    new javafx.animation.KeyFrame(javafx.util.Duration.millis(260),
+                            new javafx.animation.KeyValue(beam.endXProperty(), e.x),
+                            new javafx.animation.KeyValue(beam.endYProperty(), e.y)));
+            javafx.animation.ParallelTransition boom = burstAnimation(hit, 0.1);
+            javafx.animation.FadeTransition fadeBeam = new javafx.animation.FadeTransition(javafx.util.Duration.millis(450), beam);
+            fadeBeam.setToValue(0);
+            anim = new javafx.animation.SequentialTransition(travel, new javafx.animation.ParallelTransition(boom, fadeBeam));
+        } else if (com.vttcaseiro.model.MapEffect.GLOW.equals(e.kind)) {
+            javafx.scene.shape.Circle glow = burstCircle(e.x, e.y, e.radius, c);
+            glow.setOpacity(0);
+            g.getChildren().add(glow);
+            javafx.animation.FadeTransition in = new javafx.animation.FadeTransition(javafx.util.Duration.millis(300), glow);
+            in.setToValue(1);
+            javafx.animation.FadeTransition out = new javafx.animation.FadeTransition(javafx.util.Duration.millis(700), glow);
+            out.setToValue(0);
+            javafx.animation.ScaleTransition grow = new javafx.animation.ScaleTransition(javafx.util.Duration.millis(1000), glow);
+            grow.setFromX(0.7);
+            grow.setFromY(0.7);
+            grow.setToX(1.15);
+            grow.setToY(1.15);
+            anim = new javafx.animation.ParallelTransition(grow, new javafx.animation.SequentialTransition(in, out));
+        } else {
+            javafx.scene.shape.Circle ball = burstCircle(e.x, e.y, e.radius, c);
+            javafx.scene.shape.Circle ring = new javafx.scene.shape.Circle(e.x, e.y, e.radius);
+            ring.setFill(Color.TRANSPARENT);
+            ring.setStroke(c);
+            ring.setStrokeWidth(4);
+            g.getChildren().addAll(ball, ring);
+            anim = new javafx.animation.ParallelTransition(burstAnimation(ball, 0.15), burstAnimation(ring, 0.3));
+        }
+        anim.setOnFinished(ev -> fxLayer.getChildren().remove(g));
+        anim.play();
+    }
+
+    private static javafx.scene.shape.Circle burstCircle(double x, double y, double r, Color c) {
+        javafx.scene.shape.Circle ball = new javafx.scene.shape.Circle(x, y, r);
+        ball.setFill(new javafx.scene.paint.RadialGradient(0, 0, 0.5, 0.5, 0.5, true, javafx.scene.paint.CycleMethod.NO_CYCLE,
+                new javafx.scene.paint.Stop(0, Color.WHITE.interpolate(c, 0.4)),
+                new javafx.scene.paint.Stop(0.55, Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0.75)),
+                new javafx.scene.paint.Stop(1, Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0))));
+        ball.setMouseTransparent(true);
+        return ball;
+    }
+
+    /** Cresce depressa e some. */
+    private static javafx.animation.ParallelTransition burstAnimation(javafx.scene.Node n, double from) {
+        javafx.animation.ScaleTransition grow = new javafx.animation.ScaleTransition(javafx.util.Duration.millis(380), n);
+        grow.setFromX(from);
+        grow.setFromY(from);
+        grow.setToX(1);
+        grow.setToY(1);
+        javafx.animation.FadeTransition fade = new javafx.animation.FadeTransition(javafx.util.Duration.millis(520), n);
+        fade.setDelay(javafx.util.Duration.millis(300));
+        fade.setFromValue(1);
+        fade.setToValue(0);
+        return new javafx.animation.ParallelTransition(grow, fade);
+    }
+
     public boolean isAreaArmed() {
         return armedShape != null;
     }
@@ -2171,6 +2353,7 @@ public class MapView extends Pane {
                 if (e.getButton() == MouseButton.PRIMARY) {
                     drawArmed(p.getX(), p.getY());
                     java.util.List<TokenModel> inside = tokensInTemplate();
+                    lastArmedPoint = new double[]{p.getX(), p.getY()};
                     var done = armedDone;
                     disarmArea();
                     if (done != null) done.accept(inside);
@@ -2777,6 +2960,7 @@ public class MapView extends Pane {
     public void rebuildTokens() {
         closeActionRing(); // o token pode ter mudado de lugar
         tokenLayer.getChildren().clear();
+        flickerNodes.removeIf(n -> n.getParent() != flickerLayer); // as tochas dos tokens voltam com eles
         drawAuras();
         updateEmptyStateVisibility();
         redrawFog();
@@ -2791,6 +2975,12 @@ public class MapView extends Pane {
             node.setDraggable(canControl);
             node.setSelected(token == selectedToken || selectedIds.contains(token.getId()));
             node.setTargeted(targetIds.contains(token.getId()));
+            if (node.getFlickerGlow() != null) {
+                flickerNodes.add(node.getFlickerGlow());
+                refreshFlicker();
+            }
+            com.vttcaseiro.model.Encounter fight = scene.getEncounter();
+            node.setTurn(fight != null && fight.isActive() && token.getId() != null && token.getId().equals(fight.getCurrentTokenId()));
             node.setMoveGuard(this::allowMove);
             node.setDragProgress(this::onTokenDragProgress);
             node.setOnMoved(tokenMoveListener);
@@ -2967,6 +3157,9 @@ public class MapView extends Pane {
         grid.addRow(row++, new Label("Visão verdadeira (pés)"), truesight);
         grid.addRow(row++, new Label("Luz plena que carrega (pés)"), bright, preset);
         grid.addRow(row++, new Label("Penumbra além dela (pés)"), dim);
+        javafx.scene.control.CheckBox flicker = new javafx.scene.control.CheckBox("A luz tremula (tocha, vela)");
+        flicker.setSelected(token.isLightFlicker());
+        grid.add(flicker, 1, row++, 2, 1);
         Label help = new Label("Visão no escuro: na penumbra vê como luz plena; na escuridão, como penumbra. "
                 + "Às cegas e verdadeira: vê no alcance mesmo no escuro (parede bloqueia). "
                 + "Sísmico: sente quem está no chão (altura 0), até atrás de parede.");
@@ -2985,6 +3178,7 @@ public class MapView extends Pane {
                     t.setTruesightFeet(truesight.getValue());
                     t.setLightFeet(bright.getValue());
                     t.setDimLightFeet(dim.getValue());
+                    t.setLightFlicker(flicker.isSelected());
                 }));
     }
 

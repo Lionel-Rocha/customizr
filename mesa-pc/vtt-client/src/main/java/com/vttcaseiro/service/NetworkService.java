@@ -131,6 +131,9 @@ public class NetworkService {
         default void onMapPing(String player, double x, double y) {
         }
 
+        default void onMapEffect(com.vttcaseiro.model.MapEffect effect) {
+        }
+
         default void onGmRequest(String player, com.vttcaseiro.model.GmRequest request) {
         }
 
@@ -795,6 +798,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onMapEffect(com.vttcaseiro.model.MapEffect effect) {
+                listener.onMapEffect(effect);
+            }
+
+            @Override
             public void onGmRequest(String player, com.vttcaseiro.model.GmRequest request) {
                 listener.onGmRequest(player, request);
             }
@@ -1310,6 +1318,10 @@ public class NetworkService {
     }
 
     private volatile java.util.Map<String, String> awayByName = java.util.Map.of();
+
+    public void sendMapEffect(com.vttcaseiro.model.MapEffect e) {
+        if (client != null) client.sendMapEffect(e);
+    }
 
     public void sendAway(boolean on, String note) {
         if (client != null) client.sendAway(on, note);

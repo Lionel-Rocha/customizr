@@ -1365,6 +1365,41 @@ public class TableService {
     // Luzes fixas no mapa (so o mestre mexe; viajam junto com as paredes)
     // ------------------------------------------------------------------
 
+    /** Carimba um conjunto pronto (ja com ids e posicoes novas): tudo entra junto e vai pros outros uma vez so. */
+    public boolean addPrefab(com.vttcaseiro.model.Prefab p) {
+        if (p == null || !requireGm("coloca conjuntos")) return false;
+        SceneModel s = scene();
+        if (s.getWalls().size() + p.getWalls().size() > SceneModel.MAX_WALLS
+                || s.getLights().size() + p.getLights().size() > SceneModel.MAX_LIGHTS
+                || s.getObjects().size() + p.getObjects().size() > SceneModel.MAX_OBJECTS) {
+            port.error("O conjunto não cabe: a cena já tem paredes, luzes ou objetos demais.");
+            return false;
+        }
+        boolean walls = false, objects = false;
+        for (com.vttcaseiro.model.Wall w : p.getWalls()) {
+            if (w.length() < 2) continue;
+            s.getWalls().add(w);
+            walls = true;
+        }
+        for (com.vttcaseiro.model.MapLight l : p.getLights()) {
+            l.sanitize();
+            s.getLights().add(l);
+            walls = true;
+        }
+        for (com.vttcaseiro.model.MapObject o : p.getObjects()) {
+            o.sanitize();
+            if (o.getAssetId() == null) continue;
+            s.getObjects().add(o);
+            objects = true;
+        }
+        if (walls) {
+            publishWalls();
+            revealFogByVision();
+        }
+        if (objects) publishObjects();
+        return walls || objects;
+    }
+
     public boolean addLight(com.vttcaseiro.model.MapLight light) {
         if (light == null || !requireGm("põe luzes no mapa")) return false;
         if (scene().getLights().size() >= SceneModel.MAX_LIGHTS) {

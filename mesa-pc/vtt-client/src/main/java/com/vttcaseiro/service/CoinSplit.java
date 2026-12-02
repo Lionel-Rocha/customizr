@@ -15,6 +15,11 @@ public final class CoinSplit {
 
     /** @return "12 po e 5 pp pra cada um; sobrou 1 po no baú" (ou vazio se nao tinha o que dividir) */
     public static String split(Money from, List<Money> to) {
+        return split(from, to, null, null);
+    }
+
+    /** Igual, mas a sobra que nao divide vai pra {@code rest}, de nome {@code restName} (null = fica no bau). */
+    public static String split(Money from, List<Money> to, Money rest, String restName) {
         if (from == null || to == null || to.isEmpty()) return "";
         List<String> each = new ArrayList<>();
         List<String> left = new ArrayList<>();
@@ -26,10 +31,18 @@ public final class CoinSplit {
                 from.subtract(c, share * to.size());
                 each.add(share + " " + abbrev(c));
             }
-            if (from.get(c) > 0) left.add(from.get(c) + " " + abbrev(c));
+            if (from.get(c) > 0) {
+                left.add(from.get(c) + " " + abbrev(c));
+                if (rest != null) {
+                    rest.add(c, from.get(c));
+                    from.subtract(c, from.get(c));
+                }
+            }
         }
-        if (each.isEmpty()) return "";
-        return String.join(", ", each) + " pra cada um" + (left.isEmpty() ? "" : "; ficou no baú: " + String.join(", ", left));
+        if (each.isEmpty() && (rest == null || left.isEmpty())) return "";
+        String shares = each.isEmpty() ? "nada pra cada um" : String.join(", ", each) + " pra cada um";
+        return shares + (left.isEmpty() ? "" : (rest == null ? "; ficou no baú: " : "; a sobra (") + String.join(", ", left)
+                + (rest == null ? "" : ") foi pra " + (restName == null ? "quem você escolheu" : restName)));
     }
 
     /** "30 po, 5 pp" (ou "nenhuma"). */

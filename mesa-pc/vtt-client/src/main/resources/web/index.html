@@ -389,7 +389,7 @@ function prove(password, challenge) {
 const $ = id => document.getElementById(id);
 const S = {
   ws: null, me: { id: null, name: '' }, password: '', joined: false,
-  scene: null, sheets: {}, handouts: {}, groupNotes: {}, shops: [], shopSel: null, encounter: null, players: [],
+  scene: null, sheets: {}, handouts: {}, groupNotes: {}, shops: [], shopSel: null, encounter: null, players: [], fx: [],
   images: {}, view: { zoom: 1, tx: 40, ty: 40, init: false },
   drag: null, pan: null, pointers: new Map(), pinch: null, pingMode: false, pings: [],
   selectedSheet: null, rollMode: 'normal', dirty: true, selectedHandout: null,
@@ -501,6 +501,9 @@ function handle(m) {
     case 'drawing_add': if (S.scene) { S.scene.drawings = (S.scene.drawings || []).filter(d => d.id !== m.drawing.id); S.scene.drawings.push(m.drawing); markDirty(); } break;
     case 'drawing_remove': if (S.scene) { S.scene.drawings = (S.scene.drawings || []).filter(d => d.id !== m.text); markDirty(); } break;
     case 'drawing_clear': if (S.scene) { S.scene.drawings = (S.scene.drawings || []).filter(d => m.text && d.ownerId !== m.text); markDirty(); } break;
+    case 'map_fx': // efeito visual de magia (so enfeite)
+      if (m.effect && (m.effect.floor || 0) === viewFloor()) { S.fx.push(Object.assign({ t0: performance.now() }, m.effect)); markDirty(); }
+      break;
     case 'map_ping':
       S.pings.push({ x: m.x, y: m.y, who: m.player, t0: performance.now() });
       if (m.pull) { slideTo(m.x, m.y, null); toast((m.player || 'O mestre') + ' chamou sua atenção'); }
@@ -889,11 +892,22 @@ function image(scene, assetId, data) {
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
+function fxColor(t) {
+  return ({ fire: '#FF7A1A', cold: '#7FD8FF', lightning: '#FFF06A', thunder: '#B0C4FF', acid: '#8EE000', poison: '#4CAF50',
+    necrotic: '#8E5BC9', radiant: '#FFE9A8', force: '#D46BFF', psychic: '#FF6BD6', healing: '#5CE07A' })[(t || '').toLowerCase()] || '#E8A23E';
+}
+function fxBall(x, y, r, col, alpha) {
+  if (r <= 0 || alpha <= 0) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.55, col); g.addColorStop(1, col + '00');
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
 function render(now) {
   requestAnimationFrame(render);
   S.pings = S.pings.filter(p => now - p.t0 < 2500);
+  S.fx = S.fx.filter(f => now - f.t0 < 1100);
   const weather = S.scene && S.scene.weather;
-  if (!S.dirty && S.pings.length === 0 && !weather) return;
+  if (!S.dirty && S.pings.length === 0 && S.fx.length === 0 && !weather) return;
   S.dirty = false;
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -976,6 +990,9 @@ function render(now) {
   if (vis) {
     if (S.exploredScene !== sc.name) { S.exploredBy = {}; S.exploredScene = sc.name; }
     S.explored = S.exploredBy[floorNow] = S.exploredBy[floorNow] || new Set();
+    // "Neblina pela visao" guarda na cena o que o grupo ja viu: volta como explorado
+    const kept = floorNow === 0 ? sc.fog : (sc.floorFogs || []).find(f => f.floor === floorNow);
+    if (sc.fogByVision && kept && kept.enabled) for (const k of (kept.revealed || [])) S.explored.add(k);
     if (g.type === 'hex') {
       for (const [q, r] of hexesCovering(g, worldW, worldH)) { const [hx, hy] = hexCenter(g, q, r); if (canSee(vis, hx, hy)) S.explored.add(q + ',' + r); }
     } else for (let col = 0; col * c < worldW; col++) for (let row = 0; row * c < worldH; row++) {
@@ -990,6 +1007,10 @@ function render(now) {
     const x = (S.drag && S.drag.t === t) ? S.drag.x : t.x, y = (S.drag && S.drag.t === t) ? S.drag.y : t.y;
     const w = c * (t.widthCells || 1), h = c * (t.heightCells || 1);
     const img = image(sc, t.imageAssetId, t.imageData);
+    if (S.encounter && S.encounter.active && S.encounter.currentTokenId === t.id) { // a vez dele: anel dourado
+      ctx.save(); ctx.strokeStyle = '#F2C14E'; ctx.lineWidth = 4; ctx.shadowColor = '#F2C14E'; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, Math.max(w, h) / 2 + 7, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
     ctx.save();
     if ((t.conditions || []).includes('UNCONSCIOUS')) ctx.globalAlpha = 0.55;
     if ((t.conditions || []).includes('INVISIBLE')) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.45);
@@ -1140,6 +1161,23 @@ function render(now) {
       ctx.font = 'bold 12px Segoe UI'; ctx.textAlign = 'center'; const tw = ctx.measureText(label).width + 14;
       ctx.fillStyle = '#1B1411d9'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-tw / 2, 20, tw, 19, 6) : ctx.rect(-tw / 2, 20, tw, 19); ctx.fill();
       ctx.fillStyle = '#F6E9D3'; ctx.textBaseline = 'middle'; ctx.fillText(label, 0, 30); ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+  }
+  // Efeitos de magia: so onde eu enxergo
+  for (const f of S.fx) {
+    if (S.lastVision && !canSee(S.lastVision, f.x, f.y)) continue;
+    const a = (now - f.t0) / 1100, col = fxColor(f.damageType);
+    ctx.save();
+    if (f.kind === 'bolt') {
+      const k = Math.min(1, a / 0.25), ex = f.fromX + (f.x - f.fromX) * k, ey = f.fromY + (f.y - f.fromY) * k;
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, a - 0.3) / 0.7); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.shadowColor = col; ctx.shadowBlur = 16; ctx.beginPath(); ctx.moveTo(f.fromX, f.fromY); ctx.lineTo(ex, ey); ctx.stroke();
+      if (a > 0.25) fxBall(f.x, f.y, Math.max(20, f.radius) * Math.min(1, (a - 0.25) / 0.3), col, 1 - (a - 0.25) / 0.75);
+    } else if (f.kind === 'glow') {
+      fxBall(f.x, f.y, f.radius * (0.7 + 0.45 * a), col, a < 0.3 ? a / 0.3 : 1 - (a - 0.3) / 0.7);
+    } else {
+      fxBall(f.x, f.y, f.radius * Math.min(1, 0.15 + a / 0.35), col, a < 0.3 ? 1 : 1 - (a - 0.3) / 0.7);
     }
     ctx.restore();
   }

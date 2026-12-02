@@ -503,6 +503,16 @@ public class NetMessage {
     }
 
     /** "Olha aqui!" no mapa: um circulo pulsante que todo mundo ve. */
+    /** "map_fx": efeito visual de magia (so enfeite). */
+    public com.vttcaseiro.model.MapEffect effect;
+
+    public static NetMessage mapEffect(com.vttcaseiro.model.MapEffect e) {
+        NetMessage m = new NetMessage();
+        m.type = "map_fx";
+        m.effect = e;
+        return m;
+    }
+
     public static NetMessage mapPing(double x, double y) {
         NetMessage m = new NetMessage();
         m.type = "map_ping";

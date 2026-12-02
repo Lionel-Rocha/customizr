@@ -33,6 +33,15 @@ public class MapLight implements OnFloor {
         setDimFeet(dimFeet);
     }
 
+    /** Copia com id novo, deslocada, no andar dado (conjuntos prontos). */
+    public MapLight copyAt(double dx, double dy, int toFloor) {
+        MapLight l = new MapLight(getName(), x + dx, y + dy, brightFeet, dimFeet);
+        l.on = on;
+        l.flicker = flicker;
+        l.setFloor(toFloor);
+        return l;
+    }
+
     public String getId() { return id; }
     public String getName() { return name == null ? "Luz" : name; }
     public void setName(String name) {
@@ -51,6 +60,12 @@ public class MapLight implements OnFloor {
     public void setDimFeet(int feet) { this.dimFeet = Math.max(0, Math.min(MAX_FEET, feet)); }
     public boolean isOn() { return on; }
     public void setOn(boolean on) { this.on = on; }
+
+    /** Tremula (tocha, fogueira, vela): so o brilho na tela oscila; o alcance da luz nao muda. */
+    private boolean flicker;
+
+    public boolean isFlicker() { return flicker; }
+    public void setFlicker(boolean flicker) { this.flicker = flicker; }
 
     /** Alcance total (plena + penumbra). */
     public int reachFeet() { return brightFeet + dimFeet; }

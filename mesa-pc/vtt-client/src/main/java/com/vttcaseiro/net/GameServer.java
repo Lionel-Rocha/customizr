@@ -458,6 +458,12 @@ public class GameServer {
             try {
             switch (msg.type) {
                 case "away" -> setAway(from, Boolean.TRUE.equals(msg.away), msg.text);
+                case "map_fx" -> {
+                    if (msg.effect != null && msg.effect.valid()) {
+                        msg.player = from.getSession() == null ? null : from.getSession().playerName();
+                        broadcast(msg);
+                    }
+                }
                 case "move_token" -> {
                     Optional<TokenModel> token = findToken(msg.tokenId);
                     if (token.isEmpty()) {
@@ -1543,7 +1549,7 @@ public class GameServer {
     /** Mensagens que mostram o que tem na cena (nao vao pro jogador enquanto ela esta escondida). */
     private static final java.util.Set<String> SCENE_TYPES = java.util.Set.of("move_token", "add_token", "update_token",
             "remove_token", "objects_sync", "pins_sync", "walls_sync", "door_toggle", "drawing_add", "drawing_remove",
-            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock");
+            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx");
 
     /** Este cliente esta atras da cortina (cena escondida e ele nao e o mestre)? */
     private boolean curtain(ClientHandler c) {
