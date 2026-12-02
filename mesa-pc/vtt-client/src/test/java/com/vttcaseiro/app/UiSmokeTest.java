@@ -353,10 +353,12 @@ class UiSmokeTest {
                 assertEquals("Teste", sp.nowPlaying("music"));
                 sp.stopAll();
                 assertNull(sp.nowPlaying("music"));
-                // Dados animados: aparecem no mapa numa rolagem local.
+                // Dados animados: aparecem no mapa, ou na janela que esta na frente (uma ficha, por exemplo).
                 call(main, "onRollDice", new Class<?>[]{String.class}, "3d6");
                 com.vttcaseiro.view.DiceAnimator anim = (com.vttcaseiro.view.DiceAnimator) field(main, "diceAnimator");
-                assertEquals(3, anim.getChildren().size(), "3 dados animando");
+                com.vttcaseiro.view.DiceAnimator floating = (com.vttcaseiro.view.DiceAnimator) field(main, "popupDice");
+                int animating = anim.getChildren().size() + (floating == null ? 0 : floating.getChildren().size());
+                assertEquals(3, animating, "3 dados animando");
 
                 // Ficha de monstro abre pelo token.
                 actions.openSheet(goblin);

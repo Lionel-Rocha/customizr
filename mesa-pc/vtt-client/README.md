@@ -692,6 +692,14 @@ O que os tokens dos jogadores ja viram fica em penumbra (o mapa aparece, os toke
 ligada, isso fica guardado na cena: reabrindo a mesa ou voltando pra cena, o explorado continua (programa e navegador).
 Sem essa opcao, o explorado vale so ate fechar.
 
+### Dados 3D
+
+Cada rolagem mostra os dados rolando em 3D (d4, d6, d8, d10, d12 e d20 com o formato de cada um) e parando no valor que
+saiu; o 20 natural brilha verde, o 1 vermelho e o dado descartado (vantagem/desvantagem) fica apagado. Aparecem no mapa,
+ou por cima da janela onde voce rolou (a ficha, por exemplo). Aba **Som > Dados** (so nesta maquina): ligar/desligar,
+**3D ou chapado** (computador sem 3D fica chapado), **cor** (vermelho, azul, verde, roxo, preto, branco, dourado ou a **cor
+do jogador**, cada um com a sua), **tamanho**, **embaixo ou no meio**, mostrar ou nao as rolagens dos outros, e **Testar**.
+
 ### Efeitos visuais de magia
 
 Lancar uma magia pela ficha mostra um efeito no mapa pra todos (programa e navegador), na cor do tipo de dano: **explosao**

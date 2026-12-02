@@ -9913,12 +9913,66 @@ public class Main extends Application {
         }
         CheckBox mute = new CheckBox("Silenciar tudo");
         mute.setOnAction(e -> soundPlayer.setMuted(mute.isSelected()));
-        CheckBox dice = new CheckBox("Dados animados no mapa");
+        CheckBox dice = new CheckBox("Dados animados");
         dice.setSelected(AppSettings.getBool("dice.animated", true));
         dice.setOnAction(e -> AppSettings.setBool("dice.animated", dice.isSelected()));
         box.getChildren().addAll(gmBox, sectionLabel("Tocando agora"), playing, sectionLabel("Volume (só nesta máquina)"),
-                volumes, mute, dice);
+                volumes, mute, sectionLabel("Dados (só nesta máquina)"), dice, buildDiceOptions());
         return new Tab("Som", wrapInScroll(box));
+    }
+
+    /** Aba Som > Dados: estilo, cor, tamanho, onde aparecem, os dos outros e um botao de testar. */
+    private javafx.scene.Node buildDiceOptions() {
+        ComboBox<String> style = new ComboBox<>(FXCollections.observableArrayList("3D", "Chapado"));
+        style.setValue("plano".equals(AppSettings.getString("dice.style", "3d")) ? "Chapado" : "3D");
+        if (!com.vttcaseiro.view.DiceAnimator.supports3d()) {
+            style.setValue("Chapado");
+            style.setDisable(true);
+            style.setTooltip(new Tooltip("Este computador não desenha 3D: os dados ficam chapados."));
+        }
+        style.setOnAction(e -> AppSettings.setString("dice.style", "Chapado".equals(style.getValue()) ? "plano" : "3d"));
+        ComboBox<String> color = new ComboBox<>();
+        String saved = AppSettings.getString("dice.color", "#7A1F1F");
+        for (String[] c : DICE_COLORS) {
+            color.getItems().add(c[0]);
+            if (c[1].equalsIgnoreCase(saved)) color.setValue(c[0]);
+        }
+        if (color.getValue() == null) color.setValue(DICE_COLORS[0][0]);
+        color.setOnAction(e -> {
+            for (String[] c : DICE_COLORS) if (c[0].equals(color.getValue())) AppSettings.setString("dice.color", c[1]);
+        });
+        ComboBox<String> size = new ComboBox<>(FXCollections.observableArrayList("Pequeno", "Médio", "Grande"));
+        size.setValue(switch (AppSettings.getString("dice.size", "m")) { case "p" -> "Pequeno"; case "g" -> "Grande"; default -> "Médio"; });
+        size.setOnAction(e -> AppSettings.setString("dice.size", switch (size.getValue()) { case "Pequeno" -> "p"; case "Grande" -> "g"; default -> "m"; }));
+        ComboBox<String> where = new ComboBox<>(FXCollections.observableArrayList("Embaixo", "No meio"));
+        where.setValue("centro".equals(AppSettings.getString("dice.position", "baixo")) ? "No meio" : "Embaixo");
+        where.setOnAction(e -> AppSettings.setString("dice.position", "No meio".equals(where.getValue()) ? "centro" : "baixo"));
+        CheckBox others = new CheckBox("Mostrar também as rolagens dos outros");
+        others.setSelected(AppSettings.getBool("dice.others", true));
+        others.setOnAction(e -> AppSettings.setBool("dice.others", others.isSelected()));
+        Button test = new Button("Testar");
+        test.setTooltip(new Tooltip("Rola de mentira (só a animação, nada vai pro chat)"));
+        test.setOnAction(e -> {
+            int d20 = 1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(20);
+            int d6 = 1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(6);
+            int d8 = 1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(8);
+            boolean was = AppSettings.getBool("dice.animated", true);
+            AppSettings.setBool("dice.animated", true);
+            animateDice("1d20[" + d20 + "] + 1d6[" + d6 + "] + 1d8[" + d8 + "]", networkService.getPlayerName());
+            AppSettings.setBool("dice.animated", was);
+        });
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(8);
+        grid.setVgap(6);
+        grid.addRow(0, new Label("Estilo"), style);
+        grid.addRow(1, new Label("Cor"), color);
+        grid.addRow(2, new Label("Tamanho"), size);
+        grid.addRow(3, new Label("Onde aparecem"), where);
+        Label hint = new Label("Aparecem no mapa ou na janela onde você rolou (a ficha, por exemplo). \"Cor do jogador\": cada um "
+                + "com a sua cor.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        return new VBox(6, grid, others, test, hint);
     }
 
     // ---------------- NPC rapido ----------------
@@ -13690,8 +13744,57 @@ public class Main extends Application {
 
     /** Dados rolando por cima do mapa (pode desligar na aba Som). */
     private void animateDice(String detail) {
+        animateDice(detail, networkService.getPlayerName());
+    }
+
+    /** Cores que da pra escolher pros dados (nome -> hex); "Cor do jogador" usa a cor de quem rolou. */
+    static final String[][] DICE_COLORS = {{"Vermelho", "#7A1F1F"}, {"Azul", "#1F3F7A"}, {"Verde", "#1F5A35"},
+            {"Roxo", "#4E2A7A"}, {"Preto", "#1E1E22"}, {"Branco", "#E8E4DA"}, {"Dourado", "#B8862B"}, {"Cor do jogador", "jogador"}};
+
+    /** Como os dados aparecem nesta maquina (aba Som > Dados). */
+    com.vttcaseiro.view.DiceAnimator.Look diceLook(String player) {
+        String color = AppSettings.getString("dice.color", "#7A1F1F");
+        if ("jogador".equals(color)) color = playerColor(player == null ? "" : player);
+        double size = switch (AppSettings.getString("dice.size", "m")) {
+            case "p" -> 60;
+            case "g" -> 110;
+            default -> 80;
+        };
+        return new com.vttcaseiro.view.DiceAnimator.Look(!"plano".equals(AppSettings.getString("dice.style", "3d")), color, size);
+    }
+
+    private javafx.stage.Popup dicePopup;
+    private com.vttcaseiro.view.DiceAnimator popupDice;
+
+    /** Dados rolando: na janela onde a rolagem foi feita (ficha aberta por cima, por exemplo) ou no mapa. */
+    private void animateDice(String detail, String player) {
         if (diceAnimator == null || !AppSettings.getBool("dice.animated", true)) return;
-        diceAnimator.show(com.vttcaseiro.view.DiceAnimator.parse(detail), false, false);
+        boolean mine = player == null || player.equals(networkService.getPlayerName());
+        if (!mine && !AppSettings.getBool("dice.others", true)) return;
+        List<com.vttcaseiro.view.DiceAnimator.Die> dice = com.vttcaseiro.view.DiceAnimator.parse(detail);
+        if (dice.isEmpty()) return;
+        com.vttcaseiro.view.DiceAnimator.Look look = diceLook(player);
+        javafx.stage.Window focused = javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isFocused)
+                .findFirst().orElse(null);
+        if (focused != null && focused != stage && focused.isShowing() && focused instanceof Stage) {
+            if (dicePopup == null) {
+                popupDice = new com.vttcaseiro.view.DiceAnimator();
+                dicePopup = new javafx.stage.Popup();
+                dicePopup.getContent().add(popupDice);
+                popupDice.setOnFinished(() -> dicePopup.hide());
+            }
+            popupDice.setLook(look);
+            popupDice.show(dice, false, false);
+            double w = dice.size() * (look.size() + 10);
+            boolean center = "centro".equals(AppSettings.getString("dice.position", "baixo"));
+            dicePopup.show(focused, focused.getX() + (focused.getWidth() - w) / 2,
+                    focused.getY() + (center ? (focused.getHeight() - look.size()) / 2 : focused.getHeight() - look.size() - 70));
+            return;
+        }
+        diceAnimator.setLook(look);
+        StackPane.setAlignment(diceAnimator, "centro".equals(AppSettings.getString("dice.position", "baixo")) ? Pos.CENTER : Pos.BOTTOM_CENTER);
+        diceAnimator.setMaxHeight(look.size() + 40);
+        diceAnimator.show(dice, false, false);
     }
 
     private void addLocalRoll(String label, RollResult result, boolean hidden) {
@@ -14632,7 +14735,7 @@ public class Main extends Application {
                                      Integer naturalD20, boolean hidden) {
             String text = label == null || label.isBlank() ? detail : label + ": " + detail;
             onTable(() -> {
-                animateDice(detail);
+                animateDice(detail, player);
                 logEntries.add(hidden
                         ? LogEntry.hiddenRoll(player, text, total, naturalD20)
                         : LogEntry.roll(player, text, total, naturalD20));
