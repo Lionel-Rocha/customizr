@@ -470,6 +470,19 @@ Botao direito num token (so o mestre):
 - A aparencia original fica so com o mestre (na Campanha), pra um disfarce nao ser descoberto. Quem controla o token ve a
   ficha e os ataques da forma se o monstro estiver visivel aos jogadores.
 
+### Quem controla um token
+
+So o mestre, numa mesa em rede: botao direito no token (ou no nome dele na lista de iniciativa) > **Dar controle a...**.
+A lista mostra quem e o dono agora. Opcoes:
+
+- **ninguem (so o mestre)**;
+- **um jogador**: ele move e mexe no token, e a ficha ligada passa pra ele;
+- **todos os jogadores**: qualquer jogador (no programa ou no navegador) move e mexe, bom pra carroca, barco ou bau. A
+  ficha ligada continua com quem ja era dono, ninguem enxerga pelos olhos do token, espectador nao mexe e so o mestre tira
+  do mapa.
+
+So aparecem os jogadores conectados agora (o programa so conhece quem ja entrou na mesa).
+
 ### Token que segue outro
 
 Botao direito num token seu > **Seguir outro token...**: familiar, montaria, carroca ou escolta passa a andar junto. Quando

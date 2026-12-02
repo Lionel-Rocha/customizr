@@ -153,6 +153,11 @@ public class TokenModel implements OnFloor {
     public Integer getMaxHp() { return maxHp; }
     public void setMaxHp(Integer maxHp) { this.maxHp = maxHp; }
 
+    /** Dono "todos": qualquer jogador move e mexe (carroca, barco, bau). Nao da a visao do token pra ninguem. */
+    public static final String EVERYONE = "*";
+
+    public boolean isForEveryone() { return EVERYONE.equals(ownerId); }
+
     public String getOwnerId() { return ownerId; }
     public void setOwnerId(String ownerId) { this.ownerId = ownerId; }
 

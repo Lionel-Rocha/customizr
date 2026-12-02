@@ -119,6 +119,12 @@ class ClientHandler implements Runnable {
         return session != null && session.owns(tokenOwnerId);
     }
 
+    /** Pode mover e mexer no token: dono, mestre, ou o token e de todos (espectador nao). */
+    boolean mayHandle(String tokenOwnerId) {
+        return ownsToken(tokenOwnerId)
+                || (session != null && !session.spectator() && com.vttcaseiro.model.TokenModel.EVERYONE.equals(tokenOwnerId));
+    }
+
     /** Codifica e poe na fila (nao bloqueia). */
     void send(NetMessage message) {
         sendEncoded(NetCodec.encode(message));

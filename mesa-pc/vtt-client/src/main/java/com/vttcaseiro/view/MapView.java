@@ -1173,9 +1173,11 @@ public class MapView extends Pane {
         }
         java.util.List<TokenModel> viewers = new java.util.ArrayList<>();
         for (TokenModel t : here(scene.getTokens())) {
-            boolean mine = playerScreen ? (t.getCharacterSheetId() != null || t.getOwnerId() != null)
+            // token de todos: qualquer um move, mas ninguem enxerga pelos olhos dele
+            boolean owned = t.getCharacterSheetId() != null || (t.getOwnerId() != null && !t.isForEveryone());
+            boolean mine = playerScreen ? owned
                     : asPlayer ? perspectiveIds.contains(t.getId())
-                    : gm ? (t.getCharacterSheetId() != null || t.getOwnerId() != null) : tokenActions.canControl(t);
+                    : gm ? owned : tokenActions.canControl(t) && (!t.isForEveryone() || t.getCharacterSheetId() != null);
             if (mine) viewers.add(t);
         }
         // Luz e visao do 5.5e (ver vision.Perception): o que tem luz plena, o que tem penumbra, e o que cada token
@@ -2872,9 +2874,11 @@ public class MapView extends Pane {
                     menuItem("Altura...", () -> askElevation(token)),
                     facingMenu(token),
                     menuItem("Trocar imagem...", () -> tokenActions.changeImage(token)),
-                    followMenuItem(token),
-                    new javafx.scene.control.SeparatorMenuItem(),
-                    menuItem("Remover do mapa", () -> tokenActions.remove(token)));
+                    followMenuItem(token));
+            if (tokenActions.isGm() || !token.isForEveryone()) { // token de todos: so o mestre tira do mapa
+                menu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(),
+                        menuItem("Remover do mapa", () -> tokenActions.remove(token)));
+            }
             if (tokenActions.isGm()) {
                 menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
                 if (scene.hasFloors()) {

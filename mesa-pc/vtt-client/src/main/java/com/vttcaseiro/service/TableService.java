@@ -128,7 +128,7 @@ public class TableService {
         if (!port.isConnected() || port.isGm()) return true;
         String me = port.myPlayerId();
         if (me == null) return false;
-        if (me.equals(token.getOwnerId())) return true;
+        if (me.equals(token.getOwnerId()) || token.isForEveryone()) return true;
         return linkedSheet(token).map(s -> me.equals(s.getOwnerPlayerId())).orElse(false);
     }
 
@@ -164,6 +164,10 @@ public class TableService {
         }
         token.setOwnerId(playerId);
         publishTokenUpdate(token);
+        if (TokenModel.EVERYONE.equals(playerId)) { // a ficha ligada continua com quem ja era dono
+            port.announce(token.getName() + " agora pode ser movido por todos os jogadores.");
+            return;
+        }
         linkedSheet(token).ifPresent(sheet -> {
             sheet.setOwnerPlayerId(playerId);
             if (playerName != null) sheet.setPlayerName(playerName);

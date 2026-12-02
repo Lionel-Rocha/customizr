@@ -462,7 +462,7 @@ public class GameServer {
                     Optional<TokenModel> token = findToken(msg.tokenId);
                     if (token.isEmpty()) {
                         log.warn("move_token para um id que não existe: " + msg.tokenId);
-                    } else if (!from.ownsToken(token.get().getOwnerId()) && !ownsLinkedSheet(from, token.get())) {
+                    } else if (!from.mayHandle(token.get().getOwnerId()) && !ownsLinkedSheet(from, token.get())) {
                         // Dono do token OU da ficha ligada move (igual o update_token).
                         from.send(NetMessage.chat("servidor", "Você não controla esse token."));
                         // Devolve a posicao certa: senao o token fica fora do lugar so na tela de quem tentou.
@@ -522,7 +522,7 @@ public class GameServer {
                     Optional<TokenModel> token = msg.token == null ? Optional.empty() : findToken(msg.token.getId());
                     if (token.isEmpty()) {
                         log.warn("update_token para um id que não existe");
-                    } else if (!from.ownsToken(token.get().getOwnerId()) && !ownsLinkedSheet(from, token.get())) {
+                    } else if (!from.mayHandle(token.get().getOwnerId()) && !ownsLinkedSheet(from, token.get())) {
                         from.send(NetMessage.chat("servidor", "Você não controla esse token."));
                     } else {
                         boolean wasHidden = token.get().isHiddenFromPlayers();
@@ -1465,7 +1465,7 @@ public class GameServer {
         for (TokenModel t : scene.getTokens()) {
             if (!out.contains(t.getId())) continue;
             // espectador: os olhos sao os tokens dos jogadores (com dono ou ligados a ficha de alguem)
-            boolean eyes = c.isSpectator() ? (t.getOwnerId() != null && !gmIds.contains(t.getOwnerId()))
+            boolean eyes = c.isSpectator() ? (t.getOwnerId() != null && !t.isForEveryone() && !gmIds.contains(t.getOwnerId()))
                     || (t.getCharacterSheetId() != null && characterOwners.containsKey(t.getCharacterSheetId())) : controls(c, t);
             if (eyes) mine.add(t);
         }

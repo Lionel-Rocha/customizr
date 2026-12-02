@@ -1013,18 +1013,26 @@ public class Main extends Application {
         @Override
         public void giveControl(TokenModel token) {
             java.util.Map<String, String> players = networkService.getPlayerIdsByName();
-            if (!networkService.isConnected() || players.isEmpty()) {
-                showError("Nenhum jogador conectado pra receber o controle (só funciona numa mesa em rede).");
+            if (!networkService.isConnected()) {
+                showError("Dar controle só funciona numa mesa em rede.");
                 return;
             }
+            String nobody = "(ninguém -- só o mestre)", everyone = "(todos os jogadores)";
             List<String> names = new ArrayList<>(players.keySet());
-            names.add(0, "(ninguém -- só o mestre)");
-            ChoiceDialog<String> dialog = new ChoiceDialog<>(names.get(Math.min(1, names.size() - 1)), names);
+            names.add(0, everyone);
+            names.add(0, nobody);
+            String now = token.isForEveryone() ? everyone : token.getOwnerId() == null ? nobody
+                    : players.entrySet().stream().filter(e -> e.getValue().equals(token.getOwnerId())).map(java.util.Map.Entry::getKey)
+                    .findFirst().orElse(players.isEmpty() ? everyone : names.get(2));
+            ChoiceDialog<String> dialog = new ChoiceDialog<>(now, names);
             dialog.setTitle("Dar controle de " + token.getName());
-            dialog.setHeaderText(null);
-            dialog.setContentText("Quem controla este token (e a ficha ligada)?");
-            dialog.showAndWait().ifPresent(name -> table.giveControl(token, players.get(name),
-                    players.containsKey(name) ? name : null));
+            dialog.setHeaderText(players.isEmpty() ? "Só aparecem os jogadores conectados agora." : null);
+            dialog.setContentText("Quem controla este token (e a ficha ligada)?\n\"Todos\": qualquer jogador move, mas"
+                    + " ninguém enxerga pelos olhos dele, e só o mestre tira do mapa.");
+            dialog.showAndWait().ifPresent(name -> {
+                if (everyone.equals(name)) table.giveControl(token, TokenModel.EVERYONE, null);
+                else table.giveControl(token, players.get(name), players.containsKey(name) ? name : null);
+            });
         }
     };
 
@@ -13098,7 +13106,24 @@ public class Main extends Application {
             colors.getItems().add(c);
         }
         menu.getItems().addAll(edit, mod, pull, roll, colors);
+        if (networkService.isConnected() && networkService.isGm()) { // o mesmo do botao direito no token
+            javafx.scene.control.MenuItem control = new javafx.scene.control.MenuItem("Dar controle a... (agora: " + ownerLabel(token) + ")");
+            control.setMnemonicParsing(false);
+            control.setOnAction(e -> {
+                tokenActions.giveControl(token);
+                refreshInitiativeList();
+            });
+            menu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), control);
+        }
         return menu;
+    }
+
+    /** "mestre", "todos" ou o nome do jogador dono do token. */
+    private String ownerLabel(TokenModel token) {
+        if (token.getOwnerId() == null) return "mestre";
+        if (token.isForEveryone()) return "todos";
+        return networkService.getPlayerIdsByName().entrySet().stream().filter(e -> token.getOwnerId().equals(e.getValue()))
+                .map(java.util.Map.Entry::getKey).findFirst().orElse("jogador desconectado");
     }
 
     /** Iniciativa, modificador do rastreador e cor de um combatente. */
