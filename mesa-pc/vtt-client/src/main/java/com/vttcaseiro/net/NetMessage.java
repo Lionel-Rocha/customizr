@@ -157,6 +157,8 @@ public class NetMessage {
     public Boolean fogByVision;
     /** Luzes fixas do mapa (vao junto com as paredes). */
     public java.util.List<com.vttcaseiro.model.MapLight> lights;
+    /** Sons presos no mapa (vao junto com as paredes). */
+    public java.util.List<com.vttcaseiro.model.MapSound> sounds;
     /** "audio": musica/ambiente/efeito do mestre. */
     public com.vttcaseiro.model.AudioCommand audio;
     /** "drawing_add". */
@@ -420,6 +422,16 @@ public class NetMessage {
         m.sceneDim = s.isDim();
         m.fogByVision = s.isFogByVision();
         m.lights = new java.util.ArrayList<>(s.getLights());
+        m.sounds = new java.util.ArrayList<>(s.getSounds());
+        return m;
+    }
+
+    /** "map_cursor": onde esta o mouse de alguem no mapa (x/y null = saiu do mapa). O servidor poe o nome. */
+    public static NetMessage mapCursor(Double x, Double y) {
+        NetMessage m = new NetMessage();
+        m.type = "map_cursor";
+        m.x = x;
+        m.y = y;
         return m;
     }
 

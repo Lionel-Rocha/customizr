@@ -41,6 +41,7 @@ public final class SceneScaler {
         for (Wall w : scene.getWalls()) walls.add(w.scaled(sx, sy));
         scene.setWalls(walls);
         for (MapLight l : scene.getLights()) l.setPosition(l.getX() * sx, l.getY() * sy);
+        for (com.vttcaseiro.model.MapSound m : scene.getSounds()) m.setPosition(m.getX() * sx, m.getY() * sy);
         for (MapPin p : scene.getPins()) p.setPosition(p.getX() * sx, p.getY() * sy);
         for (MapObject o : scene.getObjects()) {
             o.setPosition(o.getX() * sx, o.getY() * sy);

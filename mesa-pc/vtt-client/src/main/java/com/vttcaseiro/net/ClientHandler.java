@@ -114,6 +114,8 @@ class ClientHandler implements Runnable {
     long uploadedImageBytes;
     /** Errou a senha da mesa ou a de mestre nesta conexao. */
     volatile boolean wrongPassword;
+    /** Ultima posicao do mouse aceita (o servidor descarta as que chegam rapido demais). So na trava da mesa. */
+    long lastCursorAt;
 
     boolean ownsToken(String tokenOwnerId) {
         return session != null && session.owns(tokenOwnerId);

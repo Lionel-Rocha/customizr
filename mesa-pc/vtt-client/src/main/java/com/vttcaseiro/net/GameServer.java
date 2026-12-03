@@ -400,7 +400,7 @@ public class GameServer {
     }
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
-    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "map_ping", "image_request", "away");
+    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "map_ping", "map_cursor", "image_request", "away");
 
     /** Quanto de imagem um jogador manda por conexao (o mestre nao tem limite). */
     static final long MAX_PLAYER_IMAGE_BYTES = 200L * 1024 * 1024;
@@ -614,6 +614,16 @@ public class GameServer {
                     if (!from.isGm()) msg.pull = null; // so o mestre puxa a tela dos outros
                     broadcastExcept(msg, from);
                 }
+                case "map_cursor" -> {
+                    // mouse ao vivo: no maximo ~16 por segundo de cada um (o resto e descartado, nao enfileira)
+                    long now = System.currentTimeMillis();
+                    boolean gone = msg.x == null || msg.y == null;
+                    if (!gone && now - from.lastCursorAt < CURSOR_EVERY_MS) break;
+                    from.lastCursorAt = now;
+                    NetMessage out = NetMessage.mapCursor(gone ? null : msg.x, gone ? null : msg.y);
+                    out.player = from.getSession().playerName();
+                    broadcastExcept(out, from);
+                }
                 case "camera_lock" -> {
                     if (!from.isGm() || msg.x == null || msg.y == null) break;
                     String k = ctxKey == null ? "" : ctxKey;
@@ -671,6 +681,7 @@ public class GameServer {
                     if (msg.sceneDim != null) scene.setDim(msg.sceneDim);
                     if (msg.fogByVision != null) scene.setFogByVision(msg.fogByVision);
                     if (msg.lights != null) scene.setLights(msg.lights);
+                    if (msg.sounds != null) scene.setSounds(msg.sounds);
                     broadcastExcept(msg, from);
                     resyncAll();
                 }
@@ -1563,7 +1574,10 @@ public class GameServer {
     /** Mensagens que mostram o que tem na cena (nao vao pro jogador enquanto ela esta escondida). */
     private static final java.util.Set<String> SCENE_TYPES = java.util.Set.of("move_token", "add_token", "update_token",
             "remove_token", "objects_sync", "pins_sync", "walls_sync", "door_toggle", "drawing_add", "drawing_remove",
-            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx");
+            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx", "map_cursor");
+
+    /** Intervalo minimo entre duas posicoes do mouse de uma pessoa. */
+    static final long CURSOR_EVERY_MS = 60;
 
     /** Este cliente esta atras da cortina (cena escondida e ele nao e o mestre)? */
     private boolean curtain(ClientHandler c) {

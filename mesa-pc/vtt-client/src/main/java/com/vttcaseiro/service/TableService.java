@@ -1428,6 +1428,39 @@ public class TableService {
         if (scene().getLights().removeIf(l -> l.getId().equals(light.getId()))) publishWalls();
     }
 
+    // --- Sons presos no mapa (vao junto com as paredes) ---
+
+    public boolean addSound(com.vttcaseiro.model.MapSound sound) {
+        if (sound == null || !requireGm("põe sons no mapa")) return false;
+        if (scene().getSounds().size() >= SceneModel.MAX_SOUNDS) {
+            port.error("Sons demais nesta cena (até " + SceneModel.MAX_SOUNDS + ").");
+            return false;
+        }
+        sound.sanitize();
+        scene().getSounds().add(sound);
+        publishWalls();
+        return true;
+    }
+
+    public void editSound(com.vttcaseiro.model.MapSound sound, java.util.function.Consumer<com.vttcaseiro.model.MapSound> change) {
+        if (sound == null || !requireGm("mexe nos sons do mapa")) return;
+        scene().findSound(sound.getId()).ifPresent(x -> {
+            change.accept(x);
+            x.sanitize();
+            publishWalls();
+        });
+    }
+
+    public void removeSound(com.vttcaseiro.model.MapSound sound) {
+        if (sound == null || !requireGm("tira sons do mapa")) return;
+        if (scene().getSounds().removeIf(x -> x.getId().equals(sound.getId()))) publishWalls();
+    }
+
+    /** Sons do mapa que chegaram pela rede (vem logo antes das paredes, que redesenham). */
+    public void applyRemoteSounds(List<com.vttcaseiro.model.MapSound> sounds) {
+        if (sounds != null) scene().setSounds(sounds);
+    }
+
     public void setVisionSettings(boolean enabled, boolean dark) {
         setVisionSettings(enabled, dark, scene().isDim(), scene().isFogByVision());
     }

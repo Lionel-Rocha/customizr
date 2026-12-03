@@ -49,6 +49,37 @@ public final class MapImageFit {
         throw new IOException("Imagem grande demais mesmo reduzida; exporte numa escala menor.");
     }
 
+    /**
+     * Corta {@code left} pixels da esquerda e {@code top} de cima (alinhar a grade). PNG continua PNG (transparencia);
+     * o resto vira JPG. GIF nao (perderia a animacao): quem chama nao corta GIF.
+     */
+    public static Fitted crop(byte[] original, String fileName, int left, int top) throws IOException {
+        BufferedImage img = ImageIO.read(new ByteArrayInputStream(original));
+        if (img == null) throw new IOException("Não consegui abrir a imagem do mapa.");
+        if (left < 0 || top < 0 || left >= img.getWidth() - 1 || top >= img.getHeight() - 1) {
+            throw new IOException("Corte fora da imagem.");
+        }
+        BufferedImage part = img.getSubimage(left, top, img.getWidth() - left, img.getHeight() - top);
+        boolean png = fileName != null && fileName.toLowerCase().endsWith(".png");
+        byte[] bytes;
+        if (png) {
+            BufferedImage copy = new BufferedImage(part.getWidth(), part.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = copy.createGraphics();
+            try {
+                g.drawImage(part, 0, 0, null);
+            } finally {
+                g.dispose();
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(copy, "png", out);
+            bytes = out.toByteArray();
+        } else {
+            bytes = jpeg(scale(part, 1.0), 0.92f);
+        }
+        if (bytes.length > MAX_BYTES) return fit(bytes, png ? "mapa.png" : "mapa.jpg");
+        return new Fitted(bytes, png ? ".png" : ".jpg", part.getWidth(), part.getHeight(), true);
+    }
+
     private static BufferedImage scale(BufferedImage src, double s) {
         int w = Math.max(1, (int) Math.round(src.getWidth() * s)), h = Math.max(1, (int) Math.round(src.getHeight() * s));
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);

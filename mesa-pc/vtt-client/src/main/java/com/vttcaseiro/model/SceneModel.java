@@ -197,6 +197,31 @@ public class SceneModel {
         return getLights().stream().filter(l -> l.getId().equals(id)).findFirst();
     }
 
+    /** Sons presos no mapa (fogueira, cachoeira...): cada pessoa ouve conforme a distancia do token. */
+    private List<MapSound> sounds = new ArrayList<>();
+    public static final int MAX_SOUNDS = 40;
+
+    public List<MapSound> getSounds() {
+        if (sounds == null) sounds = new ArrayList<>();
+        return sounds;
+    }
+
+    public void setSounds(List<MapSound> list) {
+        List<MapSound> out = new ArrayList<>();
+        if (list != null) {
+            for (MapSound x : list) {
+                if (x == null || out.size() >= MAX_SOUNDS) continue;
+                x.sanitize();
+                out.add(x);
+            }
+        }
+        sounds = out;
+    }
+
+    public java.util.Optional<MapSound> findSound(String id) {
+        return getSounds().stream().filter(x -> x.getId().equals(id)).findFirst();
+    }
+
     public boolean isDim() { return dim && !dark; }
     public void setDim(boolean dim) { this.dim = dim; }
     public boolean isFogByVision() { return fogByVision; }
@@ -361,6 +386,7 @@ public class SceneModel {
         java.util.function.Predicate<OnFloor> here = x -> x.getFloor() == id;
         getWalls().removeIf(here);
         getLights().removeIf(here);
+        getSounds().removeIf(here);
         getObjects().removeIf(here);
         getPins().removeIf(here);
         getZones().removeIf(here);
@@ -377,7 +403,7 @@ public class SceneModel {
 
     /** O que sobrou apontando pra um andar que nao existe fica na base. */
     private void adoptLostFloors(java.util.Set<Integer> known) {
-        for (List<? extends OnFloor> list : List.of(tokens, getWalls(), getLights(), getObjects(), getPins(), getZones(), getDrawings())) {
+        for (List<? extends OnFloor> list : List.of(tokens, getWalls(), getLights(), getSounds(), getObjects(), getPins(), getZones(), getDrawings())) {
             for (OnFloor x : list) if (!known.contains(x.getFloor())) x.setFloor(0);
         }
     }

@@ -3533,6 +3533,10 @@ public class Main extends Application {
 
     private StackPane buildMapArea() {
         mapView.setPingHandler(p -> networkService.sendMapPing(p.getX(), p.getY()));
+        mapView.setCursorHandler((cx, cy) -> {
+            if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapCursor(cx, cy);
+        });
+        startMapSounds();
         mapView.setWallHandler(new MapView.WallHandler() {
             @Override
             public void prefabArea(double x, double y, double w, double h) {
@@ -3625,6 +3629,44 @@ public class Main extends Application {
             public void removeLight(com.vttcaseiro.model.MapLight light) {
                 table.removeLight(light);
                 pushUndo(new UndoAction("Tirar luz", () -> table.addLight(light)));
+            }
+
+            @Override
+            public void placeSound(double x, double y) {
+                com.vttcaseiro.model.MapSound snd = new com.vttcaseiro.model.MapSound("Som", x, y, 30);
+                if (!soundDialog(snd, true)) return;
+                snd.setFloor(sceneService.getViewFloor());
+                if (table.addSound(snd)) pushUndo(new UndoAction("Som no mapa", () -> table.removeSound(snd)));
+            }
+
+            @Override
+            public void editSound(com.vttcaseiro.model.MapSound snd, String label,
+                                  java.util.function.Consumer<com.vttcaseiro.model.MapSound> change) {
+                table.editSound(snd, change);
+            }
+
+            @Override
+            public void editSoundDialog(com.vttcaseiro.model.MapSound snd) {
+                com.vttcaseiro.model.MapSound copy = snd.copyAt(0, 0, snd.getFloor());
+                if (!soundDialog(copy, false)) return;
+                table.editSound(snd, x -> {
+                    x.setName(copy.getName());
+                    x.setSound(copy.getSoundId(), copy.getSoundName());
+                    x.setRadiusFeet(copy.getRadiusFeet());
+                    x.setVolume(copy.getVolume());
+                    x.setMuffled(copy.isMuffled());
+                });
+            }
+
+            @Override
+            public void removeSound(com.vttcaseiro.model.MapSound snd) {
+                table.removeSound(snd);
+                pushUndo(new UndoAction("Tirar som", () -> table.addSound(snd)));
+            }
+
+            @Override
+            public void gridArea(double x, double y, double w, double h) {
+                onGridArea(x, y, w, h);
             }
         });
         StackPane stack = new StackPane(mapView);
@@ -4053,6 +4095,10 @@ public class Main extends Application {
         lightBtn.getStyleClass().add("tool-button");
         ToggleButton zoneBtn = new ToggleButton("Zona");
         zoneBtn.getStyleClass().add("tool-button");
+        ToggleButton soundBtn = new ToggleButton("Som");
+        soundBtn.getStyleClass().add("tool-button");
+        tip(soundBtn, "Clique no mapa pra pôr um som preso ali (fogueira, cachoeira, taverna): cada um ouve mais alto "
+                + "perto, some no fim do raio, parede abafa. Botão direito nele: ligar/desligar, editar, tirar.");
         CheckBox visionOn = new CheckBox("Visão");
         CheckBox darkOn = new CheckBox("Escuro");
         CheckBox dimOn = new CheckBox("Penumbra");
@@ -4100,13 +4146,14 @@ public class Main extends Application {
         Runnable applyWall = () -> {
             mapView.setWallTool(wallBtn.isSelected() ? MapView.TOOL_WALL
                     : doorBtn.isSelected() ? MapView.TOOL_DOOR : windowBtn.isSelected() ? MapView.TOOL_WINDOW
-                    : lightBtn.isSelected() ? MapView.TOOL_LIGHT : wallEraseBtn.isSelected() ? MapView.TOOL_WALL_ERASE
+                    : lightBtn.isSelected() ? MapView.TOOL_LIGHT : soundBtn.isSelected() ? MapView.TOOL_SOUND
+                    : wallEraseBtn.isSelected() ? MapView.TOOL_WALL_ERASE
                     : zoneBtn.isSelected() ? MapView.TOOL_ZONE : null);
             mapView.setPinTool(pinBtn.isSelected());
         };
         // Todas as ferramentas de arrastar no mapa vazio sao exclusivas entre si.
         List<ToggleButton> allTools = List.of(measureBtn, templateBtn, fogRevealBtn, fogCoverBtn,
-                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, lightBtn, wallEraseBtn, zoneBtn, pinBtn);
+                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, lightBtn, soundBtn, wallEraseBtn, zoneBtn, pinBtn);
         for (ToggleButton t : allTools) {
             t.addEventHandler(javafx.event.ActionEvent.ACTION, e -> {
                 if (t.isSelected()) for (ToggleButton o : allTools) if (o != t) o.setSelected(false);
@@ -4163,7 +4210,7 @@ public class Main extends Application {
                 prefabMenu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), del);
             }
         });
-        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, lightBtn, zoneBtn, wallEraseBtn, visionMenu, prefabMenu);
+        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, lightBtn, soundBtn, zoneBtn, wallEraseBtn, visionMenu, prefabMenu);
         toolHotkeys = List.of(measureBtn, templateBtn, penBtn, textBtn, eraserBtn, fogRevealBtn, fogCoverBtn, wallBtn, doorBtn);
         toolsOff = () -> {
             allTools.forEach(t -> t.setSelected(false));
@@ -4758,6 +4805,11 @@ public class Main extends Application {
         applyGridButton.setOnAction(e -> onApplyGridSize(gridSizeField.getText()));
         HBox gridRow = new HBox(6, gridSizeField, applyGridButton);
         box.getChildren().add(gridRow);
+        Button alignGrid = new Button("Alinhar com o desenho do mapa...");
+        alignGrid.setTooltip(new Tooltip("Arraste um retângulo por cima de algumas casas desenhadas na imagem: a grade da "
+                + "mesa fica do tamanho delas e começa no mesmo lugar"));
+        alignGrid.setOnAction(e -> startGridAlign());
+        box.getChildren().add(alignGrid);
 
         box.getChildren().add(sectionLabel("Pés por célula (pra régua de medição)"));
         feetPerCellField = new TextField(formatFeet(sceneService.getScene().getGrid().getFeetPerCell()));
@@ -6594,6 +6646,19 @@ public class Main extends Application {
             spellFx.setSelected(AppSettings.getBool("efeitosMagia", true));
             spellFx.setOnAction(e -> AppSettings.setBool("efeitosMagia", spellFx.isSelected()));
             settings.getChildren().add(spellFx);
+            CheckBox shareCursor = new CheckBox("Mostrar o meu mouse no mapa pros outros");
+            shareCursor.setSelected(AppSettings.getBool("cursor.share", true));
+            shareCursor.setOnAction(e -> {
+                AppSettings.setBool("cursor.share", shareCursor.isSelected());
+                if (!shareCursor.isSelected() && networkService.isConnected()) networkService.sendMapCursor(null, null);
+            });
+            CheckBox showCursors = new CheckBox("Ver o mouse dos outros no mapa (com o nome)");
+            showCursors.setSelected(AppSettings.getBool("cursor.show", true));
+            showCursors.setOnAction(e -> {
+                AppSettings.setBool("cursor.show", showCursors.isSelected());
+                if (!showCursors.isSelected()) mapView.clearCursors();
+            });
+            settings.getChildren().addAll(shareCursor, showCursors);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -9633,21 +9698,31 @@ public class Main extends Application {
             soundPlayer.apply(cmd, null);
             return;
         }
+        resolveAudioUri(cmd.getAssetId(), cmd.getName(), uri -> { if (uri != null) soundPlayer.apply(cmd, uri); });
+    }
+
+    /**
+     * Endereco do arquivo de um som desta mesa: o local, ou baixa uma vez de quem hospeda (fica de cache) e entrega
+     * depois, na thread da tela. null (com aviso no registro) = nao tem.
+     */
+    private void resolveAudioUri(String assetId, String name, java.util.function.Consumer<String> then) {
         String uri = null;
         try {
-            if (audioStore != null && audioStore.exists(cmd.getAssetId())) {
-                uri = audioStore.path(cmd.getAssetId()).toUri().toString();
+            if (audioStore != null && audioStore.exists(assetId)) {
+                uri = audioStore.path(assetId).toUri().toString();
             } else if (networkService.remoteAudioBase() != null && audioStore != null
-                    && com.vttcaseiro.library.AudioAssetStore.isValidId(cmd.getAssetId())) {
-                // Baixa uma vez pra pasta de sons desta mesa (fica de cache) e toca de la.
-                java.nio.file.Path target = audioStore.path(cmd.getAssetId());
+                    && com.vttcaseiro.library.AudioAssetStore.isValidId(assetId)) {
+                java.nio.file.Path target = audioStore.path(assetId);
                 Thread t = new Thread(() -> {
                     try {
-                        networkService.downloadAudio(cmd.getAssetId(), target);
-                        Platform.runLater(() -> soundPlayer.apply(cmd, target.toUri().toString()));
+                        networkService.downloadAudio(assetId, target);
+                        Platform.runLater(() -> then.accept(target.toUri().toString()));
                     } catch (IOException ex) {
-                        Platform.runLater(() -> logEntries.add(LogEntry.system("Som \"" + cmd.getName()
-                                + "\" não baixou de quem hospeda (porta do jogo + 1 liberada?): " + ex.getMessage())));
+                        Platform.runLater(() -> {
+                            logEntries.add(LogEntry.system("Som \"" + name
+                                    + "\" não baixou de quem hospeda (porta do jogo + 1 liberada?): " + ex.getMessage()));
+                            then.accept(null);
+                        });
                     }
                 }, "baixar-som");
                 t.setDaemon(true);
@@ -9657,11 +9732,204 @@ public class Main extends Application {
         } catch (IOException ignored) {
             uri = null;
         }
-        if (uri == null) {
-            logEntries.add(LogEntry.system("Som \"" + cmd.getName() + "\" não disponível nesta maquina."));
+        if (uri == null) logEntries.add(LogEntry.system("Som \"" + name + "\" não disponível nesta maquina."));
+        then.accept(uri);
+    }
+
+    // ---------------- sons presos no mapa (fogueira, cachoeira...)
+
+    private final MapSoundMixer mapSounds = new MapSoundMixer(this::resolveAudioUri);
+    private javafx.animation.Timeline mapSoundTimer;
+
+    /** De 4 em 4 vezes por segundo: o volume de cada som do mapa segue o token (ou a tela) desta pessoa. */
+    private void startMapSounds() {
+        if (mapSoundTimer != null) return;
+        mapSoundTimer = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(250), e -> {
+            try {
+                if (mapView == null || audioStore == null) {
+                    mapSounds.stopAll();
+                    return;
+                }
+                List<com.vttcaseiro.model.MapSound> here = mapView.soundsHere();
+                if (here.isEmpty()) {
+                    mapSounds.update(here, s -> 0, 0);
+                    return;
+                }
+                List<double[]> ears = mapView.listenerPoints();
+                List<com.vttcaseiro.model.Wall> walls = mapView.wallsHere();
+                double ppf = mapView.pxPerFoot();
+                double master = soundPlayer.isMuted() ? 0 : soundPlayer.volume(com.vttcaseiro.model.AudioCommand.AMBIENT);
+                mapSounds.update(here, s -> com.vttcaseiro.service.SoundReach.gain(s, ears, walls, ppf), master);
+            } catch (RuntimeException ex) {
+                ErrorLog.problem("Sons do mapa", ex);
+            }
+        }));
+        mapSoundTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        mapSoundTimer.play();
+    }
+
+    /** Novo (ou editar) som no mapa: nome, som da biblioteca, raio, volume e se a parede abafa. */
+    private boolean soundDialog(com.vttcaseiro.model.MapSound snd, boolean isNew) {
+        List<com.vttcaseiro.model.SoundEntry> sounds = new ArrayList<>();
+        try {
+            if (soundIndex != null) sounds.addAll(soundIndex.load());
+        } catch (RuntimeException ignored) {
+            // biblioteca estragada: fica sem lista
+        }
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle(isNew ? "Novo som no mapa" : "Som: " + snd.getName());
+        dialog.setHeaderText("Toca em loop pra quem chegar perto: cheio em cima, sumindo no fim do raio.");
+        TextField name = new TextField(isNew ? "" : snd.getName());
+        name.setPromptText("ex.: Fogueira, Cachoeira, Forja");
+        ComboBox<String> sound = new ComboBox<>();
+        int sel = -1;
+        for (int i = 0; i < sounds.size(); i++) {
+            sound.getItems().add(sounds.get(i).getName());
+            if (sounds.get(i).getId().equals(snd.getSoundId())) sel = i;
+        }
+        if (snd.getSoundId() != null && sel < 0) {
+            sound.getItems().add(snd.getSoundName().isBlank() ? "(som que saiu da biblioteca)" : snd.getSoundName());
+            sel = sound.getItems().size() - 1;
+        }
+        if (sel >= 0) sound.getSelectionModel().select(sel);
+        sound.setPromptText(sounds.isEmpty() ? "(a biblioteca de sons está vazia)" : "(escolher)");
+        sound.setOnAction(e -> {
+            int i = sound.getSelectionModel().getSelectedIndex();
+            if (i >= 0 && i < sounds.size() && name.getText().isBlank()) name.setText(sounds.get(i).getName());
+        });
+        javafx.scene.control.Spinner<Integer> radius = new javafx.scene.control.Spinner<>(5,
+                com.vttcaseiro.model.MapSound.MAX_FEET, snd.getRadiusFeet(), 5);
+        radius.setEditable(true);
+        javafx.scene.control.Slider volume = new javafx.scene.control.Slider(0, 100, snd.getVolume() * 100);
+        volume.setShowTickLabels(true);
+        volume.setMajorTickUnit(25);
+        CheckBox muffled = new CheckBox("Parede no meio abafa (desligue pra sino, trovão)");
+        muffled.setSelected(snd.isMuffled());
+        Label hint = new Label("Os sons vêm da biblioteca (aba Som, \"Adicionar\"). Cada um ouve pela distância do próprio "
+                + "token; o mestre, pelo token selecionado ou pelo meio da tela. O volume de \"Ambiente\" de cada um vale aqui.");
+        hint.setWrapText(true);
+        hint.setMaxWidth(380);
+        hint.getStyleClass().add("label-muted");
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+        grid.addRow(0, new Label("Som"), sound);
+        grid.addRow(1, new Label("Nome"), name);
+        grid.addRow(2, new Label("Raio (pés)"), radius);
+        grid.addRow(3, new Label("Volume"), volume);
+        grid.add(muffled, 0, 4, 2, 1);
+        grid.add(hint, 0, 5, 2, 1);
+        dialog.getDialogPane().setContent(grid);
+        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return false;
+        int i = sound.getSelectionModel().getSelectedIndex();
+        if (i >= 0 && i < sounds.size()) snd.setSound(sounds.get(i).getId(), sounds.get(i).getName());
+        if (snd.getSoundId() == null) {
+            showError("Escolha um som da biblioteca (aba Som > Adicionar).");
+            return false;
+        }
+        radius.increment(0);
+        snd.setName(name.getText().isBlank() ? snd.getSoundName() : name.getText());
+        snd.setRadiusFeet(radius.getValue());
+        snd.setVolume(volume.getValue() / 100);
+        snd.setMuffled(muffled.isSelected());
+        return true;
+    }
+
+    // ---------------- alinhar a grade com o desenho do mapa
+
+    /** Liga a ferramenta: o proximo retangulo arrastado no mapa mede a grade desenhada na imagem. */
+    void startGridAlign() {
+        if (!masterOnly("alinha a grade")) return;
+        if (sceneService.getScene().getGrid().isHex() || sceneService.getScene().getGrid().isGridless()) {
+            showError("Alinhar com o desenho só na grade quadrada.");
             return;
         }
-        soundPlayer.apply(cmd, uri);
+        if (sceneService.getScene().getBackgroundImageAssetId() == null || sceneService.getViewFloor() != 0) {
+            showError("Precisa de uma imagem de mapa (no andar de baixo) pra alinhar a grade com ela.");
+            return;
+        }
+        mapView.setWallTool(MapView.TOOL_GRID_ALIGN);
+        logEntries.add(LogEntry.system("Alinhar a grade: arraste um retângulo por cima de algumas casas desenhadas no mapa "
+                + "(quanto mais casas, mais certo), de canto a canto das linhas."));
+        stage.toFront();
+    }
+
+    /** Retangulo arrastado: pergunta quantas casas ele cobre, mede, corta a borda da imagem e acerta o tamanho da casa. */
+    private void onGridArea(double x, double y, double w, double h) {
+        mapView.setWallTool(null);
+        SceneModel scene = sceneService.getScene();
+        String asset = scene.getBackgroundImageAssetId();
+        if (asset == null || !networkService.isGm() && networkService.isConnected()) return;
+        double cell = scene.getGrid().getCellSize();
+        javafx.scene.control.Spinner<Integer> across = new javafx.scene.control.Spinner<>(1, 200,
+                com.vttcaseiro.service.GridAlign.guessCells(w, cell));
+        javafx.scene.control.Spinner<Integer> down = new javafx.scene.control.Spinner<>(1, 200,
+                com.vttcaseiro.service.GridAlign.guessCells(h, cell));
+        across.setEditable(true);
+        down.setEditable(true);
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle("Alinhar a grade");
+        dialog.setHeaderText("Quantas casas do desenho o retângulo cobre?");
+        Label hint = new Label("A grade da mesa passa a ter o tamanho das casas do desenho. Se a grade do desenho não "
+                + "começa no canto da imagem, corto a sobra da borda de cima e da esquerda (Ctrl+Z desfaz). "
+                + "Paredes e tokens que já estão no mapa não andam junto.");
+        hint.setWrapText(true);
+        hint.setMaxWidth(360);
+        hint.getStyleClass().add("label-muted");
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+        grid.addRow(0, new Label("Casas de largura"), across);
+        grid.addRow(1, new Label("Casas de altura"), down);
+        grid.add(hint, 0, 2, 2, 1);
+        dialog.getDialogPane().setContent(grid);
+        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        across.increment(0);
+        down.increment(0);
+        try {
+            byte[] bytes = imageAssetService.readBytes(asset);
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+            if (img == null) throw new IOException("não consegui abrir a imagem do mapa");
+            double imagePerMap = img.getWidth() / Math.max(1, mapView.mapWidth());
+            com.vttcaseiro.service.GridAlign.Result r = com.vttcaseiro.service.GridAlign.compute(x, y, w, h,
+                    across.getValue(), down.getValue(), imagePerMap);
+            String newAsset = asset;
+            double newCell = r.cellPx();
+            boolean gif = asset.toLowerCase().endsWith(".gif");
+            if (r.needsCrop() && !gif) {
+                com.vttcaseiro.importer.MapImageFit.Fitted cut = com.vttcaseiro.importer.MapImageFit.crop(bytes, asset,
+                        r.cropLeft(), r.cropTop());
+                newCell *= cut.width() / (double) (img.getWidth() - r.cropLeft()); // se precisou reduzir pra caber
+                newAsset = mesaRepository.getImageAssetStore().store(cut.bytes(), "mapa" + cut.extension());
+            }
+            applyGridAlign(scene, newAsset, newCell, 0, 0);
+            String oldAsset = asset;
+            double oldCell = cell;
+            int oldW = scene.getGrid().getMapWidthCells(), oldH = scene.getGrid().getMapHeightCells();
+            pushUndo(new UndoAction("Alinhar a grade", () -> {
+                if (sceneService.getScene() == scene) applyGridAlign(scene, oldAsset, oldCell, oldW, oldH);
+            }));
+            logEntries.add(LogEntry.system("Grade alinhada: casa de " + Math.round(newCell) + " px"
+                    + (r.needsCrop() && !gif ? ", borda cortada (" + r.cropLeft() + " px à esquerda, " + r.cropTop() + " em cima)" : "")
+                    + (r.needsCrop() && gif ? ". GIF não dá pra cortar: a grade pode ficar um pouco deslocada" : "") + "."));
+        } catch (IOException | IllegalArgumentException ex) {
+            showError("Não deu pra alinhar a grade: " + ex.getMessage());
+        }
+    }
+
+    private void applyGridAlign(SceneModel scene, String asset, double cell, int mapW, int mapH) {
+        SavedView view = savedView(mapView.mapWidth(), mapView.mapHeight());
+        scene.setBackgroundImageAssetId(asset);
+        scene.setBackgroundImageData(null);
+        scene.setBackgroundImagePath(null);
+        scene.getGrid().setMapSizeCells(mapW, mapH);
+        scene.getGrid().setCellSize(cell);
+        showSameScene(scene, view);
+        if (gridSizeField != null) gridSizeField.setText(String.valueOf(Math.round(cell)));
+        scheduleSceneAutosave();
+        if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
     }
 
     // ---------------- lista de musicas (uma atras da outra)
@@ -14968,6 +15236,16 @@ public class Main extends Application {
         @Override
         public void onMapPing(String player, double x, double y) {
             onTable(() -> mapView.showPing(x, y, player));
+        }
+
+        @Override
+        public void onMapCursor(String player, Double x, Double y) {
+            if (AppSettings.getBool("cursor.show", true)) Platform.runLater(() -> mapView.showCursor(player, x, y));
+        }
+
+        @Override
+        public void onMapSounds(List<com.vttcaseiro.model.MapSound> sounds) {
+            onTable(() -> table.applyRemoteSounds(sounds));
         }
 
         @Override

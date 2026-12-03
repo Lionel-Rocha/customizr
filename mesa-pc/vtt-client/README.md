@@ -675,6 +675,27 @@ tela ate quem esta na vez** faz a vista ir ate ele a cada turno (so na sua tela;
 Botao direito numa luz do mapa > **Tremular (tocha, fogueira)**; num token, **Visao e luz... > A luz tremula**. O brilho
 oscila na tela de todos, no programa e no navegador; o alcance da luz (o que cada um enxerga) nao muda.
 
+### Som preso no mapa
+
+Ferramenta **Som** (grupo Paredes, so o mestre): clique no mapa e escolha um som da biblioteca (aba Som > Adicionar),
+o raio em pes e o volume. Ele toca em loop pra quem chegar perto: cheio em cima, sumindo no fim do raio. Parede ou porta
+fechada no meio abafa (janela abafa menos; desligue em "Atravessar paredes" pra sino ou trovao). Cada um ouve pela
+distancia do proprio token; o mestre pelo token selecionado ou, sem nenhum, pelo meio da tela. O volume de **Ambiente**
+de cada um vale aqui. Arraste o alto-falante pra mover; botao direito: ligar/desligar, editar, tirar. So no programa
+(a pagina do navegador nao toca).
+
+### Alinhar a grade com o desenho do mapa
+
+Configurar cena > **Alinhar com o desenho do mapa...** (grade quadrada): arraste um retangulo por cima de algumas casas
+desenhadas na imagem, de linha a linha (quanto mais casas, mais certo), e diga quantas sao. A grade da mesa fica do
+tamanho delas; se a grade do desenho nao comeca no canto, a sobra da borda de cima e da esquerda e cortada da imagem
+(Ctrl+Z desfaz). Paredes e tokens que ja estavam no mapa nao andam junto: alinhe antes de montar a cena.
+
+### Mouse dos outros
+
+Online, cada um ve a setinha do mouse dos outros no mapa, com o nome e uma cor (some parada ou fora do mapa). Na
+engrenagem: **Mostrar o meu mouse no mapa pros outros** e **Ver o mouse dos outros** (cada um decide o seu).
+
 ### Dividir o tesouro
 
 Party > Bau do grupo > **Dividir o tesouro...** (so o mestre): marque quem entra na divisao das moedas, escolha pra quem

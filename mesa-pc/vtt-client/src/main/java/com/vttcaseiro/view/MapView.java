@@ -273,7 +273,11 @@ public class MapView extends Pane {
         // Desenhos ficam embaixo dos tokens e da neblina (nao revelam area escondida).
         // A mascara de visao fica por cima dos tokens (esconde o que o jogador nao ve).
         content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, flickerLayer, lightLayer, auraLayer, tokenLayer, fxLayer, visionLayer,
-                fogCanvas, pinLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup);
+                fogCanvas, pinLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup, cursorLayer);
+        cursorLayer.setMouseTransparent(true);
+        addEventFilter(MouseEvent.MOUSE_MOVED, this::reportCursor);
+        addEventFilter(MouseEvent.MOUSE_DRAGGED, this::reportCursor);
+        addEventHandler(MouseEvent.MOUSE_EXITED, e -> cursorLeft());
         getChildren().add(content);
         setStyle("-fx-background-color: -c-bg;");
         // trocou o tema: a cor de fundo muda e o tabuleiro e a grade acompanham
@@ -593,6 +597,25 @@ public class MapView extends Pane {
         default void removeLight(com.vttcaseiro.model.MapLight light) {
         }
 
+        /** Clique com a ferramenta Som: por um som preso ali (fogueira, cachoeira...). */
+        default void placeSound(double x, double y) {
+        }
+
+        default void editSound(com.vttcaseiro.model.MapSound sound, String label,
+                               java.util.function.Consumer<com.vttcaseiro.model.MapSound> change) {
+        }
+
+        /** Abre o dialogo do som (nome, som da biblioteca, raio, volume). */
+        default void editSoundDialog(com.vttcaseiro.model.MapSound sound) {
+        }
+
+        default void removeSound(com.vttcaseiro.model.MapSound sound) {
+        }
+
+        /** Retangulo arrastado com TOOL_GRID_ALIGN por cima da grade desenhada na imagem (sem encaixe). */
+        default void gridArea(double x, double y, double w, double h) {
+        }
+
         /** Retangulo arrastado com a ferramenta Zona. */
         /** Retangulo arrastado com TOOL_PREFAB: guardar o que esta dentro como conjunto. */
         default void prefabArea(double x, double y, double w, double h) {
@@ -613,6 +636,10 @@ public class MapView extends Pane {
     public static final String TOOL_DOOR = "door";
     public static final String TOOL_WINDOW = "window";
     public static final String TOOL_LIGHT = "light";
+    /** Som preso no mapa: cada clique poe um. */
+    public static final String TOOL_SOUND = "sound";
+    /** Alinhar a grade: arrastar um retangulo por cima de casas da grade desenhada na imagem. */
+    public static final String TOOL_GRID_ALIGN = "grid-align";
     public static final String TOOL_WALL_ERASE = "wall-erase";
     public static final String TOOL_ZONE = "zone";
     /** Conjunto pronto: arrastar um retangulo guarda o que esta dentro. */
@@ -781,7 +808,7 @@ public class MapView extends Pane {
         boolean zoneChanged = TOOL_ZONE.equals(tool) != TOOL_ZONE.equals(wallTool);
         this.wallTool = tool;
         if (zoneChanged) redrawZones();
-        if (zonePreview != null && !TOOL_ZONE.equals(tool) && !TOOL_PREFAB.equals(tool)) {
+        if (zonePreview != null && !TOOL_ZONE.equals(tool) && !TOOL_PREFAB.equals(tool) && !TOOL_GRID_ALIGN.equals(tool)) {
             content.getChildren().remove(zonePreview);
             zonePreview = null;
             wallStart = null;
@@ -1142,6 +1169,205 @@ public class MapView extends Pane {
             });
             lightLayer.getChildren().add(icon);
         }
+        for (com.vttcaseiro.model.MapSound snd : here(scene.getSounds())) lightLayer.getChildren().add(soundIcon(snd));
+    }
+
+    /** Som preso no mapa, so pro mestre: o raio tracejado e um alto-falante (arrasta; botao direito: mais). */
+    private javafx.scene.Node soundIcon(com.vttcaseiro.model.MapSound snd) {
+        Color c = Color.web(snd.isOn() ? "#4FD1C5" : "#6B7A78");
+        javafx.scene.shape.Circle reach = new javafx.scene.shape.Circle(snd.getX(), snd.getY(),
+                Math.min(4000, feetToPx(snd.getRadiusFeet())), Color.TRANSPARENT);
+        reach.setStroke(Color.web(snd.isOn() ? "#4FD1C5" : "#6B7A78", 0.55));
+        reach.setStrokeWidth(1.5);
+        reach.getStrokeDashArray().addAll(6.0, 6.0);
+        reach.setMouseTransparent(true);
+        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(snd.getX(), snd.getY(), 9, c);
+        dot.setStroke(Color.web("#1B1411"));
+        dot.setStrokeWidth(1.5);
+        // alto-falante: caixinha + cone
+        javafx.scene.shape.Polygon speaker = new javafx.scene.shape.Polygon(
+                snd.getX() - 5, snd.getY() - 2, snd.getX() - 2, snd.getY() - 2, snd.getX() + 2, snd.getY() - 5,
+                snd.getX() + 2, snd.getY() + 5, snd.getX() - 2, snd.getY() + 2, snd.getX() - 5, snd.getY() + 2);
+        speaker.setFill(Color.web("#1B1411"));
+        speaker.setMouseTransparent(true);
+        javafx.scene.Group handle = new javafx.scene.Group(dot, speaker);
+        handle.setCursor(Cursor.HAND);
+        javafx.scene.control.Tooltip.install(handle, new javafx.scene.control.Tooltip(snd.getName()
+                + (snd.getSoundName().isBlank() ? " · sem som escolhido" : " · " + snd.getSoundName())
+                + " · " + (snd.isOn() ? "tocando" : "desligado") + " · raio " + Distances.feetAndMeters(snd.getRadiusFeet())
+                + (snd.isMuffled() ? " · parede abafa" : "") + " · arraste pra mover, botão direito pra mais"));
+        double[] drag = new double[3];
+        handle.setOnMousePressed(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            drag[0] = p.getX();
+            drag[1] = p.getY();
+            drag[2] = 0;
+            e.consume();
+        });
+        handle.setOnMouseDragged(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            handle.setTranslateX(p.getX() - drag[0]);
+            handle.setTranslateY(p.getY() - drag[1]);
+            reach.setTranslateX(handle.getTranslateX());
+            reach.setTranslateY(handle.getTranslateY());
+            drag[2] = 1;
+            e.consume();
+        });
+        handle.setOnMouseReleased(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            if (drag[2] == 1 && wallHandler != null) {
+                double nx = snd.getX() + handle.getTranslateX(), ny = snd.getY() + handle.getTranslateY();
+                wallHandler.editSound(snd, "Mover som", x -> x.setPosition(nx, ny));
+            } else if (e.getClickCount() == 2 && wallHandler != null) {
+                wallHandler.editSoundDialog(snd);
+            }
+            e.consume();
+        });
+        handle.setOnContextMenuRequested(e -> {
+            if (wallHandler == null) return;
+            javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+            menu.getItems().addAll(
+                    menuItem(snd.isOn() ? "Desligar" : "Ligar", () -> wallHandler.editSound(snd, "Som", x -> x.setOn(!x.isOn()))),
+                    menuItem(snd.isMuffled() ? "Atravessar paredes (sino, trovão)" : "Parede abafa",
+                            () -> wallHandler.editSound(snd, "Som", x -> x.setMuffled(!x.isMuffled()))),
+                    menuItem("Editar...", () -> wallHandler.editSoundDialog(snd)),
+                    menuItem("Tirar do mapa", () -> wallHandler.removeSound(snd)));
+            menu.show(handle, e.getScreenX(), e.getScreenY());
+            e.consume();
+        });
+        return new javafx.scene.Group(reach, handle);
+    }
+
+    // ---------------- de onde cada um ouve os sons do mapa
+
+    /** Pixels do mapa por pe (pra o raio dos sons). */
+    public double pxPerFoot() {
+        double feet = scene.getGrid().getFeetPerCell();
+        return feet > 0 ? scene.getGrid().getCellSize() / feet : 0;
+    }
+
+    /** Sons do andar que esta na tela. */
+    public java.util.List<com.vttcaseiro.model.MapSound> soundsHere() {
+        return here(scene.getSounds());
+    }
+
+    /** Paredes do andar que esta na tela. */
+    public java.util.List<com.vttcaseiro.model.Wall> wallsHere() {
+        return here(scene.getWalls());
+    }
+
+    /**
+     * De onde esta pessoa ouve: o centro de cada token dela (jogador) ou dos selecionados (mestre); sem nenhum, o meio
+     * da tela. A TV ouve pelos tokens dos jogadores.
+     */
+    public java.util.List<double[]> listenerPoints() {
+        java.util.List<double[]> out = new java.util.ArrayList<>();
+        boolean gm = isGmView();
+        if (gm) {
+            for (TokenModel t : getSelectedTokens()) if (t.getFloor() == viewFloor) out.add(centerOf(t));
+        } else {
+            for (TokenModel t : here(scene.getTokens())) {
+                boolean owned = t.getCharacterSheetId() != null || (t.getOwnerId() != null && !t.isForEveryone());
+                boolean mine = playerScreen ? owned : tokenActions != null && tokenActions.canControl(t) && !t.isForEveryone();
+                if (mine) out.add(centerOf(t));
+            }
+        }
+        if (out.isEmpty()) out.add(viewTarget());
+        return out;
+    }
+
+    // ---------------- mouse dos outros ao vivo
+
+    private final javafx.scene.Group cursorLayer = new javafx.scene.Group();
+    private final java.util.Map<String, javafx.scene.Group> cursors = new java.util.HashMap<>();
+    private final java.util.Map<String, javafx.animation.PauseTransition> cursorTimers = new java.util.HashMap<>();
+    private java.util.function.BiConsumer<Double, Double> cursorHandler;
+    private long lastCursorSent;
+    private boolean cursorOnMap;
+
+    /** Avisado (no maximo ~12 vezes por segundo) de onde o mouse esta no mapa; (null, null) = saiu do mapa. */
+    public void setCursorHandler(java.util.function.BiConsumer<Double, Double> handler) {
+        this.cursorHandler = handler;
+    }
+
+    private void reportCursor(MouseEvent e) {
+        if (cursorHandler == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastCursorSent < 80) return;
+        lastCursorSent = now;
+        Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+        boolean inside = p.getX() >= 0 && p.getY() >= 0 && p.getX() <= mapW && p.getY() <= mapH;
+        if (inside) {
+            cursorOnMap = true;
+            cursorHandler.accept(p.getX(), p.getY());
+        } else if (cursorOnMap) {
+            cursorOnMap = false;
+            cursorHandler.accept(null, null);
+        }
+    }
+
+    private void cursorLeft() {
+        if (cursorHandler != null && cursorOnMap) cursorHandler.accept(null, null);
+        cursorOnMap = false;
+    }
+
+    /** Mouse de outra pessoa: setinha com o nome, do mesmo tamanho em qualquer zoom; some parado ou fora do mapa. */
+    public void showCursor(String who, Double x, Double y) {
+        if (who == null || who.isBlank()) return;
+        javafx.scene.Group g = cursors.get(who);
+        if (x == null || y == null || !Double.isFinite(x) || !Double.isFinite(y)) {
+            if (g != null) g.setVisible(false);
+            return;
+        }
+        if (g == null) {
+            Color c = cursorColor(who);
+            javafx.scene.shape.Polygon arrow = new javafx.scene.shape.Polygon(0, 0, 0, 17, 4.5, 13, 8, 20, 10.5, 19, 7, 12, 12.5, 12);
+            arrow.setFill(c);
+            arrow.setStroke(Color.web("#1B1411"));
+            arrow.setStrokeWidth(1.2);
+            Label name = new Label(who);
+            name.setStyle("-fx-background-color: " + toWeb(c) + "; -fx-text-fill: #1B1411; -fx-font-size: 11px;"
+                    + " -fx-font-weight: bold; -fx-padding: 1 5 1 5; -fx-background-radius: 4;");
+            name.setLayoutX(13);
+            name.setLayoutY(16);
+            g = new javafx.scene.Group(arrow, name);
+            g.setMouseTransparent(true);
+            cursors.put(who, g);
+            cursorLayer.getChildren().add(g);
+            javafx.animation.PauseTransition idle = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(4));
+            javafx.scene.Group gg = g;
+            idle.setOnFinished(ev -> gg.setVisible(false));
+            cursorTimers.put(who, idle);
+        }
+        g.setLayoutX(x);
+        g.setLayoutY(y);
+        double k = 1 / Math.max(0.05, zoom);
+        g.getTransforms().setAll(new javafx.scene.transform.Scale(k, k, 0, 0));
+        g.setVisible(true);
+        g.toFront();
+        cursorTimers.get(who).playFromStart();
+    }
+
+    /** Some com o mouse de alguem (saiu da mesa). */
+    public void clearCursors() {
+        cursorTimers.values().forEach(javafx.animation.PauseTransition::stop);
+        cursorTimers.clear();
+        cursors.clear();
+        cursorLayer.getChildren().clear();
+    }
+
+    private static Color cursorColor(String who) {
+        String[] colors = {"#8FB3FF", "#6FBF73", "#C792EA", "#E07A5F", "#4FD1C5", "#F2C14E", "#F78FB3"};
+        int h = 0;
+        for (char ch : who.toCharArray()) h = h * 31 + ch;
+        return Color.web(colors[Math.floorMod(h, colors.length)]);
+    }
+
+    private static String toWeb(Color c) {
+        return String.format("#%02X%02X%02X", (int) Math.round(c.getRed() * 255), (int) Math.round(c.getGreen() * 255),
+                (int) Math.round(c.getBlue() * 255));
     }
 
     /** Ponta de parede existente ou cruzamento da grade perto (10 px): junta as paredes certinho. */
@@ -1176,11 +1402,13 @@ public class MapView extends Pane {
             stampHandler.accept(at[0], at[1]);
             return;
         }
-        if (TOOL_ZONE.equals(wallTool) || TOOL_PREFAB.equals(wallTool)) {
-            wallStart = snapWallPoint(p.getX(), p.getY());
+        if (TOOL_ZONE.equals(wallTool) || TOOL_PREFAB.equals(wallTool) || TOOL_GRID_ALIGN.equals(wallTool)) {
+            boolean align = TOOL_GRID_ALIGN.equals(wallTool);
+            // alinhar a grade: o ponto exato (encaixar na grade atual estragaria a medida)
+            wallStart = align ? new double[]{p.getX(), p.getY()} : snapWallPoint(p.getX(), p.getY());
             zonePreview = new javafx.scene.shape.Rectangle(wallStart[0], wallStart[1], 0, 0);
-            zonePreview.setFill(Color.web("#E8A23E", 0.15));
-            zonePreview.setStroke(Color.web("#E8A23E"));
+            zonePreview.setFill(Color.web(align ? "#4FD1C5" : "#E8A23E", 0.15));
+            zonePreview.setStroke(Color.web(align ? "#4FD1C5" : "#E8A23E"));
             zonePreview.setStrokeWidth(2);
             zonePreview.getStrokeDashArray().addAll(8.0, 5.0);
             zonePreview.setMouseTransparent(true);
@@ -1189,6 +1417,10 @@ public class MapView extends Pane {
         }
         if (TOOL_LIGHT.equals(wallTool)) {
             if (wallHandler != null) wallHandler.placeLight(p.getX(), p.getY());
+            return;
+        }
+        if (TOOL_SOUND.equals(wallTool)) {
+            if (wallHandler != null) wallHandler.placeSound(p.getX(), p.getY());
             return;
         }
         if (TOOL_WALL_ERASE.equals(wallTool)) {
@@ -1216,7 +1448,8 @@ public class MapView extends Pane {
     private void finishWall(Point2D p) {
         if (wallStart == null) return;
         if (zonePreview != null) {
-            double[] end = snapWallPoint(p.getX(), p.getY());
+            boolean align = TOOL_GRID_ALIGN.equals(wallTool);
+            double[] end = align ? new double[]{p.getX(), p.getY()} : snapWallPoint(p.getX(), p.getY());
             content.getChildren().remove(zonePreview);
             zonePreview = null;
             double[] start = wallStart;
@@ -1224,7 +1457,8 @@ public class MapView extends Pane {
             double w = end[0] - start[0];
             double h = end[1] - start[1];
             if (Math.abs(w) < 10 || Math.abs(h) < 10 || wallHandler == null) return;
-            if (TOOL_PREFAB.equals(wallTool)) wallHandler.prefabArea(start[0], start[1], w, h);
+            if (align) wallHandler.gridArea(Math.min(start[0], end[0]), Math.min(start[1], end[1]), Math.abs(w), Math.abs(h));
+            else if (TOOL_PREFAB.equals(wallTool)) wallHandler.prefabArea(start[0], start[1], w, h);
             else wallHandler.addZone(start[0], start[1], w, h);
             return;
         }

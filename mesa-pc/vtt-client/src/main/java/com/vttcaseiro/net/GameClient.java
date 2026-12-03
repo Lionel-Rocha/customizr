@@ -156,6 +156,13 @@ public class GameClient {
         }
 
         /** Luzes fixas do mapa (chegam logo antes do onWallsSync). */
+        default void onMapSounds(java.util.List<com.vttcaseiro.model.MapSound> sounds) {
+        }
+
+        /** Mouse de outra pessoa no mapa; x/y null = saiu do mapa. */
+        default void onMapCursor(String player, Double x, Double y) {
+        }
+
         default void onMapLights(java.util.List<com.vttcaseiro.model.MapLight> lights) {
         }
 
@@ -733,6 +740,7 @@ public class GameClient {
             case "walls_sync" -> {
                 listener.onSceneLight(msg.sceneDim, msg.fogByVision);
                 listener.onMapLights(msg.lights);
+                listener.onMapSounds(msg.sounds);
                 listener.onWallsSync(msg.walls, msg.visionOn, msg.sceneDark);
             }
             case "pins_sync" -> listener.onPinsSync(msg.pins);
@@ -775,6 +783,7 @@ public class GameClient {
                     else listener.onMapPing(msg.player, msg.x, msg.y);
                 }
             }
+            case "map_cursor" -> { if (msg.player != null) listener.onMapCursor(msg.player, msg.x, msg.y); }
             case "map_fx" -> { if (msg.effect != null && msg.effect.valid()) listener.onMapEffect(msg.effect); }
             case "pong" -> lastPongTime = System.currentTimeMillis();
             case "challenge" -> {
@@ -915,6 +924,10 @@ public class GameClient {
 
     public void sendAway(boolean on, String note) {
         send(NetMessage.away(on, note));
+    }
+
+    public void sendMapCursor(Double x, Double y) {
+        send(NetMessage.mapCursor(x, y));
     }
 
     public void sendMapPing(double x, double y) {

@@ -113,6 +113,7 @@ final class WebSession implements TableService.Port {
                 if (m.sceneDim != null) scene().setDim(m.sceneDim);
                 if (m.fogByVision != null) scene().setFogByVision(m.fogByVision);
                 if (m.lights != null) scene().setLights(m.lights);
+                if (m.sounds != null) scene().setSounds(m.sounds);
             }
             case "character_sync" -> {
                 if (m.character != null && m.character.getId() != null) {

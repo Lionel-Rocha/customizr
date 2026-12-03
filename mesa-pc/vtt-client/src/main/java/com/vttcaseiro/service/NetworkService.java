@@ -158,6 +158,12 @@ public class NetworkService {
         default void onMapLights(java.util.List<com.vttcaseiro.model.MapLight> lights) {
         }
 
+        default void onMapSounds(java.util.List<com.vttcaseiro.model.MapSound> sounds) {
+        }
+
+        default void onMapCursor(String player, Double x, Double y) {
+        }
+
         default void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
         }
 
@@ -829,6 +835,16 @@ public class NetworkService {
             }
 
             @Override
+            public void onMapSounds(java.util.List<com.vttcaseiro.model.MapSound> sounds) {
+                listener.onMapSounds(sounds);
+            }
+
+            @Override
+            public void onMapCursor(String player, Double x, Double y) {
+                listener.onMapCursor(player, x, y);
+            }
+
+            @Override
             public void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
                 listener.onWallsSync(walls, visionOn, dark);
             }
@@ -1134,6 +1150,10 @@ public class NetworkService {
 
     public void sendGmRequest(com.vttcaseiro.model.GmRequest request) {
         if (client != null) client.sendGmRequest(request);
+    }
+
+    public void sendMapCursor(Double x, Double y) {
+        if (client != null) client.sendMapCursor(x, y);
     }
 
     public void sendMapPing(double x, double y) {
