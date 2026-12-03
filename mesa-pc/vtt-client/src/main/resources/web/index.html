@@ -890,8 +890,11 @@ function computeVision(w, h) {
   }
   const viewers = onFloor(sc.tokens).filter(isMine).map(t => {
     const [cx, cy] = centerOf(t);
+    const angle = t.visionAngle > 0 && t.visionAngle < 360 ? t.visionAngle : 360;
     return { t, cx, cy, poly: visionPolygon(cx, cy, walls, w, h), dv: feetToPx(t.visionFeet || 0),
-             sense: feetToPx(Math.max(t.truesightFeet || 0, t.blindsightFeet || 0)) };
+             sense: feetToPx(Math.max(t.truesightFeet || 0, t.blindsightFeet || 0)), blind: feetToPx(t.blindsightFeet || 0),
+             angle, facing: t.facingDegrees != null ? t.facingDegrees : 270,
+             near: cell() * (Math.max(t.widthCells || 1, t.heightCells || 1) / 2 + 1) };
   });
   return { viewers, sources, ambient, dark: ambient === 'dark' };
 }
@@ -899,13 +902,32 @@ function computeVision(w, h) {
 function canSeeToken(vis, t) {
   const [x, y] = centerOf(t);
   if (canSee(vis, x, y)) return true;
-  if (vis && vis.dark && ((t.lightFeet || 0) + (t.dimLightFeet || 0)) > 0) return vis.viewers.some(v => insidePoly(v.poly, x, y));
+  if (vis && vis.dark && ((t.lightFeet || 0) + (t.dimLightFeet || 0)) > 0) return vis.viewers.some(v => insidePoly(v.poly, x, y) && inCone(v, x, y));
   return false;
+}
+/** Visao em cone (igual o programa): so o que esta na frente, pra onde o token olha, e o que encosta nele. */
+function inCone(v, x, y) {
+  if (v.angle >= 360) return true;
+  const dx = x - v.cx, dy = y - v.cy;
+  if (Math.hypot(dx, dy) <= v.near) return true;
+  const a = Math.atan2(dy, dx) * 180 / Math.PI;
+  return Math.abs((((a - v.facing) % 360) + 540) % 360 - 180) <= v.angle / 2 + 1e-9;
+}
+function conePathOn(o, v) {
+  const r = 1e6, a0 = (v.facing - v.angle / 2) * Math.PI / 180, a1 = (v.facing + v.angle / 2) * Math.PI / 180;
+  o.beginPath(); o.moveTo(v.cx, v.cy); o.arc(v.cx, v.cy, r, a0, a1); o.closePath();
+  o.moveTo(v.cx + v.near, v.cy); o.arc(v.cx, v.cy, v.near, 0, Math.PI * 2);
+}
+/** Recorta no cone de quem ve em cone (as cegas nao: pinta em volta, a parte). */
+function clipCone(o, v) { if (v.angle < 360) { conePathOn(o, v); o.clip(); } }
+function blindAround(o, v) {
+  if (v.angle < 360 && v.blind > 0) { o.save(); polyPathOn(o, v.poly); o.clip(); circleOn(o, v.cx, v.cy, v.blind); o.restore(); }
 }
 function canSee(vis, x, y) {
   if (!vis) return true;
   for (const v of vis.viewers) {
     if (!insidePoly(v.poly, x, y)) continue;
+    if (!inCone(v, x, y)) { if (Math.hypot(x - v.cx, y - v.cy) <= v.blind) return true; continue; }
     if (vis.ambient !== 'dark') return true;
     const d = Math.hypot(x - v.cx, y - v.cy);
     if (d <= v.dv || d <= v.sense) return true;
@@ -918,7 +940,8 @@ function circleOn(o, x, y, r) { if (r > 0) { o.beginPath(); o.arc(x, y, r, 0, Ma
 /** Pinta (com o modo de composicao atual) a area que enxergo. */
 function paintVisible(o, vis, W, H) {
   for (const v of vis.viewers) {
-    o.save(); polyPathOn(o, v.poly); o.clip();
+    blindAround(o, v);
+    o.save(); polyPathOn(o, v.poly); o.clip(); clipCone(o, v);
     if (vis.ambient !== 'dark') o.fillRect(0, 0, W, H);
     else {
       circleOn(o, v.cx, v.cy, Math.max(v.dv, v.sense));
@@ -930,7 +953,8 @@ function paintVisible(o, vis, W, H) {
 /** Pinta a parte que vejo em luz plena (o resto do visivel fica em penumbra, mais escuro). */
 function paintBright(o, vis, W, H) {
   for (const v of vis.viewers) {
-    o.save(); polyPathOn(o, v.poly); o.clip();
+    blindAround(o, v);
+    o.save(); polyPathOn(o, v.poly); o.clip(); clipCone(o, v);
     if (vis.ambient === 'bright') o.fillRect(0, 0, W, H);
     else {
       if (vis.ambient === 'dim') circleOn(o, v.cx, v.cy, v.dv); // visao no escuro na penumbra = luz plena

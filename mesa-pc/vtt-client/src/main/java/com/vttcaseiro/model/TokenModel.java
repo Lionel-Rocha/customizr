@@ -278,6 +278,21 @@ public class TokenModel implements OnFloor {
         this.facingDegrees = d < 0 ? d + 360 : d;
     }
 
+    /**
+     * Abertura da visao em graus, centrada na direcao para onde o token olha (360 = ve em volta, o normal). Com menos
+     * de 360 e sem direcao marcada, olha pro norte. A visao as cegas e o sentido sismico nao dependem disso.
+     */
+    private int visionAngle = 360;
+
+    public int getVisionAngle() { return visionAngle <= 0 ? 360 : visionAngle; }
+    public void setVisionAngle(int degrees) { this.visionAngle = Math.max(10, Math.min(360, degrees)); }
+
+    /** Ve em cone (abertura menor que 360)? */
+    public boolean hasVisionCone() { return getVisionAngle() < 360; }
+
+    /** Direcao do cone em graus (0 = direita, 90 = baixo): a marcada, ou norte. */
+    public double coneFacing() { return facingDegrees != null ? facingDegrees : 270; }
+
     /** Alcance total da luz (plena + penumbra). */
     public int lightReachFeet() { return lightFeet + dimLightFeet; }
 
@@ -392,6 +407,7 @@ public class TokenModel implements OnFloor {
         setTruesightFeet(other.truesightFeet);
         setElevationFeet(other.elevationFeet);
         setFacingDegrees(other.facingDegrees);
+        setVisionAngle(other.getVisionAngle());
         setRotation(other.rotation);
         // imagem nova (Trocar imagem / retrato da ficha) tambem viaja; id de asset so no formato seguro
         if (other.imageAssetId != null && other.imageAssetId.matches("[0-9a-f]{64}\\.(png|jpg|jpeg|gif|webp|bmp)")) {

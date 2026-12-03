@@ -15,7 +15,11 @@ import java.util.List;
  */
 public final class VisionCheck {
 
-    private record Eye(TokenModel token, int floor, double cx, double cy, double[] poly) {
+    private record Eye(TokenModel token, int floor, double cx, double cy, double[] poly, double near) {
+        /** Dentro do cone de visao (quem ve em volta: sempre). */
+        boolean faces(double x, double y) {
+            return !token.hasVisionCone() || Visibility.inCone(cx, cy, token.coneFacing(), token.getVisionAngle(), x, y, near);
+        }
     }
 
     /** Fonte de luz (token que carrega luz ou luz fixa do mapa). */
@@ -62,7 +66,8 @@ public final class VisionCheck {
         for (TokenModel t : viewerTokens) {
             double[] c = vc.center(t);
             int f = scene.floorOf(t);
-            vc.viewers.add(new Eye(t, f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1])));
+            double near = cellSize * (Math.max(t.getWidthCells(), t.getHeightCells()) / 2.0 + 1); // o token e as casas encostadas
+            vc.viewers.add(new Eye(t, f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]), near));
         }
         if (vc.ambient != Perception.Light.BRIGHT) {
             for (TokenModel t : scene.getTokens()) {
@@ -117,8 +122,9 @@ public final class VisionCheck {
         Perception.Light light = null;
         for (Eye v : viewers) {
             if (v.floor() != floor || !Visibility.inside(v.poly(), x, y)) continue;
-            if (light == null) light = lightAt(x, y, floor);
             double d = feet(Math.hypot(x - v.cx(), y - v.cy()));
+            if (!v.faces(x, y) && d > v.token().getBlindsightFeet()) continue; // fora do cone (as cegas ve em volta)
+            if (light == null) light = lightAt(x, y, floor);
             best = Perception.max(best, Perception.seen(light, d, v.token()));
             if (best == Perception.Light.BRIGHT) break;
         }
@@ -148,6 +154,7 @@ public final class VisionCheck {
             double horizontal = feet(Math.hypot(c[0] - v.cx(), c[1] - v.cy()));
             if (Perception.tremorsenses(v.token(), t, horizontal)) return true;
             if (!Visibility.inside(v.poly(), c[0], c[1])) continue;
+            if (!v.faces(c[0], c[1]) && Perception.distanceFeet(horizontal, v.token(), t) > v.token().getBlindsightFeet()) continue;
             if (ambient != Perception.Light.BRIGHT && t.lightReachFeet() > 0) return true;   // a tocha na escuridao
             if (light == null) light = lightAt(c[0], c[1], floor);
             if (Perception.seen(light, Perception.distanceFeet(horizontal, v.token(), t), v.token()) != Perception.Light.DARK) {

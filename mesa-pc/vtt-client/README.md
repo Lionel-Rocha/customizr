@@ -675,6 +675,13 @@ tela ate quem esta na vez** faz a vista ir ate ele a cada turno (so na sua tela;
 Botao direito numa luz do mapa > **Tremular (tocha, fogueira)**; num token, **Visao e luz... > A luz tremula**. O brilho
 oscila na tela de todos, no programa e no navegador; o alcance da luz (o que cada um enxerga) nao muda.
 
+### Visao em cone
+
+Botao direito no token > **Visao e luz...** > **Abertura da visao (graus)**: 360 ve em volta (o normal); menos que
+isso, so ve o que esta na frente, pra onde o token olha (a setinha; escolha em **Olhando para**, ali mesmo ou no menu do
+token). O token sempre ve as casas encostadas nele, e a visao as cegas continua em volta. Vale na tela, no que o
+servidor manda pra cada jogador, na neblina que a visao revela e na pagina do navegador.
+
 ### Som preso no mapa
 
 Ferramenta **Som** (grupo Paredes, so o mestre): clique no mapa e escolha um som da biblioteca (aba Som > Adicionar),

@@ -119,6 +119,20 @@ public final class Visibility {
         return in;
     }
 
+    /**
+     * O ponto (px, py) cai no cone de visao de quem esta em (cx, cy) olhando para {@code facing} (graus, 0 = direita,
+     * 90 = baixo) com abertura {@code angle}? Abertura de 360 = sempre. Bem perto ({@code nearPx}) sempre ve: o
+     * proprio token e o que esta encostado nele.
+     */
+    public static boolean inCone(double cx, double cy, double facing, double angle, double px, double py, double nearPx) {
+        if (angle >= 360) return true;
+        double dx = px - cx, dy = py - cy;
+        if (Math.hypot(dx, dy) <= nearPx) return true;
+        double a = Math.toDegrees(Math.atan2(dy, dx));
+        double diff = Math.abs(((a - facing) % 360 + 540) % 360 - 180);
+        return diff <= angle / 2 + 1e-9;
+    }
+
     /** Pes -> pixels do mapa pela grade (5 pes por casa, 70 px por casa = 14 px/pe). */
     public static double feetToPx(double feet, double cellSize, double feetPerCell) {
         if (feetPerCell <= 0) feetPerCell = 5;

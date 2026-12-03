@@ -158,6 +158,35 @@ class MapExtrasUiTest {
     }
 
     @Test
+    void playerWithAConeSeesOnlyInFront() throws Exception {
+        Assumptions.assumeTrue(fxReady, "sem tela");
+        SceneModel scene = new SceneModel();
+        scene.getGrid().setCellSize(70);
+        scene.getGrid().setFeetPerCell(5);
+        scene.setVisionEnabled(true);
+        TokenModel hero = new TokenModel("Heroi", null);
+        hero.setX(630);
+        hero.setY(420);
+        hero.setOwnerId("p");
+        hero.setVisionAngle(90);
+        hero.setFacingDegrees(0.0);
+        scene.addToken(hero);
+        onFx(() -> {
+            MapView view = new MapView(scene);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(view, 900, 600));
+            view.setTokenActions(player());
+            view.updateVision();
+            javafx.scene.shape.Shape seen = field(view, "visibleArea");
+            assertTrue(seen.contains(1200, 455), "na frente (direita)");
+            assertFalse(seen.contains(200, 455), "atras");
+            assertFalse(seen.contains(665, 1000), "do lado");
+            assertTrue(seen.contains(610, 455), "encostado");
+            snap(view, "cone.png");
+        });
+    }
+
+    @Test
     void gridAlignToolGivesTheRawRectangle() throws Exception {
         Assumptions.assumeTrue(fxReady, "sem tela");
         SceneModel scene = new SceneModel();

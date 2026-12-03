@@ -1478,6 +1478,18 @@ public class MapView extends Pane {
         return new double[]{t.getX() + cell * t.getWidthCells() / 2.0, t.getY() + cell * t.getHeightCells() / 2.0};
     }
 
+    /** Cone de visao do token (abertura centrada na direcao) mais o pedaco encostado nele. */
+    private javafx.scene.shape.Shape visionCone(TokenModel t, double[] c) {
+        double r = Math.max(mapW, mapH) * 2 + 1000;
+        double a = t.getVisionAngle();
+        // Arc do JavaFX conta graus no sentido anti-horario com y pra cima; na tela (y pra baixo) inverte o sinal
+        javafx.scene.shape.Arc cone = new javafx.scene.shape.Arc(c[0], c[1], r, r, -t.coneFacing() - a / 2, a);
+        cone.setType(javafx.scene.shape.ArcType.ROUND);
+        double cell = Math.max(10, scene.getGrid().getCellSize());
+        double near = cell * (Math.max(t.getWidthCells(), t.getHeightCells()) / 2.0 + 1);
+        return javafx.scene.shape.Shape.union(cone, new javafx.scene.shape.Circle(c[0], c[1], near));
+    }
+
     private javafx.scene.shape.Shape visionPolygon(double cx, double cy) {
         double[] pts = com.vttcaseiro.vision.Visibility.polygon(cx, cy, here(scene.getWalls()),
                 mapW, mapH);
@@ -1562,12 +1574,20 @@ public class MapView extends Pane {
             // token fora do mapa (ele foi diminuido, ou o token foi arrastado pra fora): ve a partir da beira.
             // De fora, o calculo nao acha area nenhuma e a tela do jogador ficava toda preta.
             c = new double[]{Math.max(1, Math.min(mapW - 1, c[0])), Math.max(1, Math.min(mapH - 1, c[1]))};
-            javafx.scene.shape.Shape sightPoly = new javafx.scene.shape.Polygon(com.vttcaseiro.vision.Visibility.polygon(
+            javafx.scene.shape.Shape around = new javafx.scene.shape.Polygon(com.vttcaseiro.vision.Visibility.polygon(
                     c[0], c[1], here(scene.getWalls()), mapW, mapH));
+            // visao em cone: so o que esta na frente (e o que encosta no token); as cegas continua em volta
+            javafx.scene.shape.Shape sightPoly = t.hasVisionCone() ? javafx.scene.shape.Shape.intersect(around, visionCone(t, c)) : around;
             javafx.scene.shape.Shape darkvision = t.getVisionFeet() > 0
                     ? new javafx.scene.shape.Circle(c[0], c[1], feetToPx(t.getVisionFeet())) : null;
             int senseFeet = Math.max(t.getTruesightFeet(), t.getBlindsightFeet());
             javafx.scene.shape.Shape sense = senseFeet > 0 ? new javafx.scene.shape.Circle(c[0], c[1], feetToPx(senseFeet)) : null;
+            if (t.hasVisionCone() && t.getBlindsightFeet() > 0) {
+                javafx.scene.shape.Shape blind = javafx.scene.shape.Shape.intersect(around,
+                        new javafx.scene.shape.Circle(c[0], c[1], feetToPx(t.getBlindsightFeet())));
+                bright = union(bright, blind);
+                visible = union(visible, blind);
+            }
             // luz plena: lugar com luz plena, penumbra dentro da visao no escuro, ou o alcance das cegas/verdadeira
             javafx.scene.shape.Shape b = union(brightLit, union(intersectOrNull(dimLit, darkvision), sense));
             // visivel: penumbra ou melhor, ou dentro da visao no escuro (escuridao vira penumbra)
@@ -3430,9 +3450,36 @@ public class MapView extends Pane {
         javafx.scene.control.CheckBox flicker = new javafx.scene.control.CheckBox("A luz tremula (tocha, vela)");
         flicker.setSelected(token.isLightFlicker());
         grid.add(flicker, 1, row++, 2, 1);
+        javafx.scene.control.Spinner<Integer> cone = new javafx.scene.control.Spinner<>(10, 360, token.getVisionAngle(), 15);
+        cone.setEditable(true);
+        cone.setPrefWidth(90);
+        javafx.scene.control.ComboBox<String> facing = new javafx.scene.control.ComboBox<>();
+        String[][] dirs = {{"Norte ↑", "270"}, {"Nordeste ↗", "315"}, {"Leste →", "0"}, {"Sudeste ↘", "45"},
+                {"Sul ↓", "90"}, {"Sudoeste ↙", "135"}, {"Oeste ←", "180"}, {"Noroeste ↖", "225"}};
+        int facingSel = 0;
+        for (int i = 0; i < dirs.length; i++) {
+            facing.getItems().add(dirs[i][0]);
+            if (Math.abs(Double.parseDouble(dirs[i][1]) - token.coneFacing()) < 1) facingSel = i;
+        }
+        facing.getSelectionModel().select(facingSel);
+        if (token.getFacingDegrees() != null && facing.getSelectionModel().getSelectedIndex() == 0
+                && Math.abs(token.coneFacing() - 270) >= 1) {
+            facing.getItems().add(Math.round(token.coneFacing()) + "°");
+            facing.getSelectionModel().selectLast();
+        }
+        javafx.scene.control.Button full = new javafx.scene.control.Button("360");
+        full.setOnAction(e -> cone.getValueFactory().setValue(360));
+        javafx.scene.control.Button c120 = new javafx.scene.control.Button("120");
+        c120.setOnAction(e -> cone.getValueFactory().setValue(120));
+        javafx.scene.control.Button c90 = new javafx.scene.control.Button("90");
+        c90.setOnAction(e -> cone.getValueFactory().setValue(90));
+        grid.addRow(row++, new Label("Abertura da visão (graus)"), cone, new javafx.scene.layout.HBox(4, full, c120, c90));
+        grid.addRow(row++, new Label("Olhando para"), facing);
         Label help = new Label("Visão no escuro: na penumbra vê como luz plena; na escuridão, como penumbra. "
                 + "Às cegas e verdadeira: vê no alcance mesmo no escuro (parede bloqueia). "
-                + "Sísmico: sente quem está no chão (altura 0), até atrás de parede.");
+                + "Sísmico: sente quem está no chão (altura 0), até atrás de parede. "
+                + "Abertura menor que 360: só vê o que está na frente, pra onde olha (a setinha; muda em Olhando para). "
+                + "Às cegas e sísmico continuam em volta.");
         help.setWrapText(true);
         help.setMaxWidth(430);
         help.setStyle("-fx-font-size: 12px; -fx-opacity: 0.8;");
@@ -3449,6 +3496,15 @@ public class MapView extends Pane {
                     t.setLightFeet(bright.getValue());
                     t.setDimLightFeet(dim.getValue());
                     t.setLightFlicker(flicker.isSelected());
+                    cone.increment(0);
+                    t.setVisionAngle(cone.getValue());
+                    int fi = facing.getSelectionModel().getSelectedIndex();
+                    if (fi >= 0 && fi < dirs.length) {
+                        boolean changed = Math.abs(Double.parseDouble(dirs[fi][1]) - t.coneFacing()) >= 1;
+                        if (changed || (t.hasVisionCone() && t.getFacingDegrees() == null)) {
+                            t.setFacingDegrees(Double.parseDouble(dirs[fi][1]));
+                        }
+                    }
                 }));
     }
 
