@@ -12,9 +12,16 @@ Feito em Angular 22 (componentes standalone, signals, sem zone.js). Conversa com
   - barra de navegação com as seções do PC (clicar de novo fecha o painel);
   - **Mapa**: cenas da mesa; o mestre abre uma cena pra todos;
   - **Combate**: ordem de iniciativa e turno atual; o mestre rola, passa o turno e encerra;
-  - **mapa** com a imagem da cena, a grade e os tokens;
+  - **mapa** de verdade (as mesmas contas da `/mesa`): zoom na roda do mouse, arrastar o vazio move o mapa, clique duplo
+    ou "Centralizar" mostra tudo; grade quadrada ou hexagonal; imagens do mapa e dos tokens; PV e condicoes nos tokens;
+    **arrastar o seu token** (o mestre arrasta qualquer um), que encaixa na casa e mostra a distancia em pes (verde, amarelo
+    na disparada, vermelho alem); **neblina** (jogador nao ve o que esta coberto; o mestre liga/desliga, revela ou cobre
+    tudo e pinta casas com "Revelar"/"Cobrir"); **marca da vez** no token de quem esta no turno; **ping** com Alt+clique
+    (mestre com Alt+Shift leva a tela de todos); e os **dados rolando pelo mapa** a cada rolagem do chat;
   - **chat** com rolagens (crítico/falha em verde/vermelho), sussurros e os botões de dado;
-  - tudo **ao vivo** pelo canal de eventos do servidor (`/live/campaign/{id}/events`): chat, iniciativa, cenas e tokens.
+  - tudo **ao vivo** pelo canal de eventos do servidor (`/live/campaign/{id}/events`): chat, iniciativa, cenas, tokens,
+    neblina e ping.
+  - Ainda so na `/mesa` (e no programa): paredes e visao, areas de magia, regua, alfinetes, camadas, criar cena e token.
 - **Seletor de tema** em todas as telas (fica salvo no navegador).
 
 - **Fichas**: lista das fichas da mesa (a sua marcada; ficha de outro jogador só o mestre abre) e "Nova ficha". A ficha abre numa janela com a organização do programa de PC:

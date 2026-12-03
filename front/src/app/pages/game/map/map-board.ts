@@ -64,6 +64,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private drag: Drag | null = null;
   private pan: { x: number; y: number; tx: number; ty: number } | null = null;
   private paint: Map<string, number[]> | null = null;
+  private lastPaint: [number, number] | null = null;
   private pings: Ping[] = [];
   private raf = 0;
   private resize = new ResizeObserver(() => this.draw());
@@ -294,7 +295,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       this.api.ping(s.id, x, y, e.shiftKey && this.master()).catch(err => this.problem.emit(errorText(err)));
       return;
     }
-    if (this.master() && this.tool() !== 'move') { this.paint = new Map(); this.paintAt(x, y); return; }
+    if (this.master() && this.tool() !== 'move') { this.paint = new Map(); this.lastPaint = null; this.paintAt(x, y); return; }
     const t = this.tokenAt(x, y);
     if (t && (this.master() || this.mine(t))) {
       this.drag = { token: t, offX: x - t.x, offY: y - t.y, fromX: t.x, fromY: t.y, moved: false };
@@ -304,7 +305,13 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   }
 
   private move(e: PointerEvent): void {
-    if (this.paint) { const [x, y] = this.toWorld(e); this.paintAt(x, y); return; }
+    if (this.paint) {
+      // mouse rapido pula casas: pinta o caminho todo desde o ultimo ponto
+      const [x, y] = this.toWorld(e), [lx, ly] = this.lastPaint ?? [x, y], step = this.scene().gridSizePx / 3;
+      const n = Math.max(1, Math.ceil(Math.hypot(x - lx, y - ly) / step));
+      for (let i = 1; i <= n; i++) this.paintAt(lx + (x - lx) * i / n, ly + (y - ly) * i / n);
+      return;
+    }
     if (this.drag) {
       const [x, y] = this.toWorld(e), d = this.drag;
       d.token.x = x - d.offX; d.token.y = y - d.offY; d.moved = true;
@@ -349,6 +356,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   /** Pincel da neblina (mestre): pinta na hora e manda as casas quando solta. */
   private paintAt(x: number, y: number): void {
     const s = this.scene(), c = cellAt(s, x, y), k = c.join(',');
+    this.lastPaint = [x, y];
     if (!this.paint || this.paint.has(k)) return;
     this.paint.set(k, c);
     const set = new Set(s.revealedCells || []);
@@ -407,7 +415,10 @@ export class MapBoard implements AfterViewInit, OnDestroy {
         b.num.textContent = String(b.die.value);
         if (b.die.kept && b.die.sides === 20 && (b.die.value === 20 || b.die.value === 1)) b.node.classList.add('pop');
       }
-      this.diceFade = setTimeout(() => { box.style.transition = 'opacity .6s'; box.style.opacity = '0'; }, 2200);
+      this.diceFade = setTimeout(() => {
+        box.style.transition = 'opacity .6s'; box.style.opacity = '0';
+        this.diceFade = setTimeout(() => box.replaceChildren(), 700); // some de vez
+      }, 2200);
     };
     this.diceRaf = requestAnimationFrame(frame);
   }

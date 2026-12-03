@@ -687,7 +687,7 @@ function rollAcross(dice) {
       b.num.textContent = b.d.value;
       if (b.d.kept && b.d.sides === 20 && (b.d.value === 20 || b.d.value === 1)) b.node.classList.add('pop');
     }
-    rollAcross.h = setTimeout(() => { table.style.transition = 'opacity .6s'; table.style.opacity = 0; }, 2200);
+    rollAcross.h = setTimeout(() => { table.style.transition = 'opacity .6s'; table.style.opacity = 0; rollAcross.h = setTimeout(() => { table.innerHTML = ''; }, 700); }, 2200);
   };
   rollAcross.raf = requestAnimationFrame(frame);
 }

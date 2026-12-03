@@ -488,7 +488,8 @@ So aparecem os jogadores conectados agora (o programa so conhece quem ja entrou 
 Botao direito num token seu > **Seguir outro token...**: familiar, montaria, carroca ou escolta passa a andar junto. Quando
 quem vai na frente anda, quem segue anda o mesmo tanto (e quem segue esse tambem). Arrastar quem segue muda so a distancia
 dele. **Parar de seguir** desfaz. Ctrl+Z no movimento de quem vai na frente traz quem segue junto. So no mesmo andar; ninguem segue a si mesmo nem em circulo, e um jogador nao segue um
-token escondido. Em rede, quem leva junto e a mesa do mestre, entao funciona pra quem joga pelo navegador tambem.
+token escondido. Em rede, quem leva junto e a mesa do mestre, entao funciona pra quem joga pelo navegador tambem. Na
+pagina do navegador, tocar no seu token mostra **Seguir...** (e **Seguindo X ✕** pra parar) na barra de baixo.
 
 ### Pausa e limites da mesa
 
@@ -701,6 +702,7 @@ param e mostram o numero (por cima de tudo, sem pegar clique). Com a ficha (ou o
 por cima dela. Aba **Som > Dados** (so nesta maquina): ligar/desligar,
 **3D ou chapado** (computador sem 3D fica chapado), **cor** (vermelho, azul, verde, roxo, preto, branco, dourado ou a **cor
 do jogador**, cada um com a sua), **tamanho**, **rolando pelo mapa, embaixo ou no meio**, mostrar ou nao as rolagens dos outros, e **Testar**.
+Na pagina do navegador os dados tambem rolam pelo mapa (a mesma conta); em **Som** da pra trocar por **em fila embaixo**.
 
 ### Efeitos visuais de magia
 
