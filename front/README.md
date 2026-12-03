@@ -34,6 +34,7 @@ Feito em Angular 22 (componentes standalone, signals, sem zone.js). Conversa com
     **escuridao magica**.
   - **Criar cena** (com imagem do mapa e grade) e **por token** (personagem, monstro buscado ou so um nome), so o mestre.
   - Ainda so na `/mesa` (e no programa): ataques e alvos pelo token, auras, objetos e marcadores.
+- **Tokens deslizam** até a casa nova quando andam (seu ou de outro jogador), em vez de pular.
 - **Seletor de tema** em todas as telas (fica salvo no navegador).
 
 - **Fichas**: lista das fichas da mesa (a sua marcada; ficha de outro jogador só o mestre abre) e "Nova ficha". A ficha abre numa janela com a organização do programa de PC:

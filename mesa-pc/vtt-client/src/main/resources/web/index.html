@@ -303,6 +303,7 @@
           <div class="row"><span style="width:70px">Efeitos</span><input type="range" min="0" max="1" step="0.05" id="volSfx"></div>
           <label><input type="checkbox" id="muteAll"> Silenciar</label>
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
+          <br><label title="Em vez de pular de casa em casa"><input type="checkbox" id="tokenSlide"> Tokens deslizam ao andar</label>
           <br><label title="Os outros veem onde está o seu mouse no mapa"><input type="checkbox" id="cursorShare"> Mostrar meu mouse</label>
           <label style="margin-left:10px"><input type="checkbox" id="cursorShow"> Ver o mouse dos outros</label>
           <select id="diceWhere" title="Onde os dados aparecem"><option value="mapa">rolando pelo mapa</option><option value="baixo">em fila embaixo</option></select>
@@ -401,7 +402,7 @@ const S = {
   ws: null, me: { id: null, name: '' }, password: '', joined: false,
   scene: null, sheets: {}, handouts: {}, groupNotes: {}, shops: [], shopSel: null, encounter: null, players: [], fx: [],
   images: {}, view: { zoom: 1, tx: 40, ty: 40, init: false },
-  drag: null, pan: null, pointers: new Map(), pinch: null, pingMode: false, pings: [], cursors: {},
+  drag: null, pan: null, pointers: new Map(), pinch: null, pingMode: false, pings: [], cursors: {}, slides: {},
   selectedSheet: null, rollMode: 'normal', dirty: true, selectedHandout: null,
   targets: new Set(), targetMode: false, gm: false, wantGm: false, master: '', tool: null, drawPts: null, selectedToken: null
 };
@@ -484,7 +485,7 @@ function handle(m) {
       if (S.retry) { S.retry = 0; $('reconnectBanner').classList.add('hidden'); setStatus('na mesa como ' + S.me.name + (S.gm ? ' (mestre)' : ''), 'ok'); addLog({ kind: 'system', text: 'Reconectado! A mesa voltou.' }); }
       S.scene = m.scene; if (!S.camLock && !m.keepView) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
       renderEncounter(); markDirty(); break;
-    case 'move_token': { const t = token(m.tokenId); if (t) { t.x = m.x; t.y = m.y; markDirty(); } break; }
+    case 'move_token': { const t = token(m.tokenId); if (t) { startSlide(t, m.x, m.y); t.x = m.x; t.y = m.y; markDirty(); } break; }
     case 'add_token': case 'update_token': upsertToken(m.token); renderEncounter(); if (m.token && m.token.id === S.selectedToken) renderActionBar(); break;
     case 'remove_token': if (S.scene) { S.scene.tokens = S.scene.tokens.filter(t => t.id !== m.tokenId); renderReactions(); markDirty(); } break;
     case 'audio': playAudio(m.audio); break;
@@ -592,6 +593,8 @@ for (const [id, ch] of [['volMusic', 'music'], ['volAmbient', 'ambient'], ['volS
 }
 $('muteAll').checked = pref('muted', false);
 $('muteAll').onchange = () => { setPref('muted', $('muteAll').checked); for (const ch of ['music', 'ambient']) if (AUDIO[ch]) AUDIO[ch].volume = vol(ch); };
+$('tokenSlide').checked = pref('tokens.slide', true);
+$('tokenSlide').onchange = () => { setPref('tokens.slide', $('tokenSlide').checked); if (!$('tokenSlide').checked) S.slides = {}; };
 $('cursorShare').checked = pref('cursor.share', true);
 $('cursorShare').onchange = () => { setPref('cursor.share', $('cursorShare').checked); if (!$('cursorShare').checked) send({ type: 'map_cursor' }); };
 $('cursorShow').checked = pref('cursor.show', true);
@@ -605,7 +608,7 @@ function soundGain(s, lx, ly) {
   if (!(r > 0) || d >= r) return 0;
   let g = 1 - d / r;
   if (s.muffled !== false) for (const w of onFloor(S.scene.walls)) {
-    if (w.door && w.open) continue; // porta aberta nao abafa
+    if (!wallBlocksMove(w)) continue; // porta aberta e cortina nao abafam
     if (crosses(s.x, s.y, lx, ly, w.x1, w.y1, w.x2, w.y2)) { g *= w.window && !w.door ? 0.6 : 0.35; if (g < 0.01) return 0; }
   }
   return g;
@@ -813,8 +816,25 @@ function token(id) { return S.scene ? S.scene.tokens.find(t => t.id === id) : nu
 function upsertToken(t) {
   if (!S.scene || !t) return;
   const i = S.scene.tokens.findIndex(x => x.id === t.id);
+  if (i >= 0) startSlide(S.scene.tokens[i], t.x, t.y);
   if (i >= 0) S.scene.tokens[i] = t; else S.scene.tokens.push(t);
   markDirty();
+}
+/** Token andou: o desenho desliza de onde estava na tela ate a casa nova (pulo grande, como portal, nao desliza). */
+function startSlide(t, nx, ny) {
+  if (!t || !pref('tokens.slide', true) || (S.drag && S.drag.t && S.drag.t.id === t.id)) return;
+  const [fx, fy] = slidePos(t), dist = Math.hypot(nx - fx, ny - fy), c = cell();
+  if (dist < 1 || dist > c * 30) { delete S.slides[t.id]; return; }
+  S.slides[t.id] = { fx, fy, t0: performance.now(), ms: Math.min(450, 120 + dist / c * 45) };
+}
+/** Onde o token aparece agora (no meio de um deslize, o ponto do deslize). */
+function slidePos(t) {
+  const sl = S.slides[t.id];
+  if (!sl) return [t.x, t.y];
+  const k = Math.min(1, (performance.now() - sl.t0) / sl.ms);
+  if (k >= 1) { delete S.slides[t.id]; return [t.x, t.y]; }
+  const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // sai e chega devagar
+  return [sl.fx + (t.x - sl.fx) * e, sl.fy + (t.y - sl.fy) * e];
 }
 function sheetOf(t) { return t && t.characterSheetId ? S.sheets[t.characterSheetId] : null; }
 function isMine(t) {
@@ -828,9 +848,13 @@ function mySheets() { return Object.values(S.sheets).filter(s => s.ownerPlayerId
 // =====================================================================
 // Visao (mesma conta do programa: raios ate as pontas das paredes)
 // =====================================================================
+// Tipos de parede (iguais ao Wall do programa): janela/grade deixa ver e nao passar; cortina/nevoa tapa e deixa passar.
+function isVeil(w) { return !!w.veil && !w.door && !w.window; }
+function wallBlocksMove(w) { return !isVeil(w) && (!w.door || !w.open); }
+function wallBlocksSight(w) { return !(w.window && !w.door) && (isVeil(w) || wallBlocksMove(w)); }
 function visionPolygon(ox, oy, walls, w, h) {
   const segs = [];
-  for (const wl of walls) if ((!wl.door || !wl.open) && Math.hypot(wl.x2 - wl.x1, wl.y2 - wl.y1) > 0.5) segs.push([wl.x1, wl.y1, wl.x2, wl.y2]);
+  for (const wl of walls) if (wallBlocksSight(wl) && Math.hypot(wl.x2 - wl.x1, wl.y2 - wl.y1) > 0.5) segs.push([wl.x1, wl.y1, wl.x2, wl.y2]);
   const m = 1;
   segs.push([-m,-m,w+m,-m],[w+m,-m,w+m,h+m],[w+m,h+m,-m,h+m],[-m,h+m,-m,-m]);
   const angles = [];
@@ -864,7 +888,7 @@ function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 function blocked(ax, ay, bx, by) {
-  return onFloor(S.scene.walls).some(w => (!w.door || !w.open) && crosses(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2));
+  return onFloor(S.scene.walls).some(w => wallBlocksMove(w) && crosses(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2));
 }
 // Grade hexagonal ("em pe"): mesma conta do GridSettings do programa.
 function hexCenter(g, q, r) {
@@ -1087,6 +1111,7 @@ function render(now) {
   S.fx = S.fx.filter(f => now - f.t0 < 1100);
   if (S.flickering && now - (S.lastFlicker || 0) > 90) { S.lastFlicker = now; S.dirty = true; } // ~11 por segundo
   const weather = S.scene && S.scene.weather;
+  if (Object.keys(S.slides).length) S.dirty = true; // token deslizando: desenha ate chegar
   if (!S.dirty && S.pings.length === 0 && S.fx.length === 0 && !weather) return;
   S.dirty = false;
   const dpr = window.devicePixelRatio || 1;
@@ -1196,7 +1221,8 @@ function render(now) {
   for (const t of stacked) {
     const mine = isMine(t), [cx, cy] = centerOf(t);
     if (!mine && !canSeeToken(vis, t)) continue;
-    const x = (S.drag && S.drag.t === t) ? S.drag.x : t.x, y = (S.drag && S.drag.t === t) ? S.drag.y : t.y;
+    const [sx, sy] = slidePos(t);
+    const x = (S.drag && S.drag.t === t) ? S.drag.x : sx, y = (S.drag && S.drag.t === t) ? S.drag.y : sy;
     const w = c * (t.widthCells || 1), h = c * (t.heightCells || 1);
     const img = image(sc, t.imageAssetId, t.imageData);
     if (S.encounter && S.encounter.active && S.encounter.currentTokenId === t.id) { // a vez dele: anel dourado

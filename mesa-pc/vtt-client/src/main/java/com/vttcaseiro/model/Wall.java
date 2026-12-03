@@ -5,7 +5,8 @@ import java.util.UUID;
 /**
  * Uma parede (segmento) no mapa. Parede bloqueia visao e movimento; porta bloqueia so quando fechada (qualquer um
  * abre a porta que ve); porta trancada so o mestre abre; porta secreta o jogador nem ve (e uma parede pra ele) ate o
- * mestre revelar; janela deixa ver, mas nao deixa passar.
+ * mestre revelar; janela (grade, rio) deixa ver, mas nao deixa passar; cortina (nevoa, fumaca) tapa a vista, mas
+ * deixa passar.
  */
 public class Wall implements OnFloor {
     /** Andar da cena (0 = base). */
@@ -23,6 +24,8 @@ public class Wall implements OnFloor {
     private boolean open;
     /** Deixa ver atraves, mas nao passar (vidro, grade, seteira). */
     private boolean window;
+    /** Tapa a vista, mas deixa passar (cortina, nevoa, fumaca, mato alto). */
+    private boolean veil;
     /** Porta trancada: so o mestre abre. */
     private boolean locked;
     /** Porta secreta: pro jogador e parede ate o mestre revelar (ou abrir). */
@@ -45,6 +48,7 @@ public class Wall implements OnFloor {
         w.id = id;
         w.open = open;
         w.window = window;
+        w.veil = veil;
         w.locked = locked;
         w.secret = secret;
         w.floor = floor;
@@ -55,6 +59,7 @@ public class Wall implements OnFloor {
     public Wall copyAt(double dx, double dy, int toFloor) {
         Wall w = new Wall(x1 + dx, y1 + dy, x2 + dx, y2 + dy, door);
         w.window = window;
+        w.veil = veil;
         w.locked = locked;
         w.secret = secret;
         w.setFloor(toFloor);
@@ -70,6 +75,7 @@ public class Wall implements OnFloor {
     public boolean isOpen() { return open; }
     public void setOpen(boolean open) { this.open = open; }
     public boolean isWindow() { return window && !door; }
+    public boolean isVeil() { return veil && !door && !window; }
     public boolean isLocked() { return locked && door; }
     public void setLocked(boolean locked) { this.locked = locked; }
     public boolean isSecret() { return secret && door; }
@@ -77,8 +83,14 @@ public class Wall implements OnFloor {
 
     /** Tipo: parede, porta ou janela (trancada/secreta so valem pra porta). */
     public void setKind(boolean door, boolean window) {
+        setKind(door, window, false);
+    }
+
+    /** Tipo: parede, porta, janela (ve, nao passa) ou cortina (passa, nao ve). */
+    public void setKind(boolean door, boolean window, boolean veil) {
         this.door = door;
         this.window = window && !door;
+        this.veil = veil && !door && !this.window;
         if (!door) {
             open = false;
             locked = false;
@@ -91,14 +103,14 @@ public class Wall implements OnFloor {
         return door && (locked || (secret && !open));
     }
 
-    /** Bloqueia a passagem agora? (parede, janela, porta fechada) */
+    /** Bloqueia a passagem agora? (parede, janela, porta fechada; cortina deixa passar) */
     public boolean blocks() {
-        return !door || !open;
+        return !isVeil() && (!door || !open);
     }
 
-    /** Bloqueia a visao agora? (janela deixa ver) */
+    /** Bloqueia a visao agora? (janela deixa ver; cortina tapa) */
     public boolean blocksSight() {
-        return !isWindow() && blocks();
+        return !isWindow() && (isVeil() || blocks());
     }
 
     public double length() {

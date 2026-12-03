@@ -692,6 +692,19 @@ de cada um vale aqui. Arraste o alto-falante pra mover; botao direito: ligar/des
 navegador tambem toca (mesma conta, pelo volume de Ambiente dela; o navegador pede um toque na pagina antes do primeiro
 som).
 
+### Tipos de parede
+
+No grupo **Paredes** (so o mestre): **Parede** tapa a vista e bloqueia o passo; **Porta** so quando fechada; **Janela**
+(serve pra grade, rio, abismo) deixa ver e nao deixa passar; **Cortina** (nevoa, fumaca, mato alto, ilusao) tapa a vista
+e deixa passar. Botao direito numa parede > Tipo troca entre eles. A cortina aparece roxa tracejada pro mestre, nao abafa
+som e a pagina do navegador segue as mesmas regras.
+
+### Tokens deslizam
+
+Quando um token anda (arrastado, por teclado ou pela rede), ele desliza ate a casa nova em vez de pular. Pulos maiores
+que 30 casas (teleporte, troca de cena) continuam instantaneos. Desliga na engrenagem > "Tokens deslizam ao andar"; na
+pagina do navegador, no cartao Som.
+
 ### Alinhar a grade com o desenho do mapa
 
 Configurar cena > **Alinhar com o desenho do mapa...** (grade quadrada): arraste um retangulo por cima de algumas casas

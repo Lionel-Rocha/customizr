@@ -99,6 +99,10 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private sightCache: { key: string; sight: Sight | null } | null = null;
   private readonly onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.ruler) this.finishRuler(); };
   private raf = 0;
+  // token deslizando: ultima casa vista de cada um e o deslize em andamento
+  private readonly lastAt = new Map<string, { x: number; y: number }>();
+  private readonly slides = new Map<string, { fx: number; fy: number; tx: number; ty: number; t0: number; ms: number }>();
+  private slideRaf = 0;
   private resize = new ResizeObserver(() => this.draw());
 
   constructor() {
@@ -124,6 +128,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     window.removeEventListener('keydown', this.onKey);
     if (this.rulerTimer) clearTimeout(this.rulerTimer);
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.slideRaf);
     cancelAnimationFrame(this.diceRaf);
     clearTimeout(this.diceFade);
     this.endPointer();
@@ -198,7 +203,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     const order: Record<string, number> = { SCENERY: 0, BATTLE: 1, OVERHEAD: 2, GM: 3 };
     const tokens = [...s.tokens].filter(seen).sort((a, b) => (order[a.layer || 'BATTLE'] ?? 1) - (order[b.layer || 'BATTLE'] ?? 1));
     for (const a of s.templates ?? []) this.drawArea(a, false);
-    for (const t of tokens) if (!above(t)) this.drawToken(t, g);
+    for (const t of tokens) if (!above(t)) this.drawToken(this.placed(t), g);
     if (s.fogEnabled) {
       const revealed = new Set(s.revealedCells || []);
       ctx.beginPath(); ctx.rect(-g * 2, -g * 2, w + g * 4, h + g * 4);
@@ -207,7 +212,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     }
     if (sight) this.drawDarkness(s, sight, w, h);
     else if (this.master()) this.drawMasterLight(s, w, h);
-    for (const t of tokens) if (above(t)) this.drawToken(t, g);
+    for (const t of tokens) if (above(t)) this.drawToken(this.placed(t), g);
     this.drawWalls(s, sight);
     this.drawPins(s);
     if (this.areaDraw) this.drawArea(this.areaDraw, true);
@@ -234,6 +239,35 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     ctx.moveTo(cx, cy - R);
     for (let i = 1; i < 6; i++) { const a = Math.PI / 3 * i - Math.PI / 2; ctx.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); }
     ctx.closePath();
+  }
+
+  /**
+   * Onde desenhar o token: andou (pela rede ou pelo mestre), desliza de onde estava na tela ate a casa nova. So o
+   * desenho anda; clique, visao e regua ja usam o lugar novo. Pulo grande (outra ponta do mapa) nao desliza.
+   */
+  private placed(t: Token): Token {
+    const now = performance.now(), last = this.lastAt.get(t.id), g = this.scene().gridSizePx;
+    if (this.drag?.token.id === t.id) { this.slides.delete(t.id); this.lastAt.set(t.id, { x: t.x, y: t.y }); return t; }
+    if (last && (last.x !== t.x || last.y !== t.y)) {
+      const [fx, fy] = this.slideAt(t.id, now) ?? [last.x, last.y], dist = Math.hypot(t.x - fx, t.y - fy);
+      if (dist >= 1 && dist <= g * 30) this.slides.set(t.id, { fx, fy, tx: t.x, ty: t.y, t0: now, ms: Math.min(450, 120 + dist / g * 45) });
+      else this.slides.delete(t.id);
+    }
+    this.lastAt.set(t.id, { x: t.x, y: t.y });
+    const at = this.slideAt(t.id, now);
+    if (!at) return t;
+    if (!this.slideRaf) this.slideRaf = requestAnimationFrame(() => { this.slideRaf = 0; this.draw(); });
+    return { ...t, x: at[0], y: at[1] };
+  }
+
+  /** Ponto do deslize agora (null = parado). */
+  private slideAt(id: string, now: number): [number, number] | null {
+    const sl = this.slides.get(id);
+    if (!sl) return null;
+    const k = Math.min(1, (now - sl.t0) / sl.ms);
+    if (k >= 1) { this.slides.delete(id); return null; }
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // sai e chega devagar
+    return [sl.fx + (sl.tx - sl.fx) * e, sl.fy + (sl.ty - sl.fy) * e];
   }
 
   private drawToken(t: Token, g: number): void {

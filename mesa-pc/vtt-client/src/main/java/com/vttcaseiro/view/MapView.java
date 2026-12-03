@@ -635,6 +635,8 @@ public class MapView extends Pane {
     public static final String TOOL_WALL = "wall";
     public static final String TOOL_DOOR = "door";
     public static final String TOOL_WINDOW = "window";
+    /** Cortina/nevoa: tapa a vista, deixa passar. */
+    public static final String TOOL_VEIL = "veil";
     public static final String TOOL_LIGHT = "light";
     /** Som preso no mapa: cada clique poe um. */
     public static final String TOOL_SOUND = "sound";
@@ -1029,6 +1031,13 @@ public class MapView extends Pane {
                 line.getStrokeDashArray().addAll(2.0, 6.0);
                 javafx.scene.control.Tooltip.install(line, new javafx.scene.control.Tooltip(
                         "Janela: deixa ver, não deixa passar · botão direito: tipo"));
+            } else if (w.isVeil()) {
+                line.setStroke(Color.web("#B58BD8"));
+                line.setStrokeWidth(5);
+                line.setOpacity(0.75);
+                line.getStrokeDashArray().addAll(10.0, 5.0);
+                javafx.scene.control.Tooltip.install(line, new javafx.scene.control.Tooltip(
+                        "Cortina: tapa a vista, deixa passar · botão direito: tipo"));
             } else {
                 line.setStroke(Color.web("#E2D3BC"));
                 line.setStrokeWidth(3);
@@ -1063,7 +1072,8 @@ public class MapView extends Pane {
         kind.getItems().addAll(
                 menuItem("Parede", () -> wallHandler.editWall(w, "Tipo", x -> x.setKind(false, false))),
                 menuItem("Porta", () -> wallHandler.editWall(w, "Tipo", x -> x.setKind(true, false))),
-                menuItem("Janela (deixa ver, não passa)", () -> wallHandler.editWall(w, "Tipo", x -> x.setKind(false, true))));
+                menuItem("Janela / grade / rio (deixa ver, não passa)", () -> wallHandler.editWall(w, "Tipo", x -> x.setKind(false, true))),
+                menuItem("Cortina / névoa (passa, não deixa ver)", () -> wallHandler.editWall(w, "Tipo", x -> x.setKind(false, false, true))));
         menu.getItems().addAll(kind, menuItem("Apagar", () -> wallHandler.remove(w)));
         return menu;
     }
@@ -1438,7 +1448,8 @@ public class MapView extends Pane {
         }
         wallStart = snapWallPoint(p.getX(), p.getY());
         wallPreview = new javafx.scene.shape.Line(wallStart[0], wallStart[1], wallStart[0], wallStart[1]);
-        wallPreview.setStroke(Color.web(TOOL_DOOR.equals(wallTool) ? "#E0A040" : TOOL_WINDOW.equals(wallTool) ? "#7FC8F0" : "#E2D3BC"));
+        wallPreview.setStroke(Color.web(TOOL_DOOR.equals(wallTool) ? "#E0A040" : TOOL_WINDOW.equals(wallTool) ? "#7FC8F0"
+                : TOOL_VEIL.equals(wallTool) ? "#B58BD8" : "#E2D3BC"));
         wallPreview.setStrokeWidth(TOOL_DOOR.equals(wallTool) ? 6 : 3);
         wallPreview.getStrokeDashArray().addAll(6.0, 4.0);
         wallPreview.setMouseTransparent(true);
@@ -1470,6 +1481,7 @@ public class MapView extends Pane {
         if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 5 || wallHandler == null) return;
         com.vttcaseiro.model.Wall wall = new com.vttcaseiro.model.Wall(start[0], start[1], end[0], end[1], TOOL_DOOR.equals(wallTool));
         if (TOOL_WINDOW.equals(wallTool)) wall.setKind(false, true);
+        if (TOOL_VEIL.equals(wallTool)) wall.setKind(false, false, true);
         wallHandler.add(wall);
     }
 
@@ -1685,6 +1697,33 @@ public class MapView extends Pane {
         }
     }
 
+    // ---------------- token deslizando ----------------
+    /** Desligado = o token pula direto pra casa nova (como antes). */
+    private boolean slideTokens = true;
+
+    public void setSlideTokens(boolean on) {
+        slideTokens = on;
+    }
+
+    /**
+     * O token andou (pela rede, pelo mestre, seguindo outro): desliza de onde estava na tela ate a casa nova. So o
+     * desenho anda (translate); o lugar de verdade (clique, visao, regua) ja e o novo. Pulo grande (portal, outra
+     * ponta do mapa) nao desliza.
+     */
+    private void slideFrom(TokenNode node, double[] from) {
+        if (!slideTokens || from == null) return;
+        double dx = from[0] - node.getLayoutX(), dy = from[1] - node.getLayoutY(), dist = Math.hypot(dx, dy);
+        double cell = Math.max(10, scene.getGrid().getCellSize());
+        if (dist < 1 || dist > cell * 30) return;
+        node.setTranslateX(dx);
+        node.setTranslateY(dy);
+        double ms = Math.min(450, 120 + dist / cell * 45); // uma casa ~165 ms, longe no maximo meio segundo
+        javafx.animation.Timeline slide = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(ms),
+                new javafx.animation.KeyValue(node.translateXProperty(), 0, javafx.animation.Interpolator.EASE_BOTH),
+                new javafx.animation.KeyValue(node.translateYProperty(), 0, javafx.animation.Interpolator.EASE_BOTH)));
+        slide.play();
+    }
+
     // ---------------- guarda do que a visao ja calculou ----------------
     /** Poligonos de visao ja calculados (mesmo ponto, mesmas paredes, mesmo tamanho): os mais usados ficam. */
     private final java.util.Map<String, double[]> polygonCache = new java.util.LinkedHashMap<>(64, 0.75f, true) {
@@ -1750,7 +1789,7 @@ public class MapView extends Pane {
             h = 31 * h + Double.doubleToLongBits(w.getY1());
             h = 31 * h + Double.doubleToLongBits(w.getX2());
             h = 31 * h + Double.doubleToLongBits(w.getY2());
-            h = 31 * h + (w.blocksSight() ? 1 : 0) + (w.blocks() ? 2 : 0) + (w.isWindow() ? 4 : 0);
+            h = 31 * h + (w.blocksSight() ? 1 : 0) + (w.blocks() ? 2 : 0) + (w.isWindow() ? 4 : 0) + (w.isVeil() ? 8 : 0);
         }
         return h * 31 + walls.size();
     }
@@ -3376,6 +3415,13 @@ public class MapView extends Pane {
     /** Reconstroi a camada de tokens do zero a partir de scene.getTokens(). */
     public void rebuildTokens() {
         closeActionRing(); // o token pode ter mudado de lugar
+        // onde cada token esta NA TELA agora (no meio de um deslize conta o ponto do deslize): o novo sai dali
+        java.util.Map<String, double[]> shown = new java.util.HashMap<>();
+        for (javafx.scene.Node n : tokenLayer.getChildren()) {
+            if (n instanceof TokenNode tn && tn.getModel().getId() != null) {
+                shown.put(tn.getModel().getId(), new double[]{tn.getLayoutX() + tn.getTranslateX(), tn.getLayoutY() + tn.getTranslateY()});
+            }
+        }
         tokenLayer.getChildren().clear();
         flickerNodes.removeIf(n -> n.getParent() != flickerLayer); // as tochas dos tokens voltam com eles
         drawAuras();
@@ -3443,6 +3489,7 @@ public class MapView extends Pane {
                 e.consume();
             });
             tokenLayer.getChildren().add(node);
+            slideFrom(node, shown.get(token.getId()));
         }
         // Token que saiu do mapa sai dos alvos tambem.
         if (targetIds.removeIf(id -> scene.findToken(id).isEmpty())) targetListener.run();

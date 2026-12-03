@@ -3539,6 +3539,7 @@ public class Main extends Application {
 
     private StackPane buildMapArea() {
         mapView.setPingHandler(p -> networkService.sendMapPing(p.getX(), p.getY()));
+        mapView.setSlideTokens(AppSettings.getBool("tokens.deslizam", true));
         mapView.setCursorHandler((cx, cy) -> {
             if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapCursor(cx, cy);
         });
@@ -4097,6 +4098,8 @@ public class Main extends Application {
         wallEraseBtn.getStyleClass().add("tool-button");
         ToggleButton windowBtn = new ToggleButton("Janela");
         windowBtn.getStyleClass().add("tool-button");
+        ToggleButton veilBtn = new ToggleButton("Cortina");
+        veilBtn.getStyleClass().add("tool-button");
         ToggleButton lightBtn = new ToggleButton("Luz");
         lightBtn.getStyleClass().add("tool-button");
         ToggleButton zoneBtn = new ToggleButton("Zona");
@@ -4113,7 +4116,8 @@ public class Main extends Application {
         tip(wallBtn, "Arraste para desenhar uma parede (gruda nas pontas e na grade). Bloqueia visão e movimento.");
         tip(doorBtn, "Arraste para desenhar uma porta. Qualquer um clica nela para abrir/fechar.");
         tip(wallEraseBtn, "Clique perto de uma parede/porta para apagar");
-        tip(windowBtn, "Arraste para desenhar uma janela: deixa ver, não deixa passar.");
+        tip(windowBtn, "Arraste para desenhar uma janela, grade ou rio: deixa ver, não deixa passar.");
+        tip(veilBtn, "Arraste para desenhar uma cortina, névoa ou fumaça: tapa a vista, mas deixa passar.");
         tip(zoneBtn, "Arraste um retângulo: armadilha, portal pra outra cena, área de dano, terreno difícil ou aviso. "
                 + "Com a ferramenta ligada, clique numa zona pra editar (botão direito: apagar).");
         tip(lightBtn, "Clique no mapa pra pôr uma luz fixa (tocha na parede, fogueira, lustre). Botão direito nela: "
@@ -4152,6 +4156,7 @@ public class Main extends Application {
         Runnable applyWall = () -> {
             mapView.setWallTool(wallBtn.isSelected() ? MapView.TOOL_WALL
                     : doorBtn.isSelected() ? MapView.TOOL_DOOR : windowBtn.isSelected() ? MapView.TOOL_WINDOW
+                    : veilBtn.isSelected() ? MapView.TOOL_VEIL
                     : lightBtn.isSelected() ? MapView.TOOL_LIGHT : soundBtn.isSelected() ? MapView.TOOL_SOUND
                     : wallEraseBtn.isSelected() ? MapView.TOOL_WALL_ERASE
                     : zoneBtn.isSelected() ? MapView.TOOL_ZONE : null);
@@ -4159,7 +4164,7 @@ public class Main extends Application {
         };
         // Todas as ferramentas de arrastar no mapa vazio sao exclusivas entre si.
         List<ToggleButton> allTools = List.of(measureBtn, templateBtn, fogRevealBtn, fogCoverBtn,
-                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, lightBtn, soundBtn, wallEraseBtn, zoneBtn, pinBtn);
+                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, soundBtn, wallEraseBtn, zoneBtn, pinBtn);
         for (ToggleButton t : allTools) {
             t.addEventHandler(javafx.event.ActionEvent.ACTION, e -> {
                 if (t.isSelected()) for (ToggleButton o : allTools) if (o != t) o.setSelected(false);
@@ -4216,7 +4221,7 @@ public class Main extends Application {
                 prefabMenu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), del);
             }
         });
-        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, lightBtn, soundBtn, zoneBtn, wallEraseBtn, visionMenu, prefabMenu);
+        HBox wallBox = toolGroup(wallLabel, wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, soundBtn, zoneBtn, wallEraseBtn, visionMenu, prefabMenu);
         toolHotkeys = List.of(measureBtn, templateBtn, penBtn, textBtn, eraserBtn, fogRevealBtn, fogCoverBtn, wallBtn, doorBtn);
         toolsOff = () -> {
             allTools.forEach(t -> t.setSelected(false));
@@ -4227,7 +4232,7 @@ public class Main extends Application {
         Runnable wallGmOnly = () -> {
             boolean gm = networkService.isGm(); // (a categoria "Paredes" some pra jogador)
             if (!gm) {
-                for (ToggleButton t : List.of(wallBtn, doorBtn, windowBtn, lightBtn, wallEraseBtn, zoneBtn)) t.setSelected(false);
+                for (ToggleButton t : List.of(wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, wallEraseBtn, zoneBtn)) t.setSelected(false);
                 applyWall.run();
             }
         };
@@ -4359,7 +4364,7 @@ public class Main extends Application {
         for (ToggleButton t : List.of(penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn)) catOf.put(t, 2);
         catOf.put(pinBtn, 3);
         for (ToggleButton t : List.of(fogRevealBtn, fogCoverBtn)) catOf.put(t, 5);
-        for (ToggleButton t : List.of(wallBtn, doorBtn, windowBtn, lightBtn, wallEraseBtn)) catOf.put(t, 6);
+        for (ToggleButton t : List.of(wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, wallEraseBtn)) catOf.put(t, 6);
         catOf.forEach((t, c) -> t.selectedProperty().addListener((o, was, now) -> {
             if (now && !catButtons[c].isSelected()) {
                 catButtons[c].setSelected(true);
@@ -6664,7 +6669,13 @@ public class Main extends Application {
                 AppSettings.setBool("cursor.show", showCursors.isSelected());
                 if (!showCursors.isSelected()) mapView.clearCursors();
             });
-            settings.getChildren().addAll(shareCursor, showCursors);
+            CheckBox slide = new CheckBox("Tokens deslizam ao andar (em vez de pular de casa)");
+            slide.setSelected(AppSettings.getBool("tokens.deslizam", true));
+            slide.setOnAction(e -> {
+                AppSettings.setBool("tokens.deslizam", slide.isSelected());
+                mapView.setSlideTokens(slide.isSelected());
+            });
+            settings.getChildren().addAll(shareCursor, showCursors, slide);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);

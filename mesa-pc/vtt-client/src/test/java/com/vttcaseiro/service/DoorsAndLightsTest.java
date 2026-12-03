@@ -41,6 +41,28 @@ class DoorsAndLightsTest {
     }
 
     @Test
+    void veilHidesButLetsPass() {
+        Wall veil = new Wall(100, -500, 100, 500, false);
+        veil.setKind(false, false, true);
+        assertTrue(veil.isVeil());
+        assertTrue(veil.blocksSight(), "tapa a vista");
+        assertFalse(veil.blocks(), "deixa passar");
+        List<Wall> walls = List.of(veil);
+        assertFalse(Visibility.blocked(50, 0, 150, 0, walls), "anda atraves");
+        double[] poly = Visibility.polygon(50, 0, walls, 1000, 1000);
+        assertFalse(Visibility.inside(poly, 150, 0), "mas nao ve do outro lado");
+        assertTrue(veil.scaled(2, 2).isVeil(), "esticar o mapa mantem o tipo");
+        assertTrue(veil.copyAt(10, 10, 1).isVeil(), "copiar mantem o tipo");
+
+        veil.setKind(false, true);
+        assertFalse(veil.isVeil(), "virou janela");
+        assertTrue(veil.isWindow());
+        veil.setKind(true, false, true);
+        assertFalse(veil.isVeil(), "porta nao e cortina");
+        assertTrue(veil.blocks() && veil.blocksSight(), "porta fechada tapa e bloqueia");
+    }
+
+    @Test
     void lockedAndSecretDoorsOnlyTheMasterOpens(@TempDir Path dir) throws Exception {
         SceneModel scene = new SceneModel();
         TableAndEncounterTest.FakePort port = new TableAndEncounterTest.FakePort();
