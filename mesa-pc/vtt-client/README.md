@@ -695,10 +695,12 @@ Sem essa opcao, o explorado vale so ate fechar.
 ### Dados 3D
 
 Cada rolagem mostra os dados rolando em 3D (d4, d6, d8, d10, d12 e d20 com o formato de cada um) e parando no valor que
-saiu; o 20 natural brilha verde, o 1 vermelho e o dado descartado (vantagem/desvantagem) fica apagado. Aparecem no mapa,
-ou por cima da janela onde voce rolou (a ficha, por exemplo). Aba **Som > Dados** (so nesta maquina): ligar/desligar,
+saiu; o 20 natural brilha verde, o 1 vermelho e o dado descartado (vantagem/desvantagem) fica apagado. No jeito padrao,
+**rolando pelo mapa**, eles sao jogados pela borda de baixo, atravessam o mapa girando, batem nas beiradas e um no outro,
+param e mostram o numero (por cima de tudo, sem pegar clique). Com a ficha (ou outra janela) na frente, aparecem em fila
+por cima dela. Aba **Som > Dados** (so nesta maquina): ligar/desligar,
 **3D ou chapado** (computador sem 3D fica chapado), **cor** (vermelho, azul, verde, roxo, preto, branco, dourado ou a **cor
-do jogador**, cada um com a sua), **tamanho**, **embaixo ou no meio**, mostrar ou nao as rolagens dos outros, e **Testar**.
+do jogador**, cada um com a sua), **tamanho**, **rolando pelo mapa, embaixo ou no meio**, mostrar ou nao as rolagens dos outros, e **Testar**.
 
 ### Efeitos visuais de magia
 

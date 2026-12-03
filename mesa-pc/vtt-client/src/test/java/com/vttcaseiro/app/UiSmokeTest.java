@@ -357,7 +357,7 @@ class UiSmokeTest {
                 call(main, "onRollDice", new Class<?>[]{String.class}, "3d6");
                 com.vttcaseiro.view.DiceAnimator anim = (com.vttcaseiro.view.DiceAnimator) field(main, "diceAnimator");
                 com.vttcaseiro.view.DiceAnimator floating = (com.vttcaseiro.view.DiceAnimator) field(main, "popupDice");
-                int animating = anim.getChildren().size() + (floating == null ? 0 : floating.getChildren().size());
+                int animating = anim.getChildren().size() + anim.diceOnTable() + (floating == null ? 0 : floating.getChildren().size());
                 assertEquals(3, animating, "3 dados animando");
 
                 // Ficha de monstro abre pelo token.

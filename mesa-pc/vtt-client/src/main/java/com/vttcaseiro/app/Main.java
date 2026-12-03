@@ -3656,6 +3656,10 @@ public class Main extends Application {
         StackPane.setAlignment(diceAnimator, Pos.BOTTOM_CENTER);
         StackPane.setMargin(diceAnimator, new Insets(0, 0, 40, 0));
         diceAnimator.setMaxHeight(110);
+        diceTable.setMouseTransparent(true); // dados rolando pelo mapa inteiro (nao pegam clique)
+        diceTable.setPickOnBounds(false);
+        diceTable.setViewOrder(-5); // por cima dos cartoes e paineis do mapa; abaixo dos avisos (historia, pausa, reconexao)
+        stack.getChildren().add(diceTable);
         actionBar.getStyleClass().add("action-bar");
         actionBar.setAlignment(Pos.CENTER);
         actionBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -9944,9 +9948,17 @@ public class Main extends Application {
         ComboBox<String> size = new ComboBox<>(FXCollections.observableArrayList("Pequeno", "Médio", "Grande"));
         size.setValue(switch (AppSettings.getString("dice.size", "m")) { case "p" -> "Pequeno"; case "g" -> "Grande"; default -> "Médio"; });
         size.setOnAction(e -> AppSettings.setString("dice.size", switch (size.getValue()) { case "Pequeno" -> "p"; case "Grande" -> "g"; default -> "m"; }));
-        ComboBox<String> where = new ComboBox<>(FXCollections.observableArrayList("Embaixo", "No meio"));
-        where.setValue("centro".equals(AppSettings.getString("dice.position", "baixo")) ? "No meio" : "Embaixo");
-        where.setOnAction(e -> AppSettings.setString("dice.position", "No meio".equals(where.getValue()) ? "centro" : "baixo"));
+        ComboBox<String> where = new ComboBox<>(FXCollections.observableArrayList("Rolando pelo mapa", "Embaixo", "No meio"));
+        where.setValue(switch (AppSettings.getString("dice.position", "mapa")) {
+            case "centro" -> "No meio";
+            case "baixo" -> "Embaixo";
+            default -> "Rolando pelo mapa";
+        });
+        where.setOnAction(e -> AppSettings.setString("dice.position", switch (where.getValue()) {
+            case "No meio" -> "centro";
+            case "Embaixo" -> "baixo";
+            default -> "mapa";
+        }));
         CheckBox others = new CheckBox("Mostrar também as rolagens dos outros");
         others.setSelected(AppSettings.getBool("dice.others", true));
         others.setOnAction(e -> AppSettings.setBool("dice.others", others.isSelected()));
@@ -9968,8 +9980,8 @@ public class Main extends Application {
         grid.addRow(1, new Label("Cor"), color);
         grid.addRow(2, new Label("Tamanho"), size);
         grid.addRow(3, new Label("Onde aparecem"), where);
-        Label hint = new Label("Aparecem no mapa ou na janela onde você rolou (a ficha, por exemplo). \"Cor do jogador\": cada um "
-                + "com a sua cor.");
+        Label hint = new Label("\"Rolando pelo mapa\": os dados são jogados pela borda, atravessam o mapa, batem e param. Com a "
+                + "ficha na frente, aparecem em fila por cima dela. \"Cor do jogador\": cada um com a sua cor.");
         hint.getStyleClass().add("label-muted");
         hint.setWrapText(true);
         return new VBox(6, grid, others, test, hint);
@@ -13763,6 +13775,8 @@ public class Main extends Application {
         return new com.vttcaseiro.view.DiceAnimator.Look(!"plano".equals(AppSettings.getString("dice.style", "3d")), color, size);
     }
 
+    /** A mesa onde os dados rolam (o mapa inteiro). */
+    private final javafx.scene.layout.Pane diceTable = new javafx.scene.layout.Pane();
     private javafx.stage.Popup dicePopup;
     private com.vttcaseiro.view.DiceAnimator popupDice;
 
@@ -13786,13 +13800,18 @@ public class Main extends Application {
             popupDice.setLook(look);
             popupDice.show(dice, false, false);
             double w = dice.size() * (look.size() + 10);
-            boolean center = "centro".equals(AppSettings.getString("dice.position", "baixo"));
+            boolean center = "centro".equals(AppSettings.getString("dice.position", "mapa"));
             dicePopup.show(focused, focused.getX() + (focused.getWidth() - w) / 2,
                     focused.getY() + (center ? (focused.getHeight() - look.size()) / 2 : focused.getHeight() - look.size() - 70));
             return;
         }
         diceAnimator.setLook(look);
-        StackPane.setAlignment(diceAnimator, "centro".equals(AppSettings.getString("dice.position", "baixo")) ? Pos.CENTER : Pos.BOTTOM_CENTER);
+        String where = AppSettings.getString("dice.position", "mapa");
+        if ("mapa".equals(where) && diceTable.getWidth() > look.size() * 3) { // jogados na mesa: rolam pelo mapa
+            diceAnimator.rollAcross(diceTable, dice);
+            return;
+        }
+        StackPane.setAlignment(diceAnimator, "centro".equals(where) ? Pos.CENTER : Pos.BOTTOM_CENTER);
         diceAnimator.setMaxHeight(look.size() + 40);
         diceAnimator.show(dice, false, false);
     }

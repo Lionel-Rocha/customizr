@@ -31,6 +31,35 @@ class DiceAnimatorTest {
     }
 
     @Test
+    void diceThrownOnTheMapStayInsideAndStop() {
+        List<DiceAnimator.Body> bodies = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            DiceAnimator.Body b = new DiceAnimator.Body();
+            b.x = 50 + i * 20;
+            b.y = 500;
+            b.vx = 900;
+            b.vy = -1200;
+            bodies.add(b);
+        }
+        double t = 0;
+        boolean done = false;
+        while (!done && t < 5) {
+            done = DiceAnimator.step(bodies, 800, 600, 80, 1 / 60.0, t);
+            t += 1 / 60.0;
+            for (DiceAnimator.Body b : bodies) {
+                assertTrue(b.x >= 0 && b.x <= 720 && b.y >= 0 && b.y <= 520, "nao sai do mapa");
+            }
+        }
+        assertTrue(done && t <= 2.3, "param em ate ~2 s: " + t);
+        for (int i = 0; i < bodies.size(); i++) {
+            for (int j = i + 1; j < bodies.size(); j++) {
+                double d = Math.hypot(bodies.get(i).x - bodies.get(j).x, bodies.get(i).y - bodies.get(j).y);
+                assertTrue(d > 40, "nao ficam um em cima do outro: " + d);
+            }
+        }
+    }
+
+    @Test
     void numberContrastsWithTheDie() {
         assertEquals("#1B1411", DiceAnimator.textColorOn(Color.web("#E8E4DA")), "dado branco, numero escuro");
         assertEquals("#FFF3DC", DiceAnimator.textColorOn(Color.web("#7A1F1F")));

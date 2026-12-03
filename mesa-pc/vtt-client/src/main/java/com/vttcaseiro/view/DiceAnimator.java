@@ -157,7 +157,23 @@ public class DiceAnimator extends HBox {
         return p;
     }
 
+    /** Um dado montado: o no, o numero e o que gira (3D: rx/ry/rz; chapado: o poligono). */
+    private record Built(StackPane node, Label number, Rotate rx, Rotate ry, Rotate rz, javafx.scene.Node flatBody) {
+    }
+
+    private Built build(Die d, boolean threeD) {
+        return threeD ? build3d(d) : buildFlat(d);
+    }
+
     private StackPane dieFlat(Die d, ParallelTransition all, int i) {
+        Built b = buildFlat(d);
+        RotateTransition spin = new RotateTransition(Duration.millis(900), b.flatBody());
+        spin.setByAngle(540 + 180 * ThreadLocalRandom.current().nextInt(3));
+        all.getChildren().add(withLanding(b.node(), b.number(), d, i, spin));
+        return b.node();
+    }
+
+    private Built buildFlat(Die d) {
         double s = look.size();
         Polygon body = shapeFor(d.sides(), s * 0.42);
         boolean nat20 = isNat(d, 20), nat1 = isNat(d, 1);
@@ -171,15 +187,29 @@ public class DiceAnimator extends HBox {
         kind.setTranslateY(s * 0.32);
         StackPane die = new StackPane(body, number, kind);
         die.setPrefSize(s, s);
-        RotateTransition spin = new RotateTransition(Duration.millis(900), body);
-        spin.setByAngle(540 + 180 * ThreadLocalRandom.current().nextInt(3));
-        all.getChildren().add(withLanding(die, number, d, i, spin));
-        return die;
+        die.setMaxSize(s, s);
+        return new Built(die, number, null, null, null, body);
     }
 
     // ---------------- 3D
 
     private StackPane die3d(Die d, ParallelTransition all, int i) {
+        Built b = build3d(d);
+        Rotate rx = b.rx(), ry = b.ry(), rz = b.rz();
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        // gira rapido e vai freando ate parar numa posicao qualquer (o numero aparece por cima)
+        Timeline tumble = new Timeline(
+                new KeyFrame(Duration.ZERO, new KeyValue(rx.angleProperty(), r.nextInt(360)),
+                        new KeyValue(ry.angleProperty(), r.nextInt(360)), new KeyValue(rz.angleProperty(), r.nextInt(360))),
+                new KeyFrame(Duration.millis(950),
+                        new KeyValue(rx.angleProperty(), 720 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1)),
+                        new KeyValue(ry.angleProperty(), 540 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1)),
+                        new KeyValue(rz.angleProperty(), 360 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1))));
+        all.getChildren().add(withLanding(b.node(), b.number(), d, i, tumble));
+        return b.node();
+    }
+
+    private Built build3d(Die d) {
         double s = look.size();
         boolean nat20 = isNat(d, 20), nat1 = isNat(d, 1);
         Color base = !d.kept() ? Color.web("#4A3B30") : Color.web(look.color());
@@ -217,17 +247,184 @@ public class DiceAnimator extends HBox {
                 + (nat20 ? "#3FBE6E" : "#D9544C") + ", 14, 0.6, 0, 0);");
         StackPane die = new StackPane(view, number);
         die.setPrefSize(s, s);
+        die.setMaxSize(s, s);
+        return new Built(die, number, rx, ry, rz, null);
+    }
+
+    // ---------------- rolando pelo mapa
+
+    private javafx.animation.AnimationTimer rolling;
+    private final List<javafx.scene.Node> onTable = new ArrayList<>();
+
+    /** Um dado andando na mesa: posicao e velocidade em pixels (e por segundo). */
+    static final class Body {
+        double x, y, vx, vy;
+        boolean settled;
+    }
+
+    /**
+     * Joga os dados pela area {@code table} (o mapa inteiro): entram pela borda de baixo, atravessam girando, batem nas
+     * beiradas e um no outro, vao freando, param e mostram o numero; depois somem. Simulacao simples, so pra parecer
+     * que foram jogados na mesa.
+     */
+    public void rollAcross(javafx.scene.layout.Pane table, List<Die> dice) {
+        if (table == null || dice.isEmpty()) return;
+        clearTable(table);
+        boolean threeD = look.threeD() && supports3d();
+        double s = look.size();
+        double w = Math.max(table.getWidth(), s * 3), h = Math.max(table.getHeight(), s * 3);
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        // gira rapido e vai freando ate parar numa posicao qualquer (o numero aparece por cima)
-        Timeline tumble = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(rx.angleProperty(), r.nextInt(360)),
-                        new KeyValue(ry.angleProperty(), r.nextInt(360)), new KeyValue(rz.angleProperty(), r.nextInt(360))),
-                new KeyFrame(Duration.millis(950),
-                        new KeyValue(rx.angleProperty(), 720 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1)),
-                        new KeyValue(ry.angleProperty(), 540 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1)),
-                        new KeyValue(rz.angleProperty(), 360 + r.nextInt(360), Interpolator.SPLINE(0.1, 0.7, 0.3, 1))));
-        all.getChildren().add(withLanding(die, number, d, i, tumble));
-        return die;
+        List<Built> built = new ArrayList<>();
+        List<Body> bodies = new ArrayList<>();
+        int n = dice.size();
+        double side = r.nextBoolean() ? 1 : -1; // vem do canto de baixo, da esquerda ou da direita
+        for (int i = 0; i < n; i++) {
+            Built b = build(dice.get(i), threeD);
+            b.node().setManaged(false);
+            b.node().resize(s, s);
+            b.number().setOpacity(0.5);
+            Body body = new Body();
+            body.x = side > 0 ? w * 0.08 + i * s * 0.35 : w * 0.92 - s - i * s * 0.35;
+            body.y = h - s - 4 - (i % 3) * s * 0.3;
+            body.vx = side * (w * (0.55 + r.nextDouble() * 0.45)) * (0.9 + r.nextDouble() * 0.3);
+            body.vy = -(h * (0.9 + r.nextDouble() * 0.5));
+            b.node().relocate(body.x, body.y);
+            table.getChildren().add(b.node());
+            onTable.add(b.node());
+            built.add(b);
+            bodies.add(body);
+        }
+        long[] start = {-1};
+        long[] lastShuffle = {0};
+        long[] prev = {0};
+        rolling = new javafx.animation.AnimationTimer() {
+            @Override public void handle(long now) {
+                if (start[0] < 0) {
+                    start[0] = now;
+                    prev[0] = now;
+                    return;
+                }
+                double dt = Math.min(0.05, (now - prev[0]) / 1e9);
+                prev[0] = now;
+                double t = (now - start[0]) / 1e9;
+                boolean shuffle = now - lastShuffle[0] > 90_000_000L;
+                if (shuffle) lastShuffle[0] = now;
+                boolean allStopped = step(bodies, w, h, s, dt, t);
+                for (int i = 0; i < built.size(); i++) {
+                    Built b = built.get(i);
+                    Body body = bodies.get(i);
+                    b.node().relocate(body.x, body.y);
+                    double speed = Math.hypot(body.vx, body.vy);
+                    if (b.rx() != null) {
+                        b.rx().setAngle(b.rx().getAngle() + body.vy * dt * 0.7);
+                        b.ry().setAngle(b.ry().getAngle() - body.vx * dt * 0.7);
+                        b.rz().setAngle(b.rz().getAngle() + speed * dt * 0.15);
+                    } else if (b.flatBody() != null) {
+                        b.flatBody().setRotate(b.flatBody().getRotate() + speed * dt * 0.8);
+                    }
+                    if (!body.settled && shuffle) {
+                        b.number().setText(String.valueOf(1 + ThreadLocalRandom.current().nextInt(Math.max(2, dice.get(i).sides()))));
+                    }
+                }
+                if (allStopped) {
+                    stop();
+                    land(table, dice, built);
+                }
+            }
+        };
+        rolling.start();
+    }
+
+    /**
+     * Um passo da simulacao: anda, freia, quica nas beiradas e afasta dado encostado em dado.
+     * @return true quando todos pararam (ou passou do tempo)
+     */
+    static boolean step(List<Body> bodies, double w, double h, double s, double dt, double t) {
+        double friction = Math.exp(-2.6 * dt);
+        boolean all = true;
+        for (Body b : bodies) {
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            b.vx *= friction;
+            b.vy *= friction;
+            if (b.x < 0) { b.x = 0; b.vx = Math.abs(b.vx) * 0.7; }
+            if (b.x > w - s) { b.x = w - s; b.vx = -Math.abs(b.vx) * 0.7; }
+            if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy) * 0.7; }
+            if (b.y > h - s) { b.y = h - s; b.vy = -Math.abs(b.vy) * 0.7; }
+        }
+        for (int i = 0; i < bodies.size(); i++) {
+            for (int j = i + 1; j < bodies.size(); j++) {
+                Body a = bodies.get(i), c = bodies.get(j);
+                double dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = s * 0.95;
+                if (dist >= min) continue;
+                if (dist < 0.01) { dx = 1; dy = 0; dist = 1; }
+                double push = (min - dist) / 2, nx = dx / dist, ny = dy / dist;
+                a.x -= nx * push;
+                a.y -= ny * push;
+                c.x += nx * push;
+                c.y += ny * push;
+                double va = a.vx * nx + a.vy * ny, vc = c.vx * nx + c.vy * ny; // troca a velocidade na direcao do choque
+                a.vx += (vc - va) * nx * 0.9;
+                a.vy += (vc - va) * ny * 0.9;
+                c.vx += (va - vc) * nx * 0.9;
+                c.vy += (va - vc) * ny * 0.9;
+            }
+        }
+        for (Body b : bodies) {
+            if (Math.hypot(b.vx, b.vy) < 30 || t > 2.2) {
+                b.settled = true;
+            } else {
+                all = false;
+            }
+        }
+        if (t > 2.2) return true;
+        return all;
+    }
+
+    /** Pararam: numero de verdade, 20/1 natural "pulam", e depois de um tempo somem. */
+    private void land(javafx.scene.layout.Pane table, List<Die> dice, List<Built> built) {
+        ParallelTransition pops = new ParallelTransition();
+        for (int i = 0; i < built.size(); i++) {
+            Built b = built.get(i);
+            Die d = dice.get(i);
+            b.number().setText(String.valueOf(d.value()));
+            b.number().setOpacity(1);
+            if (isNat(d, 20) || isNat(d, 1)) {
+                ScaleTransition pop = new ScaleTransition(Duration.millis(220), b.node());
+                pop.setToX(1.3);
+                pop.setToY(1.3);
+                pop.setAutoReverse(true);
+                pop.setCycleCount(2);
+                pops.getChildren().add(pop);
+            }
+        }
+        pops.play();
+        List<javafx.scene.Node> nodes = new ArrayList<>();
+        for (Built b : built) nodes.add(b.node());
+        ParallelTransition out = new ParallelTransition();
+        for (javafx.scene.Node node : nodes) {
+            FadeTransition f = new FadeTransition(Duration.millis(600), node);
+            f.setToValue(0);
+            out.getChildren().add(f);
+        }
+        out.setDelay(Duration.millis(2200));
+        out.setOnFinished(e -> {
+            table.getChildren().removeAll(nodes);
+            onTable.removeAll(nodes);
+            if (onFinished != null) onFinished.run();
+        });
+        out.play();
+    }
+
+    private void clearTable(javafx.scene.layout.Pane table) {
+        if (rolling != null) rolling.stop();
+        table.getChildren().removeAll(onTable);
+        onTable.clear();
+    }
+
+    /** Quantos dados estao na mesa agora (pra teste). */
+    public int diceOnTable() {
+        return onTable.size();
     }
 
     /** Cai quicando, embaralha o numero e para no valor; 20/1 natural "pulam". */
