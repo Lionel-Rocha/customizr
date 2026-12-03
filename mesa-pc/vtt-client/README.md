@@ -688,8 +688,9 @@ Ferramenta **Som** (grupo Paredes, so o mestre): clique no mapa e escolha um som
 o raio em pes e o volume. Ele toca em loop pra quem chegar perto: cheio em cima, sumindo no fim do raio. Parede ou porta
 fechada no meio abafa (janela abafa menos; desligue em "Atravessar paredes" pra sino ou trovao). Cada um ouve pela
 distancia do proprio token; o mestre pelo token selecionado ou, sem nenhum, pelo meio da tela. O volume de **Ambiente**
-de cada um vale aqui. Arraste o alto-falante pra mover; botao direito: ligar/desligar, editar, tirar. So no programa
-(a pagina do navegador nao toca).
+de cada um vale aqui. Arraste o alto-falante pra mover; botao direito: ligar/desligar, editar, tirar. A pagina do
+navegador tambem toca (mesma conta, pelo volume de Ambiente dela; o navegador pede um toque na pagina antes do primeiro
+som).
 
 ### Alinhar a grade com o desenho do mapa
 
@@ -702,6 +703,7 @@ tamanho delas; se a grade do desenho nao comeca no canto, a sobra da borda de ci
 
 Online, cada um ve a setinha do mouse dos outros no mapa, com o nome e uma cor (some parada ou fora do mapa). Na
 engrenagem: **Mostrar o meu mouse no mapa pros outros** e **Ver o mouse dos outros** (cada um decide o seu).
+Na pagina do navegador, as mesmas duas opcoes ficam no cartao do Som (celular nao manda o dedo).
 
 ### Dividir o tesouro
 
