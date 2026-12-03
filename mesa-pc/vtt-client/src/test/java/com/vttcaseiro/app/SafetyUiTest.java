@@ -91,8 +91,11 @@ class SafetyUiTest {
     }
 
     @Test
-    void pauseStopsTheClockAndLimitsStayWithTheHost(@TempDir Path dir) throws Exception {
+    void pauseStopsTheClockAndLimitsStayWithTheHost() throws Exception {
         Assumptions.assumeTrue(fxReady, "sem tela");
+        // pasta propria (nao @TempDir): o salvamento em segundo plano do programa pode estar escrevendo nela quando o
+        // teste acaba, e no Windows o JUnit falhava o teste por nao conseguir apagar
+        Path dir = Files.createTempDirectory("vtt-pausa");
         Path mesa = Files.createDirectories(dir.resolve("Campanha"));
         AtomicReference<Main> app = new AtomicReference<>();
         AtomicReference<Stage> window = new AtomicReference<>();
@@ -165,6 +168,15 @@ class SafetyUiTest {
                 }
                 if (window.get() != null) window.get().close();
             });
+            deleteQuietly(dir);
+        }
+    }
+
+    private static void deleteQuietly(Path dir) {
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // arquivo ainda aberto: fica pro limpador do sistema
         }
     }
 

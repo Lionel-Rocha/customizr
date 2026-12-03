@@ -1490,13 +1490,6 @@ public class MapView extends Pane {
         return javafx.scene.shape.Shape.union(cone, new javafx.scene.shape.Circle(c[0], c[1], near));
     }
 
-    private javafx.scene.shape.Shape visionPolygon(double cx, double cy) {
-        double[] pts = com.vttcaseiro.vision.Visibility.polygon(cx, cy, here(scene.getWalls()),
-                mapW, mapH);
-        javafx.scene.shape.Polygon poly = new javafx.scene.shape.Polygon(pts);
-        return poly;
-    }
-
     private static javafx.scene.shape.Shape union(javafx.scene.shape.Shape a, javafx.scene.shape.Shape b) {
         if (a == null) return b;
         if (b == null) return a;
@@ -1514,19 +1507,19 @@ public class MapView extends Pane {
      * O mestre ve tudo (ou a mascara translucida na "Previa").
      */
     public void updateVision() {
-        visionLayer.getChildren().clear();
-        visibleArea = null;
         boolean asPlayer = (perspectiveIds != null && isGmView()) || playerScreen;
         // "ver como": o mestre ve exatamente o que aquele jogador ve (escuro de verdade, sem os ocultos);
         // a tela da TV ve como o grupo todo (os tokens dos jogadores)
         boolean gm = isGmView() && !asPlayer;
         if (asPlayer && !scene.isVisionEnabled()) {
+            clearVisionMask();
             for (javafx.scene.Node n : tokenLayer.getChildren()) {
                 if (n instanceof TokenNode tn) tn.setVisible(!tn.getModel().isHiddenFromPlayers());
             }
             return;
         }
         if (!scene.isVisionEnabled() || (gm && !gmPreview)) {
+            clearVisionMask();
             for (javafx.scene.Node n : tokenLayer.getChildren()) n.setVisible(true);
             return;
         }
@@ -1539,6 +1532,16 @@ public class MapView extends Pane {
                     : gm ? owned : tokenActions.canControl(t) && (!t.isForEveryone() || t.getCharacterSheetId() != null);
             if (mine) viewers.add(t);
         }
+        // Nada que muda a mascara mudou (so outro token andou, ou chamaram de novo no mesmo quadro): mantem a
+        // mascara e so confere quem aparece. Num mapa com muitas paredes e luzes a conta inteira leva centenas de ms.
+        String key = visionKey(viewers, gm, asPlayer);
+        if (key.equals(visionKey) && lastEyes != null) {
+            showTokensSeenBy(lastEyes, viewers, gm, asPlayer);
+            return;
+        }
+        visionLayer.getChildren().clear();
+        visibleArea = null;
+        visionKey = null;
         // Luz e visao do 5.5e (ver vision.Perception): o que tem luz plena, o que tem penumbra, e o que cada token
         // enxerga com visao no escuro / as cegas / verdadeira. Penumbra aparece mais escura; escuridao some.
         com.vttcaseiro.vision.Perception.Light ambient = com.vttcaseiro.vision.Perception.ambient(scene);
@@ -1546,26 +1549,29 @@ public class MapView extends Pane {
         javafx.scene.shape.Rectangle all = new javafx.scene.shape.Rectangle(0, 0, mapW, mapH);
         javafx.scene.shape.Shape brightLit = ambient == com.vttcaseiro.vision.Perception.Light.BRIGHT ? all : null;
         javafx.scene.shape.Shape dimLit = dark ? null : all;   // penumbra ou melhor
-        if (ambient != com.vttcaseiro.vision.Perception.Light.BRIGHT) {
+        String lightKey = lightingKey(ambient);
+        if (ambient != com.vttcaseiro.vision.Perception.Light.BRIGHT && lightKey.equals(litKey)) {
+            brightLit = litBright; // luzes e paredes iguais: a area iluminada e a mesma de antes
+            dimLit = litDim;
+        } else if (ambient != com.vttcaseiro.vision.Perception.Light.BRIGHT) {
             // luz de qualquer token (a tocha do aliado) ilumina pra quem estiver vendo aquele lugar
             for (TokenModel l : here(scene.getTokens())) {
                 if (l.lightReachFeet() <= 0) continue;
                 double[] c = centerOf(l);
-                javafx.scene.shape.Shape poly = visionPolygon(c[0], c[1]);
-                if (l.getLightFeet() > 0) brightLit = union(brightLit, javafx.scene.shape.Shape.intersect(poly,
-                        new javafx.scene.shape.Circle(c[0], c[1], feetToPx(l.getLightFeet()))));
-                dimLit = union(dimLit, javafx.scene.shape.Shape.intersect(poly,
-                        new javafx.scene.shape.Circle(c[0], c[1], feetToPx(l.lightReachFeet()))));
+                javafx.scene.shape.Shape[] lit = litBy(c[0], c[1], l.getLightFeet(), l.lightReachFeet());
+                brightLit = union(brightLit, lit[0]);
+                dimLit = union(dimLit, lit[1]);
             }
             // luzes fixas do mapa acesas
             for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
                 if (!l.isOn() || l.reachFeet() <= 0) continue;
-                javafx.scene.shape.Shape poly = visionPolygon(l.getX(), l.getY());
-                if (l.getBrightFeet() > 0) brightLit = union(brightLit, javafx.scene.shape.Shape.intersect(poly,
-                        new javafx.scene.shape.Circle(l.getX(), l.getY(), feetToPx(l.getBrightFeet()))));
-                dimLit = union(dimLit, javafx.scene.shape.Shape.intersect(poly,
-                        new javafx.scene.shape.Circle(l.getX(), l.getY(), feetToPx(l.reachFeet()))));
+                javafx.scene.shape.Shape[] lit = litBy(l.getX(), l.getY(), l.getBrightFeet(), l.reachFeet());
+                brightLit = union(brightLit, lit[0]);
+                dimLit = union(dimLit, lit[1]);
             }
+            litKey = lightKey;
+            litBright = brightLit;
+            litDim = dimLit;
         }
         javafx.scene.shape.Shape visible = null;
         javafx.scene.shape.Shape bright = null;
@@ -1574,7 +1580,7 @@ public class MapView extends Pane {
             // token fora do mapa (ele foi diminuido, ou o token foi arrastado pra fora): ve a partir da beira.
             // De fora, o calculo nao acha area nenhuma e a tela do jogador ficava toda preta.
             c = new double[]{Math.max(1, Math.min(mapW - 1, c[0])), Math.max(1, Math.min(mapH - 1, c[1]))};
-            javafx.scene.shape.Shape around = new javafx.scene.shape.Polygon(com.vttcaseiro.vision.Visibility.polygon(
+            javafx.scene.shape.Shape around = new javafx.scene.shape.Polygon(cachedPolygon(
                     c[0], c[1], here(scene.getWalls()), mapW, mapH));
             // visao em cone: so o que esta na frente (e o que encosta no token); as cegas continua em volta
             javafx.scene.shape.Shape sightPoly = t.hasVisionCone() ? javafx.scene.shape.Shape.intersect(around, visionCone(t, c)) : around;
@@ -1659,7 +1665,14 @@ public class MapView extends Pane {
             visionLayer.getChildren().add(dim);
         }
         // tokens: a mesma regra do servidor (altura nas distancias, sentido sismico, tocha vista de longe no escuro)
-        com.vttcaseiro.vision.VisionCheck eyes = com.vttcaseiro.vision.VisionCheck.of(scene, viewers);
+        com.vttcaseiro.vision.VisionCheck eyes = com.vttcaseiro.vision.VisionCheck.of(scene, viewers, this::cachedPolygon);
+        lastEyes = eyes;
+        visionKey = visionKey(viewers, gm, asPlayer); // depois de marcar o explorado (senao a proxima chamada refazia tudo)
+        showTokensSeenBy(eyes, viewers, gm, asPlayer);
+    }
+
+    /** Quais tokens aparecem (a mesma regra do servidor); roda sempre, mesmo quando a mascara nao mudou. */
+    private void showTokensSeenBy(com.vttcaseiro.vision.VisionCheck eyes, java.util.List<TokenModel> viewers, boolean gm, boolean asPlayer) {
         for (javafx.scene.Node n : tokenLayer.getChildren()) {
             if (!(n instanceof TokenNode tn)) continue;
             TokenModel t = tn.getModel();
@@ -1670,6 +1683,120 @@ public class MapView extends Pane {
             // sentido (sismico, tocha ao longe) sem enxergar o lugar: aparece meio apagado
             tn.setSensedOnly(!(gm || viewers.contains(t) || visibleArea.contains(c[0], c[1])));
         }
+    }
+
+    // ---------------- guarda do que a visao ja calculou ----------------
+    /** Poligonos de visao ja calculados (mesmo ponto, mesmas paredes, mesmo tamanho): os mais usados ficam. */
+    private final java.util.Map<String, double[]> polygonCache = new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, double[]> eldest) {
+            return size() > 256;
+        }
+    };
+    private String visionKey;
+    private com.vttcaseiro.vision.VisionCheck lastEyes;
+    private String litKey;
+    private javafx.scene.shape.Shape litBright;
+    private javafx.scene.shape.Shape litDim;
+
+    /** O que cada luz ilumina (plena, penumbra), guardado: so a luz que andou e refeita. */
+    private final java.util.Map<String, javafx.scene.shape.Shape[]> litCache = new java.util.LinkedHashMap<>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, javafx.scene.shape.Shape[]> eldest) {
+            return size() > 128;
+        }
+    };
+
+    private javafx.scene.shape.Shape[] litBy(double x, double y, int brightFeet, int reachFeet) {
+        java.util.List<com.vttcaseiro.model.Wall> walls = here(scene.getWalls());
+        double reach = feetToPx(reachFeet);
+        String key = wallsHash(walls) + "|" + x + "," + y + "|" + brightFeet + "/" + reachFeet + "|" + mapW + "x" + mapH
+                + "|" + scene.getGrid().getCellSize() + "/" + scene.getGrid().getFeetPerCell();
+        javafx.scene.shape.Shape[] got = litCache.get(key);
+        if (got != null) return got;
+        // so as paredes ao alcance da luz contam (as de longe ficam fora do circulo de qualquer jeito): poligono bem
+        // menor, e a conta de juntar as areas fica rapida mesmo num mapa com centenas de paredes
+        java.util.List<com.vttcaseiro.model.Wall> near = new java.util.ArrayList<>();
+        for (com.vttcaseiro.model.Wall w : walls) {
+            if (segmentDistance(x, y, w) <= reach + 1) near.add(w);
+        }
+        javafx.scene.shape.Shape poly = new javafx.scene.shape.Polygon(cachedPolygon(x, y, near, mapW, mapH));
+        javafx.scene.shape.Shape bright = brightFeet > 0
+                ? javafx.scene.shape.Shape.intersect(poly, new javafx.scene.shape.Circle(x, y, feetToPx(brightFeet))) : null;
+        javafx.scene.shape.Shape dim = javafx.scene.shape.Shape.intersect(poly, new javafx.scene.shape.Circle(x, y, reach));
+        got = new javafx.scene.shape.Shape[]{bright, dim};
+        litCache.put(key, got);
+        return got;
+    }
+
+    private static double segmentDistance(double px, double py, com.vttcaseiro.model.Wall w) {
+        double dx = w.getX2() - w.getX1(), dy = w.getY2() - w.getY1(), len = dx * dx + dy * dy;
+        double t = len == 0 ? 0 : Math.max(0, Math.min(1, ((px - w.getX1()) * dx + (py - w.getY1()) * dy) / len));
+        return Math.hypot(px - (w.getX1() + t * dx), py - (w.getY1() + t * dy));
+    }
+
+    private void clearVisionMask() {
+        visionLayer.getChildren().clear();
+        visibleArea = null;
+        visionKey = null;
+        lastEyes = null;
+    }
+
+    /** Impressao digital das paredes (posicao, e se tapa agora: porta aberta muda). */
+    private static long wallsHash(java.util.List<com.vttcaseiro.model.Wall> walls) {
+        long h = 1125899906842597L;
+        for (com.vttcaseiro.model.Wall w : walls) {
+            h = 31 * h + Double.doubleToLongBits(w.getX1());
+            h = 31 * h + Double.doubleToLongBits(w.getY1());
+            h = 31 * h + Double.doubleToLongBits(w.getX2());
+            h = 31 * h + Double.doubleToLongBits(w.getY2());
+            h = 31 * h + (w.blocksSight() ? 1 : 0) + (w.blocks() ? 2 : 0) + (w.isWindow() ? 4 : 0);
+        }
+        return h * 31 + walls.size();
+    }
+
+    private double[] cachedPolygon(double x, double y, java.util.List<com.vttcaseiro.model.Wall> walls, double w, double h) {
+        String key = wallsHash(walls) + "|" + x + "," + y + "|" + w + "x" + h;
+        double[] got = polygonCache.get(key);
+        if (got == null) {
+            got = com.vttcaseiro.vision.Visibility.polygon(x, y, walls, w, h);
+            polygonCache.put(key, got);
+        }
+        return got;
+    }
+
+    /** Tudo que entra na area iluminada: paredes, luzes dos tokens e do mapa, luz da cena, andar e tamanho. */
+    private String lightingKey(com.vttcaseiro.vision.Perception.Light ambient) {
+        StringBuilder b = new StringBuilder().append(ambient).append('|').append(viewFloor).append('|').append(mapW).append('x')
+                .append(mapH).append('|').append(scene.getGrid().getCellSize()).append('/').append(scene.getGrid().getFeetPerCell())
+                .append(scene.getGrid().isHex() ? 'h' : 'q').append('|').append(wallsHash(here(scene.getWalls())));
+        for (TokenModel l : here(scene.getTokens())) {
+            if (l.lightReachFeet() <= 0) continue;
+            double[] c = centerOf(l);
+            b.append(";t").append(c[0]).append(',').append(c[1]).append(',').append(l.getLightFeet()).append(',').append(l.lightReachFeet());
+        }
+        for (com.vttcaseiro.model.MapLight l : here(scene.getLights())) {
+            if (!l.isOn() || l.reachFeet() <= 0) continue;
+            b.append(";l").append(l.getX()).append(',').append(l.getY()).append(',').append(l.getBrightFeet()).append(',').append(l.reachFeet());
+        }
+        return b.toString();
+    }
+
+    /** Tudo que muda a mascara: a luz, quem olha (posicao, sentidos, cone), o modo da tela e o explorado. */
+    private String visionKey(java.util.List<TokenModel> viewers, boolean gm, boolean asPlayer) {
+        StringBuilder b = new StringBuilder(lightingKey(com.vttcaseiro.vision.Perception.ambient(scene)))
+                .append("|gm").append(gm).append(asPlayer).append(playerScreen).append(gmPreview);
+        for (TokenModel t : viewers) {
+            double[] c = centerOf(t);
+            b.append(";v").append(t.getId()).append(',').append(c[0]).append(',').append(c[1]).append(',')
+                    .append(t.getVisionFeet()).append(',').append(t.getTruesightFeet()).append(',').append(t.getBlindsightFeet())
+                    .append(',').append(t.getVisionAngle()).append(',').append(t.coneFacing()).append(',')
+                    .append(t.getWidthCells()).append('x').append(t.getHeightCells());
+        }
+        com.vttcaseiro.model.Fog fog = scene.fogAt(viewFloor);
+        b.append("|e").append(exploredCells.size()).append(scene.isFogByVision()).append(fog.isEnabled())
+                .append(fog.revealedCells().size());
+        return b.toString();
     }
 
     private static javafx.scene.shape.Shape intersectOrNull(javafx.scene.shape.Shape a, javafx.scene.shape.Shape b) {

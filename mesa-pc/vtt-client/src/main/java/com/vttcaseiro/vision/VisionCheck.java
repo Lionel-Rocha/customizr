@@ -55,7 +55,17 @@ public final class VisionCheck {
         return new double[]{w, h};
     }
 
+    /** Quem calcula o poligono de visao (a tela passa um que guarda os ja calculados). */
+    @FunctionalInterface
+    public interface Polygons {
+        double[] polygon(double x, double y, List<com.vttcaseiro.model.Wall> walls, double width, double height);
+    }
+
     public static VisionCheck of(SceneModel scene, List<TokenModel> viewerTokens) {
+        return of(scene, viewerTokens, Visibility::polygon);
+    }
+
+    public static VisionCheck of(SceneModel scene, List<TokenModel> viewerTokens, Polygons polygons) {
         double cellSize = Math.max(10, scene.getGrid().getCellSize());
         VisionCheck vc = new VisionCheck(scene, Perception.ambient(scene), cellSize, scene.getGrid().getFeetPerCell());
         double[] b = bounds(scene);
@@ -67,21 +77,21 @@ public final class VisionCheck {
             double[] c = vc.center(t);
             int f = scene.floorOf(t);
             double near = cellSize * (Math.max(t.getWidthCells(), t.getHeightCells()) / 2.0 + 1); // o token e as casas encostadas
-            vc.viewers.add(new Eye(t, f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]), near));
+            vc.viewers.add(new Eye(t, f, c[0], c[1], polygons.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]), near));
         }
         if (vc.ambient != Perception.Light.BRIGHT) {
             for (TokenModel t : scene.getTokens()) {
                 if (t.lightReachFeet() <= 0) continue;
                 double[] c = vc.center(t);
                 int f = scene.floorOf(t);
-                vc.lights.add(new Lamp(f, c[0], c[1], Visibility.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]),
+                vc.lights.add(new Lamp(f, c[0], c[1], polygons.polygon(c[0], c[1], wallsOf.apply(f), b[0], b[1]),
                         t.getLightFeet(), t.getDimLightFeet()));
             }
             // luzes fixas do mapa (tocha na parede, fogueira) acesas
             for (var l : scene.getLights()) {
                 if (!l.isOn() || l.reachFeet() <= 0) continue;
                 int f = scene.floorOf(l);
-                vc.lights.add(new Lamp(f, l.getX(), l.getY(), Visibility.polygon(l.getX(), l.getY(), wallsOf.apply(f), b[0], b[1]),
+                vc.lights.add(new Lamp(f, l.getX(), l.getY(), polygons.polygon(l.getX(), l.getY(), wallsOf.apply(f), b[0], b[1]),
                         l.getBrightFeet(), l.getDimFeet()));
             }
         }
