@@ -38,7 +38,27 @@
                   </div>
                 }
               </div>
+              <p class="hint label-muted">Arraste o seu token (ele encaixa na casa e mostra a distância). Roda do mouse: zoom.
+                Arrastar o vazio: mover o mapa. Alt+clique: ping pra todos.</p>
             </section>
+            @if (master() && scene(); as s) {
+              <section class="panel-card">
+                <h3 class="label-section">Neblina</h3>
+                <div class="row">
+                  <button class="chip" [class.selected]="s.fogEnabled" (click)="fog({ enabled: !s.fogEnabled })">
+                    {{ s.fogEnabled ? 'Ligada' : 'Desligada' }}</button>
+                  <button class="chip" (click)="fog({ revealAll: true })">Revelar tudo</button>
+                  <button class="chip" (click)="fog({ clear: true, enabled: true })">Cobrir tudo</button>
+                </div>
+                <div class="row">
+                  @for (t of fogTools; track t.key) {
+                    <button class="chip" [class.selected]="fogTool() === t.key" (click)="fogTool.set(t.key)">{{ t.label }}</button>
+                  }
+                </div>
+                <p class="hint label-muted">Com "Revelar" ou "Cobrir", pinte as casas no mapa. Alt+Shift+clique: leva a tela de
+                  todos até o ponto.</p>
+              </section>
+            }
           }
           @case ('fichas') {
             <section class="panel-card">
@@ -184,18 +204,8 @@
 
     <main class="map-area">
       @if (scene(); as s) {
-        <div class="board" [style.width.px]="s.widthPx || 1400" [style.height.px]="s.heightPx || 1000"
-             [style.background-image]="mapImage() ? 'url(' + mapImage() + ')' : null"
-             [style.--grid]="s.gridSizePx + 'px'">
-          <div class="grid-lines" [class.no-map]="!mapImage()"></div>
-          @for (t of s.tokens; track t.id) {
-            <div class="token" [style.left.px]="t.x" [style.top.px]="t.y"
-                 [style.width.px]="s.gridSizePx * (t.widthCells || 1)" [style.height.px]="s.gridSizePx * (t.heightCells || 1)"
-                 [title]="t.name">
-              <span>{{ t.name.slice(0, 2) }}</span>
-            </div>
-          }
-        </div>
+        <cz-map-board #board [scene]="s" [master]="master()" [meId]="auth.me()?.userId" [turnTokenId]="turnTokenId()"
+                      [tool]="fogTool()" (problem)="say($event)" />
         <div class="scene-name">{{ s.name }}</div>
       } @else {
         <div class="map-board"></div>

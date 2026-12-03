@@ -1,0 +1,414 @@
+import { AfterViewInit, Component, effect, ElementRef, inject, input, OnDestroy, output, viewChild, ViewEncapsulation } from '@angular/core';
+import { Api } from '../../../core/api';
+import { errorText } from '../../../core/auth';
+import { Body, cellAt, diceStep, Die, distanceFeet, eachCell, hexCenter, parseDice, snap, th, tw } from '../../../core/map-math';
+import { Scene, Token } from '../../../core/models';
+
+export type MapTool = 'move' | 'reveal' | 'hide';
+
+interface Drag { token: Token; offX: number; offY: number; fromX: number; fromY: number; moved: boolean; }
+interface Ping { x: number; y: number; name: string; at: number; }
+interface RollingDie extends Body { die: Die; node: HTMLElement; num: HTMLElement; shape: HTMLElement; rot: number; }
+
+/**
+ * Mapa da mesa no site: a mesma conta da tela /mesa (zoom na roda, arrastar o vazio move o mapa, grade quadrada ou
+ * hexagonal, neblina, token encaixando na casa, distancia em pes enquanto arrasta, marca da vez, ping com Alt+clique e
+ * os dados rolando por cima). Quem pode mover o que o servidor confere de novo.
+ */
+@Component({
+  selector: 'cz-map-board',
+  template: `
+    <canvas #cv (pointerdown)="down($event)" (wheel)="wheel($event)" (dblclick)="fit()"></canvas>
+    <div class="dice-table" #dice></div>
+    <button class="chip center-btn" (click)="fit()" title="Mostrar o mapa inteiro (ou clique duas vezes no mapa)">Centralizar</button>
+  `,
+  encapsulation: ViewEncapsulation.None, // os dados sao criados na hora (fora do template)
+  styles: `
+    cz-map-board { position: absolute; inset: 0; display: block; overflow: hidden; touch-action: none; }
+    cz-map-board canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    cz-map-board .center-btn { position: absolute; right: 10px; bottom: 10px; }
+    cz-map-board .dice-table { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    cz-map-board .rolling-die { position: absolute; left: 0; top: 0; width: 60px; height: 60px; display: grid; place-items: center; }
+    cz-map-board .rolling-die .shape { position: absolute; inset: 4px; background: #3A2F1A; border: 2.5px solid #FFCF7F; }
+    cz-map-board .rolling-die.d4 .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    cz-map-board .rolling-die.d6 .shape { border-radius: 8px; }
+    cz-map-board .rolling-die.d8 .shape { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+    cz-map-board .rolling-die.d10 .shape, cz-map-board .rolling-die.d12 .shape { clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%); }
+    cz-map-board .rolling-die.d20 .shape { clip-path: polygon(25% 2%, 75% 2%, 100% 50%, 75% 98%, 25% 98%, 0 50%); }
+    cz-map-board .rolling-die.d100 .shape { border-radius: 50%; }
+    cz-map-board .rolling-die.nat20 .shape { background: #1F5135; border-color: #3FBE6E; }
+    cz-map-board .rolling-die.nat1 .shape { background: #5A1F1C; border-color: #D9544C; }
+    cz-map-board .rolling-die.drop { opacity: .6; }
+    cz-map-board .rolling-die.drop .shape { background: #45342A; border-color: #7D6A58; }
+    cz-map-board .rolling-die b { position: relative; font-size: 20px; color: #FFE2A8; }
+    cz-map-board .rolling-die small { position: absolute; bottom: 3px; font-size: 9px; color: #BFA88E; }
+    cz-map-board .rolling-die.pop { animation: cz-die-pop .44s ease-in-out 2; }
+    @keyframes cz-die-pop { 50% { transform: scale(1.3); } }
+  `,
+})
+export class MapBoard implements AfterViewInit, OnDestroy {
+  private readonly api = inject(Api);
+  readonly scene = input.required<Scene>();
+  readonly master = input(false);
+  readonly meId = input<string | undefined>(undefined);
+  readonly turnTokenId = input<string | null>(null);
+  readonly tool = input<MapTool>('move');
+  readonly problem = output<string>();
+
+  private readonly cv = viewChild.required<ElementRef<HTMLCanvasElement>>('cv');
+  private readonly diceBox = viewChild.required<ElementRef<HTMLElement>>('dice');
+  private ctx!: CanvasRenderingContext2D;
+  private view = { z: 1, tx: 0, ty: 0 };
+  private fittedScene = '';
+  private readonly images = new Map<string, HTMLImageElement | 'loading'>();
+  private drag: Drag | null = null;
+  private pan: { x: number; y: number; tx: number; ty: number } | null = null;
+  private paint: Map<string, number[]> | null = null;
+  private pings: Ping[] = [];
+  private raf = 0;
+  private resize = new ResizeObserver(() => this.draw());
+
+  constructor() {
+    effect(() => {
+      const s = this.scene();
+      this.master(); this.turnTokenId(); this.meId();
+      if (!this.ctx) return;
+      if (s.id !== this.fittedScene) this.fit();
+      else this.draw();
+    });
+  }
+
+  ngAfterViewInit(): void {
+    this.ctx = this.cv().nativeElement.getContext('2d')!;
+    this.resize.observe(this.cv().nativeElement);
+    this.fit();
+  }
+
+  ngOnDestroy(): void {
+    this.resize.disconnect();
+    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.diceRaf);
+    clearTimeout(this.diceFade);
+    this.endPointer();
+  }
+
+  // ---------------- tamanho e imagens ----------------
+  private mapSize(): { w: number; h: number } {
+    const s = this.scene(), img = s.mapUrl ? this.images.get(s.mapUrl) : undefined;
+    const natural = img && img !== 'loading' ? img : null;
+    return { w: s.widthPx || natural?.naturalWidth || 2100, h: s.heightPx || natural?.naturalHeight || 1500 };
+  }
+
+  private image(url: string | undefined): HTMLImageElement | null {
+    if (!url) return null;
+    const got = this.images.get(url);
+    if (got) return got === 'loading' ? null : got;
+    this.images.set(url, 'loading');
+    this.api.imageUrl(url).then(src => {
+      if (!src) { this.images.delete(url); return; }
+      const img = new Image();
+      img.onload = () => {
+        this.images.set(url, img);
+        const s = this.scene();
+        if (url === s.mapUrl && !s.widthPx) this.fit(); else this.draw(); // sem tamanho na cena: vale o da imagem
+      };
+      img.onerror = () => this.images.delete(url);
+      img.src = src;
+    }).catch(() => this.images.delete(url));
+    return null;
+  }
+
+  /** Mostra o mapa inteiro, no meio da tela. */
+  fit(): void {
+    const el = this.cv().nativeElement, r = el.getBoundingClientRect();
+    if (!r.width) { requestAnimationFrame(() => this.fit()); return; }
+    const { w, h } = this.mapSize();
+    this.view.z = Math.min(r.width / w, r.height / h) * 0.95;
+    this.view.tx = (r.width - w * this.view.z) / 2;
+    this.view.ty = (r.height - h * this.view.z) / 2;
+    this.fittedScene = this.scene().id;
+    this.draw();
+  }
+
+  // ---------------- desenho ----------------
+  private mine(t: Token): boolean {
+    const me = this.meId();
+    return !!me && (t.ownerId === me || !!t.members?.some(m => m.ownerId === me));
+  }
+
+  draw(): void {
+    if (!this.ctx) return;
+    const el = this.cv().nativeElement, ctx = this.ctx, dpr = window.devicePixelRatio || 1, r = el.getBoundingClientRect();
+    if (el.width !== Math.round(r.width * dpr) || el.height !== Math.round(r.height * dpr)) {
+      el.width = Math.round(r.width * dpr); el.height = Math.round(r.height * dpr);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#1B1411'; ctx.fillRect(0, 0, el.width, el.height);
+    const s = this.scene(), v = this.view, g = s.gridSizePx;
+    ctx.setTransform(v.z * dpr, 0, 0, v.z * dpr, v.tx * dpr, v.ty * dpr);
+    const { w, h } = this.mapSize(), img = this.image(s.mapUrl);
+    if (img) ctx.drawImage(img, 0, 0, w, h); else { ctx.fillStyle = '#2A201A'; ctx.fillRect(0, 0, w, h); }
+    if (s.gridType !== 'NONE') {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+      ctx.beginPath(); eachCell(s, w, h, (c, rr) => this.cellShape(c, rr));
+      ctx.strokeStyle = 'rgba(246,233,211,.18)'; ctx.lineWidth = 1 / v.z; ctx.stroke();
+      ctx.restore();
+    }
+    // mestre ve tudo por cima da neblina; jogador ve os proprios por cima e os outros so nas casas reveladas
+    const above = (t: Token) => this.master() || this.mine(t) || !s.fogEnabled;
+    const order: Record<string, number> = { SCENERY: 0, BATTLE: 1, OVERHEAD: 2, GM: 3 };
+    const tokens = [...s.tokens].sort((a, b) => (order[a.layer || 'BATTLE'] ?? 1) - (order[b.layer || 'BATTLE'] ?? 1));
+    for (const t of tokens) if (!above(t)) this.drawToken(t, g);
+    if (s.fogEnabled) {
+      const revealed = new Set(s.revealedCells || []);
+      ctx.beginPath(); ctx.rect(-g * 2, -g * 2, w + g * 4, h + g * 4);
+      eachCell(s, w, h, (c, rr) => { if (revealed.has(c + ',' + rr)) this.cellShape(c, rr); });
+      ctx.fillStyle = this.master() ? 'rgba(10,8,7,.55)' : '#0A0807'; ctx.fill('evenodd');
+    }
+    for (const t of tokens) if (above(t)) this.drawToken(t, g);
+    if (this.drag?.moved) this.drawDragLine(s, g);
+    this.drawPings();
+  }
+
+  private cellShape(c: number, r: number): void {
+    const s = this.scene(), g = s.gridSizePx, ctx = this.ctx;
+    if (s.gridType !== 'HEX') { ctx.rect(c * g, r * g, g, g); return; }
+    const [cx, cy] = hexCenter(c, r, g), R = g / Math.sqrt(3);
+    ctx.moveTo(cx, cy - R);
+    for (let i = 1; i < 6; i++) { const a = Math.PI / 3 * i - Math.PI / 2; ctx.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); }
+    ctx.closePath();
+  }
+
+  private drawToken(t: Token, g: number): void {
+    const ctx = this.ctx, z = this.view.z, size = g * Math.min(tw(t), th(t));
+    const cx = t.x + g * tw(t) / 2, cy = t.y + g * th(t) / 2, rad = size / 2 * 0.9;
+    const prop = t.layer === 'SCENERY' || t.layer === 'OVERHEAD';
+    ctx.save();
+    ctx.globalAlpha = t.hidden || t.layer === 'GM' ? 0.45 : 1;
+    const img = this.image(t.imageUrl);
+    if (prop) { // cenario: a imagem inteira, sem moldura
+      if (img) ctx.drawImage(img, t.x, t.y, g * tw(t), g * th(t));
+      ctx.restore();
+      return;
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = this.mine(t) ? '#2F5E33' : t.characterId || t.members?.length ? '#3B4F6B' : '#6B2F2A'; ctx.fill();
+    if (img) { ctx.save(); ctx.clip(); ctx.drawImage(img, cx - rad, cy - rad, rad * 2, rad * 2); ctx.restore(); }
+    else {
+      ctx.fillStyle = '#F6E9D3'; ctx.font = '700 ' + rad * 0.9 + 'px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText((t.name || '?')[0].toUpperCase(), cx, cy + 1);
+    }
+    const dragging = this.drag?.token.id === t.id;
+    ctx.lineWidth = (dragging ? 4 : 2) / z; ctx.strokeStyle = dragging ? '#FFCF7F' : this.mine(t) ? '#6FBF73' : '#E8A33D'; ctx.stroke();
+    if (t.id === this.turnTokenId()) { // marca da vez: anel dourado tracejado
+      ctx.beginPath(); ctx.arc(cx, cy, rad + 6 / z, 0, Math.PI * 2);
+      ctx.setLineDash([8 / z, 5 / z]); ctx.lineWidth = 3 / z; ctx.strokeStyle = '#FFCF7F'; ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (t.hpMax) {
+      const ratio = Math.max(0, Math.min(1, (t.hpCurrent ?? 0) / t.hpMax)), bw = g * tw(t) * 0.8, bh = Math.max(4, size * 0.08);
+      const by = t.y + g * th(t) - bh - 1;
+      ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(cx - bw / 2, by, bw, bh);
+      ctx.fillStyle = ratio > 0.5 ? '#6FBF73' : ratio > 0.25 ? '#E8C23D' : '#E07A5F'; ctx.fillRect(cx - bw / 2, by, bw * ratio, bh);
+      if (t.hpCurrent === 0) {
+        ctx.strokeStyle = '#E07A5F'; ctx.lineWidth = 4 / z; ctx.beginPath();
+        ctx.moveTo(cx - rad * 0.6, cy - rad * 0.6); ctx.lineTo(cx + rad * 0.6, cy + rad * 0.6);
+        ctx.moveTo(cx + rad * 0.6, cy - rad * 0.6); ctx.lineTo(cx - rad * 0.6, cy + rad * 0.6); ctx.stroke();
+      }
+    }
+    if (t.conditions?.length) { // quantas condicoes (o nome aparece ao passar o mouse na lista do combate)
+      const br = Math.max(7, size * 0.13), bx = t.x + g * tw(t) - br, by = t.y + br;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
+      ctx.fillStyle = '#FFCF7F'; ctx.font = '700 ' + br * 1.1 + 'px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(t.conditions.length), bx, by + 1);
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = 12 / z + 'px Segoe UI';
+    const label = t.name + (t.hpMax != null ? '  ' + (t.hpCurrent ?? 0) + '/' + t.hpMax : '') + (t.layer === 'GM' ? ' (mestre)' : '');
+    const lw = ctx.measureText(label).width + 8 / z, bottom = t.y + g * th(t);
+    ctx.fillStyle = 'rgba(27,20,17,.8)'; ctx.fillRect(cx - lw / 2, bottom + 2 / z, lw, 16 / z);
+    ctx.fillStyle = '#F6E9D3'; ctx.fillText(label, cx, bottom + 4 / z);
+    ctx.restore();
+  }
+
+  /** Enquanto arrasta: verde ate o deslocamento, amarelo ate o dobro (disparada), vermelho alem. */
+  private drawDragLine(s: Scene, g: number): void {
+    const d = this.drag!, t = d.token, ctx = this.ctx, z = this.view.z, hx = g * tw(t) / 2, hy = g * th(t) / 2;
+    const dist = distanceFeet(s, d.fromX, d.fromY, t.x, t.y), speed = t.speedFt;
+    const color = !speed || dist <= speed ? '#6FBF73' : dist <= speed * 2 ? '#E8C23D' : '#E07A5F';
+    ctx.beginPath(); ctx.moveTo(d.fromX + hx, d.fromY + hy); ctx.lineTo(t.x + hx, t.y + hy);
+    ctx.setLineDash([8 / z, 6 / z]); ctx.strokeStyle = color; ctx.lineWidth = 3 / z; ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '600 ' + 14 / z + 'px Segoe UI'; ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(dist + (speed ? ' / ' + speed : '') + ' pés' + (speed && dist > speed && dist <= speed * 2 ? ' (disparada)' : ''),
+      t.x + hx * 2 + 6 / z, t.y);
+  }
+
+  private drawPings(): void {
+    const now = Date.now(), ctx = this.ctx, z = this.view.z;
+    this.pings = this.pings.filter(p => now - p.at < 2500);
+    for (const p of this.pings) {
+      const k = (now - p.at) / 2500;
+      for (const off of [0, 0.3]) {
+        const kk = (k + off) % 1;
+        ctx.beginPath(); ctx.arc(p.x, p.y, (10 + kk * 60) / z, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,207,127,' + (1 - kk) + ')'; ctx.lineWidth = 3 / z; ctx.stroke();
+      }
+      ctx.fillStyle = '#FFCF7F'; ctx.font = '600 ' + 13 / z + 'px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(p.name, p.x, p.y - 14 / z);
+    }
+    if (this.pings.length && !this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); });
+  }
+
+  /** Ping que chegou do servidor (de qualquer um); focus leva a tela ate la. */
+  ping(x: number, y: number, name: string, focus: boolean): void {
+    this.pings.push({ x, y, name, at: Date.now() });
+    if (focus) {
+      const r = this.cv().nativeElement.getBoundingClientRect();
+      this.view.tx = r.width / 2 - x * this.view.z; this.view.ty = r.height / 2 - y * this.view.z;
+    }
+    this.draw();
+  }
+
+  // ---------------- mouse ----------------
+  private toWorld(e: MouseEvent): [number, number] {
+    const r = this.cv().nativeElement.getBoundingClientRect();
+    return [(e.clientX - r.left - this.view.tx) / this.view.z, (e.clientY - r.top - this.view.ty) / this.view.z];
+  }
+
+  private tokenAt(x: number, y: number): Token | null {
+    const s = this.scene(), g = s.gridSizePx;
+    for (let i = s.tokens.length - 1; i >= 0; i--) {
+      const t = s.tokens[i];
+      if (!this.master() && (t.layer || 'BATTLE') !== 'BATTLE') continue; // jogador mexe so na camada de batalha
+      if (x >= t.x && y >= t.y && x <= t.x + g * tw(t) && y <= t.y + g * th(t)) return t;
+    }
+    return null;
+  }
+
+  private readonly onMove = (e: PointerEvent) => this.move(e);
+  private readonly onUp = () => this.up();
+
+  down(e: PointerEvent): void {
+    const [x, y] = this.toWorld(e), s = this.scene();
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    if (e.altKey) { // ping pra todos (mestre com Shift: leva a tela de todo mundo)
+      this.api.ping(s.id, x, y, e.shiftKey && this.master()).catch(err => this.problem.emit(errorText(err)));
+      return;
+    }
+    if (this.master() && this.tool() !== 'move') { this.paint = new Map(); this.paintAt(x, y); return; }
+    const t = this.tokenAt(x, y);
+    if (t && (this.master() || this.mine(t))) {
+      this.drag = { token: t, offX: x - t.x, offY: y - t.y, fromX: t.x, fromY: t.y, moved: false };
+      return;
+    }
+    this.pan = { x: e.clientX, y: e.clientY, tx: this.view.tx, ty: this.view.ty };
+  }
+
+  private move(e: PointerEvent): void {
+    if (this.paint) { const [x, y] = this.toWorld(e); this.paintAt(x, y); return; }
+    if (this.drag) {
+      const [x, y] = this.toWorld(e), d = this.drag;
+      d.token.x = x - d.offX; d.token.y = y - d.offY; d.moved = true;
+      this.draw();
+      return;
+    }
+    if (this.pan) {
+      this.view.tx = this.pan.tx + e.clientX - this.pan.x; this.view.ty = this.pan.ty + e.clientY - this.pan.y;
+      this.draw();
+    }
+  }
+
+  private async up(): Promise<void> {
+    this.endPointer();
+    const s = this.scene();
+    if (this.paint) {
+      const cells = [...this.paint.values()], reveal = this.tool() === 'reveal';
+      this.paint = null;
+      try { await this.api.fog(s.id, reveal ? { enabled: true, reveal: cells } : { hide: cells }); }
+      catch (err) { this.problem.emit(errorText(err)); }
+      return;
+    }
+    if (this.drag) {
+      const d = this.drag;
+      this.drag = null;
+      if (!d.moved) { this.draw(); return; }
+      const [x, y] = snap(s, d.token);
+      d.token.x = x; d.token.y = y;
+      this.draw();
+      try { await this.api.moveToken(d.token.id, x, y); }
+      catch (err) { d.token.x = d.fromX; d.token.y = d.fromY; this.draw(); this.problem.emit(errorText(err)); }
+      return;
+    }
+    this.pan = null;
+  }
+
+  private endPointer(): void {
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+  }
+
+  /** Pincel da neblina (mestre): pinta na hora e manda as casas quando solta. */
+  private paintAt(x: number, y: number): void {
+    const s = this.scene(), c = cellAt(s, x, y), k = c.join(',');
+    if (!this.paint || this.paint.has(k)) return;
+    this.paint.set(k, c);
+    const set = new Set(s.revealedCells || []);
+    if (this.tool() === 'reveal') { set.add(k); s.fogEnabled = true; } else set.delete(k);
+    s.revealedCells = [...set];
+    this.draw();
+  }
+
+  wheel(e: WheelEvent): void {
+    e.preventDefault();
+    const r = this.cv().nativeElement.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const z = Math.min(4, Math.max(0.15, this.view.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    this.view.tx = mx - (mx - this.view.tx) * z / this.view.z;
+    this.view.ty = my - (my - this.view.ty) * z / this.view.z;
+    this.view.z = z;
+    this.draw();
+  }
+
+  // ---------------- dados rolando pelo mapa ----------------
+  private diceRaf = 0;
+  private diceFade: ReturnType<typeof setTimeout> | undefined;
+
+  /** Dados de uma rolagem do chat: jogados pela borda de baixo, atravessam o mapa, batem e param no numero. */
+  rollDice(text: string): void {
+    const dice = parseDice(text), box = this.diceBox().nativeElement;
+    if (!dice.length || box.clientWidth < 64 * 3) return;
+    cancelAnimationFrame(this.diceRaf); clearTimeout(this.diceFade);
+    box.replaceChildren(); box.style.transition = ''; box.style.opacity = '1';
+    const s = 60, w = box.clientWidth, h = box.clientHeight, side = Math.random() < 0.5 ? 1 : -1;
+    const bodies: RollingDie[] = dice.map((die, i) => {
+      const node = document.createElement('div'), shape = document.createElement('div'), num = document.createElement('b');
+      const kind = [4, 6, 8, 10, 12, 20, 100].includes(die.sides) ? 'd' + die.sides : 'd6';
+      node.className = 'rolling-die ' + kind + (!die.kept ? ' drop' : die.sides === 20 && die.value === 20 ? ' nat20' : die.sides === 20 && die.value === 1 ? ' nat1' : '');
+      shape.className = 'shape'; num.textContent = '?';
+      const small = document.createElement('small'); small.textContent = 'd' + die.sides;
+      node.append(shape, num, small);
+      box.append(node);
+      return { die, node, num, shape, rot: Math.random() * 360,
+        x: side > 0 ? w * 0.08 + i * s * 0.35 : w * 0.92 - s - i * s * 0.35, y: h - s - 4 - (i % 3) * s * 0.3,
+        vx: side * w * (0.55 + Math.random() * 0.45) * (0.9 + Math.random() * 0.3), vy: -h * (0.9 + Math.random() * 0.5) };
+    });
+    let start = 0, prev = 0, mixed = 0;
+    const frame = (now: number) => {
+      if (!start) start = prev = now;
+      const dt = Math.min(0.05, (now - prev) / 1000), t = (now - start) / 1000;
+      prev = now;
+      const done = diceStep(bodies, w, h, s, dt, t), mix = now - mixed > 90;
+      if (mix) mixed = now;
+      for (const b of bodies) {
+        b.rot += Math.hypot(b.vx, b.vy) * dt * 0.8;
+        b.node.style.left = b.x + 'px'; b.node.style.top = b.y + 'px'; b.shape.style.transform = 'rotate(' + b.rot + 'deg)';
+        if (mix && !done) b.num.textContent = String(1 + Math.floor(Math.random() * b.die.sides));
+      }
+      if (!done) { this.diceRaf = requestAnimationFrame(frame); return; }
+      for (const b of bodies) {
+        b.num.textContent = String(b.die.value);
+        if (b.die.kept && b.die.sides === 20 && (b.die.value === 20 || b.die.value === 1)) b.node.classList.add('pop');
+      }
+      this.diceFade = setTimeout(() => { box.style.transition = 'opacity .6s'; box.style.opacity = '0'; }, 2200);
+    };
+    this.diceRaf = requestAnimationFrame(frame);
+  }
+}

@@ -25,6 +25,16 @@ export class Api {
   }
   scenes(campaignId: string) { return firstValueFrom(this.http.get<Scene[]>('/live/campaign/' + campaignId + '/scenes')); }
   activateScene(sceneId: string) { return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/activate', {})); }
+  /** Mover um token (o servidor confere se e seu ou se voce e o mestre). */
+  moveToken(tokenId: string, x: number, y: number) { return firstValueFrom(this.http.patch('/live/tokens/' + tokenId + '/move', { x, y })); }
+  /** Neblina (so o mestre): liga/desliga, revela ou cobre casas, revela ou cobre tudo. */
+  fog(sceneId: string, body: { enabled?: boolean; reveal?: number[][]; hide?: number[][]; clear?: boolean; revealAll?: boolean }) {
+    return firstValueFrom(this.http.put('/live/scenes/' + sceneId + '/fog', body));
+  }
+  /** Ping no mapa pra todos; focus (so o mestre) leva a tela de todo mundo ate la. */
+  ping(sceneId: string, x: number, y: number, focus = false) {
+    return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/ping', { x, y, focus }));
+  }
   initiative(campaignId: string) { return firstValueFrom(this.http.get<Initiative>('/live/campaign/' + campaignId + '/initiative')); }
   initiativeRoll(campaignId: string) { return firstValueFrom(this.http.post('/live/campaign/' + campaignId + '/initiative/roll', {})); }
   initiativeNext(campaignId: string) { return firstValueFrom(this.http.post('/live/campaign/' + campaignId + '/initiative/next', {})); }

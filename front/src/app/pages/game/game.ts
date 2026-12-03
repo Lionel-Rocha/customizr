@@ -8,6 +8,7 @@ import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inve
 import { Icon } from '../../shared/icon';
 import { ThemePicker } from '../../shared/theme-picker';
 import { SheetWindow } from './sheet/sheet';
+import { MapBoard, MapTool } from './map/map-board';
 
 interface Section { key: string; label: string; icon: string; }
 
@@ -17,7 +18,7 @@ interface Section { key: string; label: string; icon: string; }
  */
 @Component({
   selector: 'cz-game',
-  imports: [FormsModule, Icon, ThemePicker, SheetWindow],
+  imports: [FormsModule, Icon, ThemePicker, SheetWindow, MapBoard],
   templateUrl: './game.html',
   styleUrl: './game.css',
 })
@@ -43,8 +44,17 @@ export class GamePage implements OnInit, OnDestroy {
   });
   protected readonly scenes = signal<Scene[]>([]);
   protected readonly scene = computed(() => this.scenes().find(s => s.active) ?? null);
-  protected readonly mapImage = signal<string | null>(null);
   protected readonly initiative = signal<Initiative>({ round: 1, turnIndex: 0, entries: [] });
+  /** Token de quem esta na vez (marca dourada no mapa). */
+  protected readonly turnTokenId = computed(() => {
+    const i = this.initiative();
+    return i.entries.length ? i.entries[i.turnIndex]?.tokenId ?? null : null;
+  });
+  // mapa: pincel da neblina (mestre)
+  private readonly board = viewChild<MapBoard>('board');
+  protected readonly fogTool = signal<MapTool>('move');
+  protected readonly fogTools: { key: MapTool; label: string }[] = [
+    { key: 'move', label: 'Mover' }, { key: 'reveal', label: 'Revelar' }, { key: 'hide', label: 'Cobrir' }];
   protected readonly messages = signal<ChatMessage[]>([]);
   protected readonly toast = signal('');
   protected readonly characters = signal<CharacterSummary[]>([]);
@@ -121,7 +131,6 @@ export class GamePage implements OnInit, OnDestroy {
       }
     }
     if (this.destroyed || n !== this.refreshNumber) return;
-    this.loadMap();
     this.scrollChat();
     await this.loadCharacters();
     if (this.open() === 'grupo') await this.loadParty();
@@ -196,9 +205,17 @@ export class GamePage implements OnInit, OnDestroy {
   private onEvent(e: LiveEvent): void {
     const d = e.data;
     switch (e.type) {
-      case 'chat':
-        this.messages.update(list => list.some(m => m.id === d.id) ? list : [...list, d]); // (ja veio na busca)
+      case 'chat': {
+        const fresh = !this.messages().some(m => m.id === d.id); // (ja veio na busca)
+        if (fresh) this.messages.update(list => [...list, d]);
+        if (fresh && d.type === 'ROLL') this.board()?.rollDice(d.content); // dados rolando pelo mapa
         this.scrollChat();
+        break;
+      }
+      case 'fog':
+        this.patchScene(d.sceneId, s => ({ ...s, fogEnabled: d.fogEnabled, revealedCells: d.revealedCells })); break;
+      case 'ping':
+        if (d.sceneId === this.scene()?.id) this.board()?.ping(d.x, d.y, d.name, !!d.focus);
         break;
       case 'initiative': this.initiative.set(d); break;
       case 'initiative_ended': this.initiative.set({ round: 1, turnIndex: 0, entries: [] }); break;
@@ -207,10 +224,9 @@ export class GamePage implements OnInit, OnDestroy {
           const next = list.filter(s => s.id !== d.id).map(s => d.active ? { ...s, active: false } : s);
           return [...next, d];
         });
-        this.loadMap();
         break;
       }
-      case 'scene_deleted': this.scenes.update(list => list.filter(s => s.id !== d.sceneId)); this.loadMap(); break;
+      case 'scene_deleted': this.scenes.update(list => list.filter(s => s.id !== d.sceneId)); break;
       case 'token_added': case 'token_updated':
         this.patchScene(d.sceneId, s => ({ ...s, tokens: [...s.tokens.filter(t => t.id !== d.id), d] })); break;
       case 'token_moved':
@@ -224,16 +240,13 @@ export class GamePage implements OnInit, OnDestroy {
     this.scenes.update(list => list.map(s => s.id === sceneId ? change(s) : s));
   }
 
-  private async loadMap(): Promise<void> {
-    const url = this.scene()?.mapUrl;
-    let image: string | null = null;
-    try { image = await this.api.imageUrl(url); } catch { /* sem rede agora: volta na proxima busca */ }
-    if (url === this.scene()?.mapUrl) this.mapImage.set(image); // trocou de cena no meio: vale a imagem da nova
-  }
-
-  // ---------------- cenas (mestre) ----------------
+  // ---------------- cenas e neblina (mestre) ----------------
   async activate(s: Scene): Promise<void> {
     try { await this.api.activateScene(s.id); } catch (err) { this.say(errorText(err)); }
+  }
+  async fog(body: { enabled?: boolean; clear?: boolean; revealAll?: boolean }): Promise<void> {
+    const s = this.scene();
+    if (s) await this.run(() => this.api.fog(s.id, body));
   }
 
   // ---------------- fichas ----------------
@@ -295,7 +308,7 @@ export class GamePage implements OnInit, OnDestroy {
     try { await action(); } catch (err) { this.say(errorText(err)); }
   }
 
-  private say(text: string): void {
+  protected say(text: string): void {
     this.toast.set(text);
     setTimeout(() => { if (this.toast() === text) this.toast.set(''); }, 5000);
   }

@@ -46,3 +46,8 @@ a.nav-rail-button { text-decoration: none; }
 .journal-text { white-space: pre-wrap; margin: 6px 0 2px 26px; color: var(--c-text-muted, inherit); }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+
+/* mapa: o canvas ocupa a area inteira; o botao escolhido (neblina, pincel) fica marcado */
+.map-area { position: relative; overflow: hidden; }
+.chip.selected { border-color: var(--c-accent); color: var(--c-accent-text); background: color-mix(in srgb, var(--c-accent) 18%, transparent); }
+.scene-name { z-index: 2; pointer-events: none; }

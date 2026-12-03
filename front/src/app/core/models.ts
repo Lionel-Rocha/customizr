@@ -6,12 +6,15 @@ export interface Campaign { id: string; name: string; code: string; master?: { u
 
 export interface Token {
   id: string; sceneId: string; name: string; x: number; y: number; imageUrl?: string; hidden: boolean;
-  widthCells: number; heightCells: number; hpCurrent?: number; hpMax?: number; conditions?: string[];
+  widthCells: number; heightCells: number; sizeCells?: number; hpCurrent?: number; hpMax?: number; conditions?: string[];
+  characterId?: string; ownerId?: string; layer?: 'BATTLE' | 'SCENERY' | 'OVERHEAD' | 'GM' | string; speedFt?: number;
+  members?: { characterId: string; name: string; ownerId: string }[];
 }
 
 export interface Scene {
   id: string; name: string; mapUrl?: string; gridType: 'SQUARE' | 'HEX' | string; gridSizePx: number; feetPerCell: number;
   widthPx?: number; heightPx?: number; active: boolean; tokens: Token[];
+  fogEnabled?: boolean; revealedCells?: string[];
 }
 
 export interface InitiativeEntry { id: string; name: string; initiative: number; bonus: number; tokenId?: string; }

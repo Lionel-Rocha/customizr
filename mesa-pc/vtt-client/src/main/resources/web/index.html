@@ -167,6 +167,12 @@
   .die small { position: absolute; bottom: 4px; font-size: 9px; color: var(--muted); }
   @keyframes dieDrop { from { transform: translateY(-70px); } to { transform: translateY(0); } }
   @keyframes dieSpin { from { transform: rotate(0); } to { transform: rotate(540deg); } }
+  /* dados jogados rolando pelo mapa (a posicao vai em left/top; o giro, no desenho) */
+  #diceTable { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #diceTable .die { position: absolute; left: 0; top: 0; animation: none; }
+  #diceTable .die .shape { animation: none; }
+  #diceTable .die.pop { animation: diePop .44s ease-in-out 2; }
+  @keyframes diePop { 50% { transform: scale(1.3); } }
   @media (max-width: 860px) {
     main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55vh 1fr; }
     aside { border-left: none; border-top: 1px solid var(--border); }
@@ -248,6 +254,7 @@
       </div>
       <div id="toast"></div>
       <div id="dice3d"></div>
+      <div id="diceTable"></div>
     </div>
     <aside>
       <nav>
@@ -296,6 +303,7 @@
           <div class="row"><span style="width:70px">Efeitos</span><input type="range" min="0" max="1" step="0.05" id="volSfx"></div>
           <label><input type="checkbox" id="muteAll"> Silenciar</label>
           <label style="margin-left:10px"><input type="checkbox" id="diceAnim"> Dados animados</label>
+          <select id="diceWhere" title="Onde os dados aparecem"><option value="mapa">rolando pelo mapa</option><option value="baixo">em fila embaixo</option></select>
         </div>
         <div class="card" id="progressCard" hidden><h3>PROGRESSO</h3><div id="progress"></div></div>
         <div class="card" id="safetyCard"><h3>PAUSA E LIMITES</h3>
@@ -475,7 +483,7 @@ function handle(m) {
       S.scene = m.scene; if (!S.camLock && !m.keepView) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
       renderEncounter(); markDirty(); break;
     case 'move_token': { const t = token(m.tokenId); if (t) { t.x = m.x; t.y = m.y; markDirty(); } break; }
-    case 'add_token': case 'update_token': upsertToken(m.token); renderEncounter(); break;
+    case 'add_token': case 'update_token': upsertToken(m.token); renderEncounter(); if (m.token && m.token.id === S.selectedToken) renderActionBar(); break;
     case 'remove_token': if (S.scene) { S.scene.tokens = S.scene.tokens.filter(t => t.id !== m.tokenId); renderReactions(); markDirty(); } break;
     case 'audio': playAudio(m.audio); break;
     case 'roll_result': animateDice(m.detail); addLog({ kind: 'roll', who: m.player, text: (m.label ? m.label + ': ' : '') + m.detail, total: m.total, nat: m.naturalD20, hidden: m.hidden }); break;
@@ -583,6 +591,8 @@ $('muteAll').checked = pref('muted', false);
 $('muteAll').onchange = () => { setPref('muted', $('muteAll').checked); for (const ch of ['music', 'ambient']) if (AUDIO[ch]) AUDIO[ch].volume = vol(ch); };
 $('diceAnim').checked = pref('diceAnim', true);
 $('diceAnim').onchange = () => setPref('diceAnim', $('diceAnim').checked);
+$('diceWhere').value = pref('diceWhere', 'mapa');
+$('diceWhere').onchange = () => setPref('diceWhere', $('diceWhere').value);
 
 // ---- Dados animados por cima do mapa ----
 function parseDice(detail) {
@@ -599,6 +609,7 @@ function parseDice(detail) {
 function animateDice(detail) {
   if (!pref('diceAnim', true)) return;
   const dice = parseDice(detail); if (!dice.length) return;
+  if (pref('diceWhere', 'mapa') === 'mapa' && $('diceTable').clientWidth > 64 * 3) { rollAcross(dice); return; }
   const box = $('dice3d'); box.innerHTML = ''; box.style.opacity = 1; box.style.transition = '';
   dice.forEach((d, i) => {
     const kind = [4, 6, 8, 10, 12, 20, 100].includes(d.sides) ? 'd' + d.sides : 'd6';
@@ -615,6 +626,70 @@ function animateDice(detail) {
   });
   clearTimeout(animateDice.h);
   animateDice.h = setTimeout(() => { box.style.transition = 'opacity .6s'; box.style.opacity = 0; }, 2600);
+}
+
+function dieClass(d) {
+  const cls = ['die', [4, 6, 8, 10, 12, 20, 100].includes(d.sides) ? 'd' + d.sides : 'd6'];
+  if (!d.kept) cls.push('drop'); else if (d.sides === 20 && d.value === 20) cls.push('nat20'); else if (d.sides === 20 && d.value === 1) cls.push('nat1');
+  return cls;
+}
+/** Um passo da simulacao (a mesma conta do DiceAnimator.step do programa). true = todos pararam. */
+function diceStep(B, w, h, s, dt, t) {
+  const fr = Math.exp(-2.6 * dt);
+  for (const b of B) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= fr; b.vy *= fr;
+    if (b.x < 0) { b.x = 0; b.vx = Math.abs(b.vx) * 0.7; }
+    if (b.x > w - s) { b.x = w - s; b.vx = -Math.abs(b.vx) * 0.7; }
+    if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy) * 0.7; }
+    if (b.y > h - s) { b.y = h - s; b.vy = -Math.abs(b.vy) * 0.7; }
+  }
+  for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
+    const a = B[i], c = B[j], min = s * 0.95;
+    let dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy);
+    if (dist >= min) continue;
+    if (dist < 0.01) { dx = 1; dy = 0; dist = 1; }
+    const push = (min - dist) / 2, nx = dx / dist, ny = dy / dist;
+    a.x -= nx * push; a.y -= ny * push; c.x += nx * push; c.y += ny * push;
+    const va = a.vx * nx + a.vy * ny, vc = c.vx * nx + c.vy * ny; // troca a velocidade na direcao do choque
+    a.vx += (vc - va) * nx * 0.9; a.vy += (vc - va) * ny * 0.9; c.vx += (va - vc) * nx * 0.9; c.vy += (va - vc) * ny * 0.9;
+  }
+  let all = true;
+  for (const b of B) { if (Math.hypot(b.vx, b.vy) < 30 || t > 2.2) b.settled = true; else all = false; }
+  return t > 2.2 || all;
+}
+/** Dados jogados pela borda de baixo: atravessam o mapa girando, batem nas beiradas e um no outro, param e mostram o numero. */
+function rollAcross(dice) {
+  const table = $('diceTable');
+  cancelAnimationFrame(rollAcross.raf); clearTimeout(rollAcross.h);
+  table.innerHTML = ''; table.style.transition = ''; table.style.opacity = 1;
+  const s = 64, w = Math.max(table.clientWidth, s * 3), h = Math.max(table.clientHeight, s * 3), side = Math.random() < 0.5 ? 1 : -1;
+  const B = dice.map((d, i) => {
+    const num = el('b', {}, '?'), shape = el('div', { class: 'shape' });
+    const node = el('div', { class: dieClass(d).join(' ') }, shape, num, el('small', {}, 'd' + d.sides));
+    table.append(node);
+    return { d, node, num, shape, rot: Math.random() * 360,
+      x: side > 0 ? w * 0.08 + i * s * 0.35 : w * 0.92 - s - i * s * 0.35, y: h - s - 4 - (i % 3) * s * 0.3,
+      vx: side * w * (0.55 + Math.random() * 0.45) * (0.9 + Math.random() * 0.3), vy: -h * (0.9 + Math.random() * 0.5) };
+  });
+  let start = 0, prev = 0, mixed = 0;
+  const frame = now => {
+    if (!start) start = prev = now;
+    const dt = Math.min(0.05, (now - prev) / 1000), t = (now - start) / 1000; prev = now;
+    const done = diceStep(B, w, h, s, dt, t), mix = now - mixed > 90;
+    if (mix) mixed = now;
+    for (const b of B) {
+      b.rot += Math.hypot(b.vx, b.vy) * dt * 0.8;
+      b.node.style.left = b.x + 'px'; b.node.style.top = b.y + 'px'; b.shape.style.transform = 'rotate(' + b.rot + 'deg)';
+      if (mix && !done) b.num.textContent = 1 + Math.floor(Math.random() * b.d.sides);
+    }
+    if (!done) { rollAcross.raf = requestAnimationFrame(frame); return; }
+    for (const b of B) {
+      b.num.textContent = b.d.value;
+      if (b.d.kept && b.d.sides === 20 && (b.d.value === 20 || b.d.value === 1)) b.node.classList.add('pop');
+    }
+    rollAcross.h = setTimeout(() => { table.style.transition = 'opacity .6s'; table.style.opacity = 0; }, 2200);
+  };
+  rollAcross.raf = requestAnimationFrame(frame);
 }
 
 // Andares (a mesma conta do FloorRules do programa): cada um ve o andar dos tokens dele; sem token, o da maior parte do grupo
@@ -1224,11 +1299,23 @@ function slideTo(x, y, zoom) {
   requestAnimationFrame(step);
 }
 /** Barra embaixo do mapa: ataques e magias da ficha do token escolhido (meu), a um toque. */
+/** Botao de seguir: o seu token anda junto com o escolhido (igual "Seguir..." no programa). */
+function followControl(t) {
+  const lead = t.followingId && token(t.followingId);
+  if (lead) return el('button', { title: 'Parar de seguir', onclick: () => setFollowing(t, null) }, '⛓ Seguindo ' + (lead.name || '?') + ' ✕');
+  const others = S.scene.tokens.filter(x => x.id !== t.id && !x.hiddenFromPlayers && floorOf(x) === floorOf(t));
+  if (!others.length) return null;
+  const sel = el('select', { title: 'Seu token anda junto com o escolhido', onchange: () => { if (sel.value) setFollowing(t, sel.value); } },
+    el('option', { value: '' }, '⛓ Seguir...'), ...others.map(x => el('option', { value: x.id }, x.name || '?')));
+  return sel;
+}
+function setFollowing(t, id) { send({ type: 'update_token', token: Object.assign({}, t, { followingId: id }) }); }
 function renderActionBar() {
   const bar = $('actionBar'); bar.innerHTML = '';
   const t = S.selectedToken ? token(S.selectedToken) : null, s = t && isMine(t) ? sheetOf(t) : null, d = s && s.__derived;
-  if (!d) { bar.classList.add('hidden'); return; }
-  bar.append(el('b', {}, t.name || s.name || ''));
+  if (!t || !isMine(t)) { bar.classList.add('hidden'); return; }
+  bar.append(el('b', {}, t.name || (s && s.name) || ''));
+  if (!d) { const f = followControl(t); if (f) bar.append(f); else { bar.classList.add('hidden'); return; } bar.classList.remove('hidden'); return; }
   const items = [];
   for (const a of d.attacks || []) {
     if (a.bonus != null) items.push(el('button', { title: (a.damage ? 'Dano ' + a.damage + '. ' : '') + 'Acerto e dano (alvos marcados: compara com a CA)',
@@ -1246,6 +1333,7 @@ function renderActionBar() {
   if (!items.length) bar.append(el('span', { class: 'muted' }, 'Sem ataques na ficha'));
   bar.append(...items.slice(0, 10));
   bar.append(el('button', { title: 'Abrir a ficha', onclick: () => document.querySelector('nav button[data-tab="sheet"]').click() }, 'Ficha'));
+  const follow = followControl(t); if (follow) bar.append(follow);
   bar.classList.remove('hidden');
 }
 /** Clima animado por cima do mapa (chuva, tempestade, neve, neblina, cinzas), em coordenadas da tela. */
