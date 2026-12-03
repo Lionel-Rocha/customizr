@@ -1,4 +1,4 @@
-import { Body, cellAt, diceStep, distanceFeet, hexAt, hexCenter, parseDice, snap } from './map-math';
+import { Body, cellAt, diceStep, distanceFeet, hexAt, hexCenter, parseDice, rulerLegs, rulerSnap, snap } from './map-math';
 import { Scene, Token } from './models';
 
 const scene = (gridType: string): Scene => ({ id: 's', name: 'Cena', gridType, gridSizePx: 70, feetPerCell: 5, active: true, tokens: [] });
@@ -20,6 +20,14 @@ describe('contas do mapa', () => {
   it('distancia: diagonal conta uma casa no quadrado', () => {
     expect(distanceFeet(scene('SQUARE'), 0, 0, 210, 140)).toBe(15);
     expect(distanceFeet(scene('NONE'), 0, 0, 210, 0)).toBe(15);
+  });
+
+  it('regua: pontos no centro da casa, trechos e total em pes', () => {
+    const s = scene('SQUARE');
+    expect(rulerSnap(s, 10, 100)).toEqual([35, 105]);
+    const r = rulerLegs(s, [[35, 35], [245, 35], [245, 175]]);
+    expect(r.legs).toEqual([15, 10]);
+    expect(r.total).toBe(25);
   });
 
   it('le os dados da rolagem, inclusive os que ficaram fora', () => {

@@ -56,6 +56,21 @@ export function distanceFeet(s: Scene, x1: number, y1: number, x2: number, y2: n
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2 * s.feetPerCell;
 }
 
+/** Ponto da regua: centro da casa (a medida de 5e e de casa em casa); sem grade, o ponto exato. */
+export function rulerSnap(s: Scene, x: number, y: number): [number, number] {
+  const g = s.gridSizePx;
+  if (s.gridType === 'SQUARE') return [Math.floor(x / g) * g + g / 2, Math.floor(y / g) * g + g / 2];
+  if (s.gridType === 'HEX') { const c = hexAt(x, y, g); return hexCenter(c[0], c[1], g); }
+  return [x, y];
+}
+
+/** Distancia de cada trecho da regua e o total, em pes. */
+export function rulerLegs(s: Scene, points: number[][]): { legs: number[]; total: number } {
+  const legs: number[] = [];
+  for (let i = 1; i < points.length; i++) legs.push(distanceFeet(s, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]));
+  return { legs, total: legs.reduce((a, b) => a + b, 0) };
+}
+
 // ---------------- dados rolando pelo mapa ----------------
 
 export interface Die { sides: number; value: number; kept: boolean; }

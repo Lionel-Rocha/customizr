@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Api } from '../../core/api';
 import { Auth, errorText } from '../../core/auth';
 import { Live, LiveEvent } from '../../core/live';
-import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inventory, JournalEntry, EntryType } from '../../core/models';
+import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inventory, JournalEntry, EntryType, Pin } from '../../core/models';
 import { Icon } from '../../shared/icon';
 import { ThemePicker } from '../../shared/theme-picker';
 import { SheetWindow } from './sheet/sheet';
@@ -50,11 +50,23 @@ export class GamePage implements OnInit, OnDestroy {
     const i = this.initiative();
     return i.entries.length ? i.entries[i.turnIndex]?.tokenId ?? null : null;
   });
-  // mapa: pincel da neblina (mestre)
+  // mapa: ferramenta do mouse (regua pra todos; alfinete e pincel da neblina so pro mestre)
   private readonly board = viewChild<MapBoard>('board');
-  protected readonly fogTool = signal<MapTool>('move');
-  protected readonly fogTools: { key: MapTool; label: string }[] = [
-    { key: 'move', label: 'Mover' }, { key: 'reveal', label: 'Revelar' }, { key: 'hide', label: 'Cobrir' }];
+  protected readonly mapTool = signal<MapTool>('move');
+  protected readonly mapTools = computed(() => {
+    const all: { key: MapTool; label: string; hint: string }[] = [
+      { key: 'move', label: 'Mover', hint: 'Arrastar tokens e o mapa' },
+      { key: 'ruler', label: 'Régua', hint: 'Medir em pés; todos da mesa veem' }];
+    if (this.master()) all.push({ key: 'pin', label: 'Alfinete', hint: 'Clique no mapa pra marcar um lugar' },
+      { key: 'reveal', label: 'Revelar', hint: 'Pintar casas da neblina pra revelar' },
+      { key: 'hide', label: 'Cobrir', hint: 'Pintar casas da neblina pra cobrir' });
+    return all;
+  });
+  // alfinetes: cartao de leitura e formulario (mestre)
+  protected readonly pinIcons = ['📍', '🍺', '🏰', '⛪', '⚔', '💀', '⚠', '💰', '🗝', '🌲', '🏠', '⭐', '❓'];
+  protected readonly pinView = signal<Pin | null>(null);
+  protected readonly pinEntry = signal<JournalEntry | null>(null);
+  protected readonly pinDraft = signal<(Omit<Pin, 'id' | 'entryId'> & { id?: string; entryId: string }) | null>(null);
   protected readonly messages = signal<ChatMessage[]>([]);
   protected readonly toast = signal('');
   protected readonly characters = signal<CharacterSummary[]>([]);
@@ -217,6 +229,10 @@ export class GamePage implements OnInit, OnDestroy {
       case 'ping':
         if (d.sceneId === this.scene()?.id) this.board()?.ping(d.x, d.y, d.name, !!d.focus);
         break;
+      case 'ruler': // a minha regua eu ja desenho
+        if (d.sceneId === this.scene()?.id && d.userId !== this.auth.me()?.userId) this.board()?.otherRuler(d.userId, d.name, d.points);
+        break;
+      case 'pins': this.patchScene(d.sceneId, s => ({ ...s, pins: d.pins })); break;
       case 'initiative': this.initiative.set(d); break;
       case 'initiative_ended': this.initiative.set({ round: 1, turnIndex: 0, entries: [] }); break;
       case 'scene': {
@@ -244,6 +260,38 @@ export class GamePage implements OnInit, OnDestroy {
   async activate(s: Scene): Promise<void> {
     try { await this.api.activateScene(s.id); } catch (err) { this.say(errorText(err)); }
   }
+  // ---------------- alfinetes ----------------
+  async showPin(p: Pin): Promise<void> {
+    this.pinView.set(p);
+    this.pinEntry.set(null);
+    if (p.entryId) {
+      try { const e = await this.api.journalEntry(p.entryId); if (this.pinView() === p) this.pinEntry.set(e); }
+      catch { /* verbete escondido ou apagado: fica so a nota */ }
+    }
+  }
+  async newPin(at: { x: number; y: number }): Promise<void> {
+    await this.loadJournal();
+    this.pinDraft.set({ x: at.x, y: at.y, label: '', icon: '📍', note: '', entryId: '', visibleToPlayers: true });
+  }
+  async editPin(p: Pin): Promise<void> {
+    this.pinView.set(null);
+    await this.loadJournal();
+    this.pinDraft.set({ ...p, icon: p.icon || '📍', note: p.note || '', entryId: p.entryId || '' });
+  }
+  async savePin(): Promise<void> {
+    const d = this.pinDraft(), s = this.scene();
+    if (!d || !s || !d.label.trim()) return;
+    const body = { x: d.x, y: d.y, label: d.label.trim(), icon: d.icon, note: d.note, entryId: d.entryId || undefined, visibleToPlayers: d.visibleToPlayers };
+    await this.run(async () => {
+      if (d.id) await this.api.updatePin(d.id, body); else await this.api.addPin(s.id, body);
+      this.pinDraft.set(null);
+    });
+  }
+  async deletePin(p: Pin): Promise<void> {
+    if (!confirm('Apagar o alfinete "' + p.label + '"?')) return;
+    await this.run(async () => { await this.api.deletePin(p.id); this.pinView.set(null); });
+  }
+
   async fog(body: { enabled?: boolean; clear?: boolean; revealAll?: boolean }): Promise<void> {
     const s = this.scene();
     if (s) await this.run(() => this.api.fog(s.id, body));

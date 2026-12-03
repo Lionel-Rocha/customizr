@@ -38,8 +38,15 @@
                   </div>
                 }
               </div>
+              <h3 class="label-section">Ferramenta</h3>
+              <div class="row">
+                @for (t of mapTools(); track t.key) {
+                  <button class="chip" [class.selected]="mapTool() === t.key" (click)="mapTool.set(t.key)" [title]="t.hint">{{ t.label }}</button>
+                }
+              </div>
               <p class="hint label-muted">Arraste o seu token (ele encaixa na casa e mostra a distância). Roda do mouse: zoom.
-                Arrastar o vazio: mover o mapa. Alt+clique: ping pra todos.</p>
+                Arrastar o vazio: mover o mapa. Alt+clique: ping pra todos. Régua: clique ponto a ponto; clique duplo ou Esc
+                termina (todos veem). Clique num alfinete pra ler a nota.</p>
             </section>
             @if (master() && scene(); as s) {
               <section class="panel-card">
@@ -50,13 +57,8 @@
                   <button class="chip" (click)="fog({ revealAll: true })">Revelar tudo</button>
                   <button class="chip" (click)="fog({ clear: true, enabled: true })">Cobrir tudo</button>
                 </div>
-                <div class="row">
-                  @for (t of fogTools; track t.key) {
-                    <button class="chip" [class.selected]="fogTool() === t.key" (click)="fogTool.set(t.key)">{{ t.label }}</button>
-                  }
-                </div>
-                <p class="hint label-muted">Com "Revelar" ou "Cobrir", pinte as casas no mapa. Alt+Shift+clique: leva a tela de
-                  todos até o ponto.</p>
+                <p class="hint label-muted">Com a ferramenta "Revelar" ou "Cobrir", pinte as casas no mapa. Alt+Shift+clique:
+                  leva a tela de todos até o ponto. "Alfinete": clique no mapa pra marcar um lugar.</p>
               </section>
             }
           }
@@ -205,7 +207,8 @@
     <main class="map-area">
       @if (scene(); as s) {
         <cz-map-board #board [scene]="s" [master]="master()" [meId]="auth.me()?.userId" [turnTokenId]="turnTokenId()"
-                      [tool]="fogTool()" (problem)="say($event)" />
+                      [tool]="mapTool()" (problem)="say($event)"
+                      (pinOpen)="showPin($event)" (pinNew)="newPin($event)" />
         <div class="scene-name">{{ s.name }}</div>
       } @else {
         <div class="map-board"></div>
@@ -248,5 +251,41 @@
   </div>
 
   @if (openSheet(); as id) { <cz-sheet [characterId]="id" (closed)="openSheet.set(null)" /> }
+  @if (pinView(); as p) {
+    <div class="backdrop" (click)="pinView.set(null)"></div>
+    <section class="panel-card pin-card">
+      <div class="row">
+        <h3 class="grow">{{ p.icon || '📍' }} {{ p.label }}</h3>
+        @if (master()) {
+          <button class="chip" (click)="editPin(p)">Editar</button>
+          <button class="chip" (click)="deletePin(p)">Apagar</button>
+        }
+        <button class="button button-flat" (click)="pinView.set(null)">✕</button>
+      </div>
+      @if (p.note) { <p class="pin-text">{{ p.note }}</p> }
+      @if (pinEntry(); as e) { <h4>📖 {{ e.entryName }}</h4><p class="pin-text">{{ e.information }}</p> }
+      @if (!p.note && !p.entryId) { <p class="label-muted">Sem nota.</p> }
+    </section>
+  }
+  @if (pinDraft(); as d) {
+    <div class="backdrop" (click)="pinDraft.set(null)"></div>
+    <form class="panel-card pin-card stack" (ngSubmit)="savePin()">
+      <div class="row"><h3 class="grow">{{ d.id ? 'Editar alfinete' : 'Novo alfinete' }}</h3>
+        <button class="button button-flat" type="button" (click)="pinDraft.set(null)">✕</button></div>
+      <div class="row">
+        <select name="icon" [(ngModel)]="d.icon">@for (i of pinIcons; track i) { <option [value]="i">{{ i }}</option> }</select>
+        <input type="text" class="grow-input" name="label" [(ngModel)]="d.label" placeholder="nome (ex.: Taverna do Javali)" required>
+      </div>
+      <textarea name="note" rows="4" [(ngModel)]="d.note" placeholder="nota (o que os jogadores leem ao clicar)"></textarea>
+      <label>Verbete do diário
+        <select name="entry" [(ngModel)]="d.entryId">
+          <option value="">— sem verbete —</option>
+          @for (e of journal(); track e.id) { <option [value]="e.id">{{ e.entryName }}{{ e.visible ? '' : ' (oculto)' }}</option> }
+        </select>
+      </label>
+      <label class="row"><input type="checkbox" name="visible" [(ngModel)]="d.visibleToPlayers"> os jogadores veem este alfinete</label>
+      <div class="row"><button class="button button-primary" type="submit">Salvar</button></div>
+    </form>
+  }
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
 </div>

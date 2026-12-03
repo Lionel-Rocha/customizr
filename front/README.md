@@ -21,7 +21,10 @@ Feito em Angular 22 (componentes standalone, signals, sem zone.js). Conversa com
   - **chat** com rolagens (crítico/falha em verde/vermelho), sussurros e os botões de dado;
   - tudo **ao vivo** pelo canal de eventos do servidor (`/live/campaign/{id}/events`): chat, iniciativa, cenas, tokens,
     neblina e ping.
-  - Ainda so na `/mesa` (e no programa): paredes e visao, areas de magia, regua, alfinetes, camadas, criar cena e token.
+  - **Regua** (todos): clique ponto a ponto, mostra cada trecho e o total em pes; clique duplo ou Esc termina; a mesa
+    toda ve a regua de cada um. **Alfinetes**: clique le a nota (e o verbete do diario, se tiver); o mestre cria com a
+    ferramenta Alfinete, arrasta, edita, apaga e escolhe se os jogadores veem.
+  - Ainda so na `/mesa` (e no programa): paredes e visao, areas de magia, camadas, criar cena e token.
 - **Seletor de tema** em todas as telas (fica salvo no navegador).
 
 - **Fichas**: lista das fichas da mesa (a sua marcada; ficha de outro jogador só o mestre abre) e "Nova ficha". A ficha abre numa janela com a organização do programa de PC:

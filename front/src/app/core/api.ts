@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
-import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, RollMode, Scene } from './models';
+import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, Pin, RollMode, Scene } from './models';
 
 /** Chamadas ao servidor usadas pelo site (mesmas rotas que a tela /mesa usa). */
 @Injectable({ providedIn: 'root' })
@@ -31,6 +31,15 @@ export class Api {
   fog(sceneId: string, body: { enabled?: boolean; reveal?: number[][]; hide?: number[][]; clear?: boolean; revealAll?: boolean }) {
     return firstValueFrom(this.http.put('/live/scenes/' + sceneId + '/fog', body));
   }
+  /** Regua pra mesa ver (nada fica gravado; lista vazia apaga). */
+  ruler(sceneId: string, points: number[][]) {
+    return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/ruler', { points }));
+  }
+  /** Alfinetes (so o mestre cria, muda e apaga). */
+  addPin(sceneId: string, pin: Omit<Pin, 'id'>) { return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/pins', pin)); }
+  updatePin(pinId: string, pin: Partial<Pin>) { return firstValueFrom(this.http.put('/live/pins/' + pinId, pin)); }
+  deletePin(pinId: string) { return firstValueFrom(this.http.delete('/live/pins/' + pinId)); }
+  journalEntry(entryId: string) { return firstValueFrom(this.http.get<JournalEntry>('/encyclopedia/' + entryId)); }
   /** Ping no mapa pra todos; focus (so o mestre) leva a tela de todo mundo ate la. */
   ping(sceneId: string, x: number, y: number, focus = false) {
     return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/ping', { x, y, focus }));

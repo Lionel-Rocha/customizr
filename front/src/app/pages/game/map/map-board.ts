@@ -1,10 +1,14 @@
 import { AfterViewInit, Component, effect, ElementRef, inject, input, OnDestroy, output, viewChild, ViewEncapsulation } from '@angular/core';
 import { Api } from '../../../core/api';
 import { errorText } from '../../../core/auth';
-import { Body, cellAt, diceStep, Die, distanceFeet, eachCell, hexCenter, parseDice, snap, th, tw } from '../../../core/map-math';
-import { Scene, Token } from '../../../core/models';
+import { Body, cellAt, diceStep, Die, distanceFeet, eachCell, hexCenter, parseDice, rulerLegs, rulerSnap, snap, th, tw } from '../../../core/map-math';
+import { Pin, Scene, Token } from '../../../core/models';
 
-export type MapTool = 'move' | 'reveal' | 'hide';
+export type MapTool = 'move' | 'ruler' | 'pin' | 'reveal' | 'hide';
+
+/** Regua de outra pessoa da mesa (some sozinha depois de uns segundos sem novidade). */
+interface OtherRuler { name: string; points: number[][]; color: string; at: number; }
+interface PinDrag { pin: Pin; offX: number; offY: number; fromX: number; fromY: number; moved: boolean; }
 
 interface Drag { token: Token; offX: number; offY: number; fromX: number; fromY: number; moved: boolean; }
 interface Ping { x: number; y: number; name: string; at: number; }
@@ -18,7 +22,7 @@ interface RollingDie extends Body { die: Die; node: HTMLElement; num: HTMLElemen
 @Component({
   selector: 'cz-map-board',
   template: `
-    <canvas #cv (pointerdown)="down($event)" (wheel)="wheel($event)" (dblclick)="fit()"></canvas>
+    <canvas #cv (pointerdown)="down($event)" (wheel)="wheel($event)" (dblclick)="dbl()"></canvas>
     <div class="dice-table" #dice></div>
     <button class="chip center-btn" (click)="fit()" title="Mostrar o mapa inteiro (ou clique duas vezes no mapa)">Centralizar</button>
   `,
@@ -54,6 +58,9 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   readonly turnTokenId = input<string | null>(null);
   readonly tool = input<MapTool>('move');
   readonly problem = output<string>();
+  /** Clique num alfinete (abre a nota); mestre clicou com a ferramenta Alfinete (novo alfinete ali). */
+  readonly pinOpen = output<Pin>();
+  readonly pinNew = output<{ x: number; y: number }>();
 
   private readonly cv = viewChild.required<ElementRef<HTMLCanvasElement>>('cv');
   private readonly diceBox = viewChild.required<ElementRef<HTMLElement>>('dice');
@@ -66,6 +73,11 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private paint: Map<string, number[]> | null = null;
   private lastPaint: [number, number] | null = null;
   private pings: Ping[] = [];
+  private ruler: { points: number[][]; cursor: number[] | null; done: boolean } | null = null;
+  private rulerTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly others = new Map<string, OtherRuler>();
+  private pinDrag: PinDrag | null = null;
+  private readonly onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.ruler) this.finishRuler(); };
   private raf = 0;
   private resize = new ResizeObserver(() => this.draw());
 
@@ -77,16 +89,20 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       if (s.id !== this.fittedScene) this.fit();
       else this.draw();
     });
+    effect(() => { if (this.tool() !== 'ruler' && this.ruler) this.finishRuler(); }); // trocou de ferramenta: a regua termina
   }
 
   ngAfterViewInit(): void {
     this.ctx = this.cv().nativeElement.getContext('2d')!;
     this.resize.observe(this.cv().nativeElement);
+    window.addEventListener('keydown', this.onKey);
     this.fit();
   }
 
   ngOnDestroy(): void {
     this.resize.disconnect();
+    window.removeEventListener('keydown', this.onKey);
+    if (this.rulerTimer) clearTimeout(this.rulerTimer);
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.diceRaf);
     clearTimeout(this.diceFade);
@@ -167,7 +183,14 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       ctx.fillStyle = this.master() ? 'rgba(10,8,7,.55)' : '#0A0807'; ctx.fill('evenodd');
     }
     for (const t of tokens) if (above(t)) this.drawToken(t, g);
+    this.drawPins(s);
     if (this.drag?.moved) this.drawDragLine(s, g);
+    const now = Date.now();
+    for (const [id, o] of this.others) {
+      if (now - o.at > 8000) { this.others.delete(id); continue; }
+      this.drawRuler(o.points, o.color, o.name);
+    }
+    if (this.ruler) this.drawRuler([...this.ruler.points, ...(this.ruler.cursor ? [this.ruler.cursor] : [])], '#FFCF7F', null);
     this.drawPings();
   }
 
@@ -295,7 +318,13 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       this.api.ping(s.id, x, y, e.shiftKey && this.master()).catch(err => this.problem.emit(errorText(err)));
       return;
     }
-    if (this.master() && this.tool() !== 'move') { this.paint = new Map(); this.lastPaint = null; this.paintAt(x, y); return; }
+    if (this.tool() === 'ruler') { this.rulerClick(x, y); return; }
+    if (this.master() && this.tool() === 'pin') { this.pinNew.emit({ x, y }); return; }
+    if (this.master() && (this.tool() === 'reveal' || this.tool() === 'hide')) {
+      this.paint = new Map(); this.lastPaint = null; this.paintAt(x, y); return;
+    }
+    const pin = this.pinAt(x, y);
+    if (pin) { this.pinDrag = { pin, offX: x - pin.x, offY: y - pin.y, fromX: pin.x, fromY: pin.y, moved: false }; return; }
     const t = this.tokenAt(x, y);
     if (t && (this.master() || this.mine(t))) {
       this.drag = { token: t, offX: x - t.x, offY: y - t.y, fromX: t.x, fromY: t.y, moved: false };
@@ -305,6 +334,19 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   }
 
   private move(e: PointerEvent): void {
+    if (this.ruler && !this.ruler.done) {
+      const [x, y] = this.toWorld(e);
+      this.ruler.cursor = rulerSnap(this.scene(), x, y);
+      this.shareRuler(false);
+      this.draw();
+    }
+    if (this.pinDrag) { // so o mestre arrasta alfinete
+      const [x, y] = this.toWorld(e), d = this.pinDrag;
+      if (this.master() && (d.moved || Math.hypot(x - d.offX - d.fromX, y - d.offY - d.fromY) > 4)) {
+        d.moved = true; d.pin.x = x - d.offX; d.pin.y = y - d.offY; this.draw();
+      }
+      return;
+    }
     if (this.paint) {
       // mouse rapido pula casas: pinta o caminho todo desde o ultimo ponto
       const [x, y] = this.toWorld(e), [lx, ly] = this.lastPaint ?? [x, y], step = this.scene().gridSizePx / 3;
@@ -327,6 +369,14 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private async up(): Promise<void> {
     this.endPointer();
     const s = this.scene();
+    if (this.pinDrag) {
+      const d = this.pinDrag;
+      this.pinDrag = null;
+      if (!d.moved) { this.pinOpen.emit(d.pin); return; }
+      try { await this.api.updatePin(d.pin.id, { x: d.pin.x, y: d.pin.y }); }
+      catch (err) { d.pin.x = d.fromX; d.pin.y = d.fromY; this.draw(); this.problem.emit(errorText(err)); }
+      return;
+    }
     if (this.paint) {
       const cells = [...this.paint.values()], reveal = this.tool() === 'reveal';
       this.paint = null;
@@ -373,6 +423,110 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     this.view.ty = my - (my - this.view.ty) * z / this.view.z;
     this.view.z = z;
     this.draw();
+  }
+
+  // ---------------- regua ----------------
+  /** Clique duplo: termina a regua; com outra ferramenta, mostra o mapa inteiro. */
+  dbl(): void { if (this.tool() === 'ruler') this.finishRuler(); else this.fit(); }
+
+  private rulerClick(x: number, y: number): void {
+    const p = rulerSnap(this.scene(), x, y);
+    if (!this.ruler || this.ruler.done) this.ruler = { points: [p], cursor: null, done: false };
+    else {
+      const last = this.ruler.points[this.ruler.points.length - 1];
+      if (last[0] === p[0] && last[1] === p[1]) return; // segundo clique do clique duplo
+      if (this.ruler.points.length >= 49) return; // o servidor aceita ate 50 pontos
+      this.ruler.points.push(p);
+    }
+    this.shareRuler(true);
+    this.draw();
+  }
+
+  /** Termina a medida: fica uns segundos na tela e some (pra todos). */
+  private finishRuler(): void {
+    if (!this.ruler) return;
+    const mine = this.ruler;
+    mine.done = true; mine.cursor = null;
+    this.shareRuler(true);
+    this.draw();
+    setTimeout(() => { if (this.ruler === mine) { this.ruler = null; this.shareRuler(true); this.draw(); } }, 3000);
+  }
+
+  /** Manda a regua pra mesa (no maximo umas 8 vezes por segundo). */
+  private shareRuler(now: boolean): void {
+    const send = () => {
+      this.rulerTimer = null;
+      const r = this.ruler, pts = r ? [...r.points, ...(r.cursor ? [r.cursor] : [])] : [];
+      this.api.ruler(this.scene().id, pts).catch(() => { /* regua e so de ver: sem rede, tudo bem */ });
+    };
+    if (now) { if (this.rulerTimer) clearTimeout(this.rulerTimer); send(); }
+    else if (!this.rulerTimer) this.rulerTimer = setTimeout(send, 120);
+  }
+
+  /** Regua de outra pessoa (evento ao vivo); lista vazia = ela terminou. */
+  otherRuler(userId: string, name: string, points: number[][]): void {
+    if (points?.length) {
+      const colors = ['#8FB3FF', '#6FBF73', '#C792EA', '#E07A5F', '#4FD1C5'];
+      let h = 0;
+      for (const ch of userId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      this.others.set(userId, { name, points, color: colors[h % colors.length], at: Date.now() });
+      setTimeout(() => this.draw(), 8100); // some sozinha se a pessoa sumir
+    } else this.others.delete(userId);
+    this.draw();
+  }
+
+  private drawRuler(points: number[][], color: string, who: string | null): void {
+    if (!points.length) return;
+    const ctx = this.ctx, z = this.view.z, { legs, total } = rulerLegs(this.scene(), points);
+    ctx.save();
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3 / z;
+    ctx.beginPath();
+    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.stroke();
+    points.forEach(([x, y], i) => {
+      ctx.beginPath(); ctx.arc(x, y, 5 / z, 0, Math.PI * 2); ctx.fill();
+      if (i > 0 && points.length > 2) {
+        this.label((points[i - 1][0] + x) / 2, (points[i - 1][1] + y) / 2, legs[i - 1] + ' pés', color, 11);
+      }
+    });
+    const [lx, ly] = points[points.length - 1];
+    if (points.length > 1) this.label(lx + 14 / z, ly - 16 / z, total + ' pés' + (who ? ' · ' + who : ''), color, 14);
+    ctx.restore();
+  }
+
+  private label(x: number, y: number, text: string, color: string, size: number): void {
+    const ctx = this.ctx, z = this.view.z;
+    ctx.font = '700 ' + size / z + 'px Segoe UI';
+    const w = ctx.measureText(text).width + 10 / z, h = (size + 8) / z;
+    ctx.fillStyle = 'rgba(20,16,13,.85)'; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1 / z);
+  }
+
+  // ---------------- alfinetes ----------------
+  /** Gota com o icone e o nome embaixo; o escondido aparece apagado (so o mestre recebe). */
+  private drawPins(s: Scene): void {
+    const ctx = this.ctx, z = this.view.z, r = 13 / z;
+    for (const p of s.pins ?? []) {
+      ctx.save();
+      ctx.globalAlpha = p.visibleToPlayers ? 1 : 0.5;
+      const cy = p.y - r * 1.3;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - r * 0.7, cy + r * 0.5);
+      ctx.arc(p.x, cy, r, Math.PI * 0.8, Math.PI * 0.2); ctx.closePath();
+      ctx.fillStyle = '#26324A'; ctx.fill(); ctx.strokeStyle = '#FFCF7F'; ctx.lineWidth = 2 / z; ctx.stroke();
+      ctx.font = r * 1.1 + 'px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      ctx.fillText(p.icon || '📍', p.x, cy + 1 / z);
+      ctx.restore();
+      this.label(p.x, p.y + 10 / z, p.label + (p.visibleToPlayers ? '' : ' (só você)'), '#FFCF7F', 11);
+    }
+  }
+
+  private pinAt(x: number, y: number): Pin | null {
+    const r = 16 / this.view.z, list = this.scene().pins ?? [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      if (Math.hypot(x - p.x, y - (p.y - r)) <= r) return p;
+    }
+    return null;
   }
 
   // ---------------- dados rolando pelo mapa ----------------

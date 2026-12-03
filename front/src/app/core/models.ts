@@ -14,7 +14,12 @@ export interface Token {
 export interface Scene {
   id: string; name: string; mapUrl?: string; gridType: 'SQUARE' | 'HEX' | string; gridSizePx: number; feetPerCell: number;
   widthPx?: number; heightPx?: number; active: boolean; tokens: Token[];
-  fogEnabled?: boolean; revealedCells?: string[];
+  fogEnabled?: boolean; revealedCells?: string[]; pins?: Pin[];
+}
+
+/** Alfinete no mapa: nome, icone, nota e (opcional) um verbete do diario. Jogador so recebe os visiveis. */
+export interface Pin {
+  id: string; x: number; y: number; label: string; icon?: string; note?: string; entryId?: string; visibleToPlayers: boolean;
 }
 
 export interface InitiativeEntry { id: string; name: string; initiative: number; bonus: number; tokenId?: string; }
