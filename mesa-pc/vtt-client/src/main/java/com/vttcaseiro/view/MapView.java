@@ -3174,6 +3174,10 @@ public class MapView extends Pane {
         default void editAuras(TokenModel token) {
         }
 
+        /** Dono ou mestre: barras extras do token (ki, furia, municao...). */
+        default void editBars(TokenModel token) {
+        }
+
         void rollInitiative(TokenModel token);
 
         void remove(TokenModel token);
@@ -3434,7 +3438,7 @@ public class MapView extends Pane {
             boolean canControl = !playerScreen && (tokenActions == null || tokenActions.canControl(token));
             boolean canSeeHp = playerScreen ? (token.isHpVisibleToAll() || token.getCharacterSheetId() != null)
                     : tokenActions == null || tokenActions.canSeeHp(token);
-            TokenNode node = new TokenNode(token, scene.getGrid(), imageAssetService, canSeeHp);
+            TokenNode node = new TokenNode(token, scene.getGrid(), imageAssetService, canSeeHp, canControl);
             node.setDraggable(canControl);
             node.setSelected(token == selectedToken || selectedIds.contains(token.getId()));
             node.setTargeted(targetIds.contains(token.getId()));
@@ -3518,6 +3522,7 @@ public class MapView extends Pane {
                             .withMarkers(m -> tokenActions.setMarkers(token, m)).show()),
                     menuItem("Efeitos (Abençoado, Fúria...)...", () -> askEffects(token)),
                     menuItem("Auras (efeito pra quem estiver perto)...", () -> tokenActions.editAuras(token)),
+                    menuItem("Barras extras (ki, fúria, munição...)...", () -> tokenActions.editBars(token)),
                     menuItem("Efeito com duração (rodadas)...", () -> askTimedEffect(token)),
                     menuItem("Rolar iniciativa", () -> tokenActions.rollInitiative(token)),
                     sizeMenu(token),

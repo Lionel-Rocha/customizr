@@ -63,7 +63,14 @@ public class TokenNode extends StackPane {
     /** @param canSeeHp false = esconde os numeros/barra de PV (monstro visto
      *   por um jogador): so aparece um aviso "Sangrando" abaixo de metade. */
     public TokenNode(TokenModel model, GridSettings grid, ImageAssetService imageAssetService, boolean canSeeHp) {
+        this(model, grid, imageAssetService, canSeeHp, canSeeHp);
+    }
+
+    /** @param seesPrivateBars true = mostra tambem as barras extras marcadas "so mestre e dono". */
+    public TokenNode(TokenModel model, GridSettings grid, ImageAssetService imageAssetService, boolean canSeeHp,
+                     boolean seesPrivateBars) {
         this.model = model;
+        this.seesPrivateBars = seesPrivateBars;
         this.grid = grid;
         this.imageAssetService = imageAssetService;
         this.canSeeHp = canSeeHp;
@@ -77,6 +84,7 @@ public class TokenNode extends StackPane {
     }
 
     private final boolean canSeeHp;
+    private final boolean seesPrivateBars;
     private boolean selected;
     private javafx.scene.Group targetMarker;
 
@@ -175,6 +183,10 @@ public class TokenNode extends StackPane {
             sb.append(NL).append("PV: ").append(model.getCurrentHp());
             if (model.getMaxHp() != null) sb.append(" / ").append(model.getMaxHp());
             if (model.getTempHp() != null && model.getTempHp() > 0) sb.append(" (+").append(model.getTempHp()).append(" temp)");
+        }
+        for (com.vttcaseiro.model.TokenBar b : model.getBars()) {
+            if (b.isShared() || seesPrivateBars) sb.append(NL).append(b.getName().isBlank() ? "Barra" : b.getName())
+                    .append(": ").append(b.getValue()).append(" / ").append(b.getMax());
         }
         if (!model.getConditions().isEmpty()) {
             java.util.List<String> labels = new java.util.ArrayList<>();
@@ -351,6 +363,10 @@ public class TokenNode extends StackPane {
         javafx.scene.Node hpBar = canSeeHp ? buildHpBar(w) : buildBloodiedMarker();
         if (hpBar != null) {
             getChildren().add(hpBar);
+        }
+        javafx.scene.Node extraBars = buildExtraBars(w);
+        if (extraBars != null) {
+            getChildren().add(extraBars);
         }
 
         javafx.scene.Node effectsMarker = buildEffectsMarker();
@@ -552,6 +568,29 @@ public class TokenNode extends StackPane {
         barStack.setTranslateY(-8);
         barStack.setMouseTransparent(true);
         return barStack;
+    }
+
+    /** Barras extras (ki, furia...), empilhadas logo abaixo da de PV, cada uma na sua cor. */
+    private javafx.scene.Node buildExtraBars(double tokenWidth) {
+        java.util.List<com.vttcaseiro.model.TokenBar> shown = new java.util.ArrayList<>();
+        for (com.vttcaseiro.model.TokenBar b : model.getBars()) if (b.isShared() || seesPrivateBars) shown.add(b);
+        if (shown.isEmpty()) return null;
+        double barWidth = Math.max(20, tokenWidth * 0.85);
+        javafx.scene.layout.VBox box = new javafx.scene.layout.VBox(1);
+        box.setMaxWidth(barWidth);
+        box.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        for (com.vttcaseiro.model.TokenBar b : shown) {
+            double pct = b.getValue() / (double) b.getMax();
+            Rectangle background = new Rectangle(barWidth, 4, Color.web("#000000", 0.55));
+            Rectangle fill = new Rectangle(barWidth * pct, 4, Color.web(b.getColor()));
+            StackPane one = new StackPane(background, fill);
+            StackPane.setAlignment(fill, Pos.CENTER_LEFT);
+            box.getChildren().add(one);
+        }
+        StackPane.setAlignment(box, Pos.TOP_CENTER);
+        box.setTranslateY(-2);
+        box.setMouseTransparent(true);
+        return box;
     }
 
     /** Tenta abrir a imagem do token, na ordem: (1) imageAssetId resolvido

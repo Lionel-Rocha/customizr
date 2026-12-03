@@ -1261,6 +1261,15 @@ function render(now) {
       ctx.fillStyle = '#000000aa'; ctx.fillRect(x + 4, y + 3, w - 8, 5);
       ctx.fillStyle = frac > 0.5 ? '#3FBE6E' : frac > 0.25 ? '#E0A040' : '#D9544C'; ctx.fillRect(x + 4, y + 3, (w - 8) * frac, 5);
     }
+    // Barras extras (ki, furia...): abaixo da de PV; as "so mestre e dono" so pra eles
+    let barY = y + 10;
+    for (const b of (t.bars || []).slice(0, 4)) {
+      if (!b || (b.shared === false && !(mine || S.gm))) continue;
+      const bmax = Math.max(1, b.max || 1), bfrac = Math.max(0, Math.min(1, (b.value || 0) / bmax));
+      ctx.fillStyle = '#000000aa'; ctx.fillRect(x + 4, barY, w - 8, 4);
+      ctx.fillStyle = /^#[0-9a-fA-F]{6}$/.test(b.color || '') ? b.color : '#5B8DEF'; ctx.fillRect(x + 4, barY, (w - 8) * bfrac, 4);
+      barY += 5;
+    }
     ctx.font = '12px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     const label = t.name || ''; const tw = ctx.measureText(label).width + 8;
     ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x + w / 2 - tw / 2, y + h + 2, tw, 16);

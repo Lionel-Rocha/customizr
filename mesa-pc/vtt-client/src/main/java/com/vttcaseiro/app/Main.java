@@ -950,6 +950,9 @@ public class Main extends Application {
         @Override public void editAuras(TokenModel token) {
             showAurasDialog(token);
         }
+        @Override public void editBars(TokenModel token) {
+            showBarsDialog(token);
+        }
 
         @Override public void setEffects(TokenModel token, List<String> e) {
             recorded("Efeitos de " + token.getName(), token, () -> table.setEffects(token, e));
@@ -5616,6 +5619,78 @@ public class Main extends Application {
             aurasPending = false;
             table.recomputeAuras();
         });
+    }
+
+    /** Ate 4 barras alem da de PV: nome, valor, maximo, cor e quem ve. */
+    private void showBarsDialog(TokenModel token) {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.initOwner(stage);
+        d.setTitle("Barras de " + token.getName());
+        d.setHeaderText("Até " + com.vttcaseiro.model.TokenBar.MAX_PER_TOKEN
+                + " barras além da de PV (ki, fúria, munição, espaços de magia...). Ficam abaixo da barra de PV.");
+        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        ListView<com.vttcaseiro.model.TokenBar> list = new ListView<>();
+        for (com.vttcaseiro.model.TokenBar b : token.getBars()) list.getItems().add(b.copy());
+        list.setPrefHeight(110);
+        list.setPlaceholder(emptyHint("Nenhuma barra extra."));
+        TextField name = new TextField();
+        name.setPromptText("ex.: Ki, Fúria, Flechas");
+        javafx.scene.control.Spinner<Integer> value = new javafx.scene.control.Spinner<>(0, com.vttcaseiro.model.TokenBar.MAX_VALUE, 5);
+        javafx.scene.control.Spinner<Integer> max = new javafx.scene.control.Spinner<>(1, com.vttcaseiro.model.TokenBar.MAX_VALUE, 5);
+        for (javafx.scene.control.Spinner<Integer> sp : List.of(value, max)) {
+            sp.setEditable(true);
+            sp.setPrefWidth(90);
+        }
+        javafx.scene.control.ColorPicker color = new javafx.scene.control.ColorPicker(javafx.scene.paint.Color.web("#5B8DEF"));
+        javafx.scene.control.CheckBox shared = new javafx.scene.control.CheckBox("todos veem");
+        shared.setSelected(true);
+        Runnable fromSelected = () -> {
+            com.vttcaseiro.model.TokenBar b = list.getSelectionModel().getSelectedItem();
+            if (b == null) return;
+            name.setText(b.getName());
+            max.getValueFactory().setValue(b.getMax());
+            value.getValueFactory().setValue(b.getValue());
+            color.setValue(javafx.scene.paint.Color.web(b.getColor()));
+            shared.setSelected(b.isShared());
+        };
+        list.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> fromSelected.run());
+        java.util.function.Supplier<com.vttcaseiro.model.TokenBar> fromFields = () -> {
+            javafx.scene.paint.Color c = color.getValue();
+            String hex = String.format("#%02X%02X%02X", (int) Math.round(c.getRed() * 255),
+                    (int) Math.round(c.getGreen() * 255), (int) Math.round(c.getBlue() * 255));
+            return new com.vttcaseiro.model.TokenBar(name.getText(), value.getValue(), max.getValue(), hex, shared.isSelected());
+        };
+        Button add = new Button("Adicionar", com.vttcaseiro.view.Icons.icon("add", 14));
+        add.setOnAction(e -> {
+            if (list.getItems().size() >= com.vttcaseiro.model.TokenBar.MAX_PER_TOKEN) {
+                showError("Máximo de " + com.vttcaseiro.model.TokenBar.MAX_PER_TOKEN + " barras extras por token.");
+                return;
+            }
+            list.getItems().add(fromFields.get());
+        });
+        Button update = new Button("Atualizar a selecionada");
+        update.setOnAction(e -> {
+            int i = list.getSelectionModel().getSelectedIndex();
+            if (i >= 0) list.getItems().set(i, fromFields.get());
+        });
+        Button remove = new Button("Tirar a selecionada");
+        remove.setOnAction(e -> list.getItems().remove(list.getSelectionModel().getSelectedItem()));
+        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
+        g.setHgap(8);
+        g.setVgap(6);
+        g.addRow(0, new Label("Nome"), name);
+        g.addRow(1, new Label("Valor / máximo"), new HBox(6, value, new Label("/"), max));
+        g.addRow(2, new Label("Cor"), new HBox(8, color, shared));
+        javafx.scene.layout.GridPane.setHgrow(name, Priority.ALWAYS);
+        Label how = new Label("Sem \"todos veem\", só o mestre e quem controla o token enxergam a barra.");
+        how.setWrapText(true);
+        how.getStyleClass().add("label-muted");
+        VBox box = new VBox(8, list, new HBox(8, update, remove), g, add, how);
+        box.setPrefWidth(480);
+        d.getDialogPane().setContent(box);
+        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        List<com.vttcaseiro.model.TokenBar> chosen = new ArrayList<>(list.getItems());
+        recorded("Barras de " + token.getName(), token, () -> table.editToken(token, t -> t.setBars(chosen)));
     }
 
     private void showAurasDialog(TokenModel token) {

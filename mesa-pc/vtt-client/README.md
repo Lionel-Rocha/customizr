@@ -699,6 +699,13 @@ No grupo **Paredes** (so o mestre): **Parede** tapa a vista e bloqueia o passo; 
 e deixa passar. Botao direito numa parede > Tipo troca entre eles. A cortina aparece roxa tracejada pro mestre, nao abafa
 som e a pagina do navegador segue as mesmas regras.
 
+### Barras extras no token
+
+Botao direito no token > **Barras extras (ki, furia, municao...)** (dono ou mestre): ate 4 barras alem da de PV, cada
+uma com nome, valor, maximo e cor. Ficam empilhadas logo abaixo da barra de PV e aparecem no balao do token. Sem
+"todos veem", so o mestre e quem controla o token enxergam a barra. Vale pra mesa toda e pra pagina do navegador
+(la so mostra; muda pelo programa). Ctrl+Z desfaz.
+
 ### Tokens deslizam
 
 Quando um token anda (arrastado, por teclado ou pela rede), ele desliza ate a casa nova em vez de pular. Pulos maiores

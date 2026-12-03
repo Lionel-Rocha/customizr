@@ -417,11 +417,28 @@ public class TokenModel implements OnFloor {
         setMarkers(other.markers);
         setEffects(other.effects);
         setAuras(other.auras);
+        setBars(other.bars);
     }
 
     /** Condicao oficial presente? (nomes de {@link Condition}). */
     public boolean hasCondition(Condition condition) {
         return conditions != null && conditions.contains(condition.name());
+    }
+
+    /** Barras extras (ki, furia, municao...), ate TokenBar.MAX_PER_TOKEN, abaixo da de PV. */
+    private List<TokenBar> bars;
+
+    public List<TokenBar> getBars() {
+        if (bars == null) bars = new ArrayList<>();
+        bars.removeIf(java.util.Objects::isNull);
+        while (bars.size() > TokenBar.MAX_PER_TOKEN) bars.remove(bars.size() - 1);
+        return bars;
+    }
+
+    public void setBars(List<TokenBar> list) {
+        List<TokenBar> copy = new ArrayList<>();
+        if (list != null) for (TokenBar b : list) if (b != null && copy.size() < TokenBar.MAX_PER_TOKEN) copy.add(b.copy());
+        this.bars = copy;
     }
 
     /** Auras deste token (efeito que vale pra quem estiver perto, ver AuraService). */
