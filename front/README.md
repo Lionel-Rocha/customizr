@@ -20,11 +20,20 @@ Feito em Angular 22 (componentes standalone, signals, sem zone.js). Conversa com
     (mestre com Alt+Shift leva a tela de todos); e os **dados rolando pelo mapa** a cada rolagem do chat;
   - **chat** com rolagens (crítico/falha em verde/vermelho), sussurros e os botões de dado;
   - tudo **ao vivo** pelo canal de eventos do servidor (`/live/campaign/{id}/events`): chat, iniciativa, cenas, tokens,
-    neblina e ping.
+    neblina, ping, paredes e areas.
   - **Regua** (todos): clique ponto a ponto, mostra cada trecho e o total em pes; clique duplo ou Esc termina; a mesa
     toda ve a regua de cada um. **Alfinetes**: clique le a nota (e o verbete do diario, se tiver); o mestre cria com a
     ferramenta Alfinete, arrasta, edita, apaga e escolhe se os jogadores veem.
-  - Ainda so na `/mesa` (e no programa): paredes e visao, areas de magia, camadas, criar cena e token.
+  - **Paredes, portas e visao**: o mestre traca paredes e portas (arrastando; encaixam nos cantos das casas) e apaga;
+    clique na porta abre e fecha (Shift+clique tranca, so o mestre). Com a **visao dinamica** ligada, cada jogador ve so
+    o que os tokens dele enxergam (paredes tapam; o que ja viu fica esmaecido). **Iluminacao** Clara, Penumbra ou Escura:
+    no escuro so a luz dos tokens (tocha etc.) e a visao no escuro mostram o mapa. Clicando num token, o mestre muda
+    visao, visao no escuro, luz, vida, camada, esconde ou tira do mapa.
+  - **Areas de magia** (todos): circulo, cone, cubo ou linha, arrastando a partir da origem; quem esta dentro ganha um
+    anel (parede no meio protege). O mestre rola as salvaguardas pela area (CD, dano, metade se passar) e marca
+    **escuridao magica**.
+  - **Criar cena** (com imagem do mapa e grade) e **por token** (personagem, monstro buscado ou so um nome), so o mestre.
+  - Ainda so na `/mesa` (e no programa): ataques e alvos pelo token, auras, objetos e marcadores.
 - **Seletor de tema** em todas as telas (fica salvo no navegador).
 
 - **Fichas**: lista das fichas da mesa (a sua marcada; ficha de outro jogador só o mestre abre) e "Nova ficha". A ficha abre numa janela com a organização do programa de PC:

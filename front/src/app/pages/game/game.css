@@ -59,3 +59,10 @@ a.nav-rail-button { text-decoration: none; }
 .pin-card .grow { flex: 1; }
 .pin-text { white-space: pre-wrap; margin: 6px 0; }
 .backdrop { position: fixed; inset: 0; background: #00000088; z-index: 20; }
+
+/* cartao do token ou da area escolhida: no canto do mapa */
+.float-card { position: absolute; z-index: 3; top: 48px; right: 10px; width: min(320px, 90%); max-height: calc(100% - 110px);
+  overflow-y: auto; background: var(--c-bg); box-shadow: 0 6px 24px #00000088; display: flex; flex-direction: column; gap: 6px; }
+.float-card .grow { flex: 1; }
+.num-input { width: 64px; }
+.num-input.wide { width: 110px; flex: 1; }

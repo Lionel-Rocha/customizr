@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
-import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, Pin, RollMode, Scene } from './models';
+import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, Pin, RollMode, Scene, Token, TemplateResolve, Wall } from './models';
 
 /** Chamadas ao servidor usadas pelo site (mesmas rotas que a tela /mesa usa). */
 @Injectable({ providedIn: 'root' })
@@ -97,6 +97,58 @@ export class Api {
   }
   inspiration(id: string, value: boolean) {
     return firstValueFrom(this.http.put<CharacterSheet>('/character/' + id + '/inspiration', { heroicInspiration: value }));
+  }
+
+  // ---------------- paredes, portas, visao e luz (so o mestre muda; portas destrancadas o jogador abre) ----------------
+  addWalls(sceneId: string, walls: Omit<Wall, 'id' | 'open' | 'locked'>[]) {
+    return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/walls', { walls }));
+  }
+  patchWall(wallId: string, body: { open?: boolean; locked?: boolean }) { return firstValueFrom(this.http.patch('/live/walls/' + wallId, body)); }
+  deleteWall(sceneId: string, wallId: string) { return firstValueFrom(this.http.delete('/live/scenes/' + sceneId + '/walls/' + wallId)); }
+  clearWalls(sceneId: string) { return firstValueFrom(this.http.delete('/live/scenes/' + sceneId + '/walls')); }
+  sceneVision(sceneId: string, enabled: boolean) { return firstValueFrom(this.http.put('/live/scenes/' + sceneId + '/vision', { enabled })); }
+  sceneLighting(sceneId: string, lighting: string) { return firstValueFrom(this.http.put('/live/scenes/' + sceneId + '/lighting', { lighting })); }
+  tokenVision(tokenId: string, visionFt: number | null) { return firstValueFrom(this.http.put('/live/tokens/' + tokenId + '/vision', { visionFt })); }
+  tokenLight(tokenId: string, body: { brightFt: number; dimFt: number; darkvisionFt: number }) {
+    return firstValueFrom(this.http.put('/live/tokens/' + tokenId + '/light', body));
+  }
+  tokenPlacement(tokenId: string, body: { layer?: string; elevationFt?: number; widthCells?: number; heightCells?: number }) {
+    return firstValueFrom(this.http.put('/live/tokens/' + tokenId + '/placement', body));
+  }
+
+  // ---------------- areas de efeito ----------------
+  addTemplate(sceneId: string, body: { shape: string; x: number; y: number; angle: number; sizeFt: number; widthFt?: number; label?: string; darkness?: boolean }) {
+    return firstValueFrom(this.http.post('/live/scenes/' + sceneId + '/templates', body));
+  }
+  deleteTemplate(id: string) { return firstValueFrom(this.http.delete('/live/templates/' + id)); }
+  clearTemplates(sceneId: string) { return firstValueFrom(this.http.delete('/live/scenes/' + sceneId + '/templates')); }
+  resolveTemplate(id: string, body: { ability: string; dc: number; damage?: string; damageType?: string; halfOnSuccess: boolean; applyDamage: boolean }) {
+    return firstValueFrom(this.http.post<TemplateResolve>('/live/templates/' + id + '/resolve', body));
+  }
+
+  // ---------------- cenas e tokens (mestre) ----------------
+  createScene(campaignId: string, body: { name: string; mapUrl?: string | null; widthPx?: number | null; heightPx?: number | null; gridType: string; gridSizePx: number; feetPerCell: number }) {
+    return firstValueFrom(this.http.post<Scene>('/live/campaign/' + campaignId + '/scenes', body));
+  }
+  updateScene(sceneId: string, body: Partial<{ name: string; mapUrl: string; gridType: string; gridSizePx: number; feetPerCell: number; widthPx: number; heightPx: number }>) {
+    return firstValueFrom(this.http.put<Scene>('/live/scenes/' + sceneId, body));
+  }
+  deleteScene(sceneId: string) { return firstValueFrom(this.http.delete('/live/scenes/' + sceneId)); }
+  createToken(sceneId: string, body: { name?: string | null; x: number; y: number; hidden?: boolean; characterId?: string | null; monsterId?: string | null; imageUrl?: string | null }) {
+    return firstValueFrom(this.http.post<Token>('/live/scenes/' + sceneId + '/tokens', body));
+  }
+  updateToken(tokenId: string, body: Partial<{ name: string; hidden: boolean; hpCurrent: number; hpMax: number; rotation: number; imageUrl: string; sizeCells: number }>) {
+    return firstValueFrom(this.http.put<Token>('/live/tokens/' + tokenId, body));
+  }
+  deleteToken(tokenId: string) { return firstValueFrom(this.http.delete('/live/tokens/' + tokenId)); }
+  monsters(campaignId: string, name: string) {
+    return firstValueFrom(this.http.get<{ id: string; name: string; challengeRating?: string; custom?: boolean }[]>(
+      '/monster?campaignId=' + campaignId + '&name=' + encodeURIComponent(name)));
+  }
+  /** Sobe uma imagem da campanha (mapa, token) e devolve o endereco /image/... */
+  async uploadImage(campaignId: string, file: File): Promise<string> {
+    const fd = new FormData(); fd.append('campaignId', campaignId); fd.append('file', file);
+    return (await firstValueFrom(this.http.post<{ url: string }>('/image', fd))).url;
   }
 
   /** Imagem do servidor (/image/...) precisa do token: baixa e devolve um endereco local (blob:). */

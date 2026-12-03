@@ -4,11 +4,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Api } from '../../core/api';
 import { Auth, errorText } from '../../core/auth';
 import { Live, LiveEvent } from '../../core/live';
-import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inventory, JournalEntry, EntryType, Pin } from '../../core/models';
+import { Campaign, CharacterSummary, ChatMessage, Initiative, Scene, Party, Inventory, JournalEntry, EntryType, Pin, Token, AreaTemplate, TemplateResolve } from '../../core/models';
 import { Icon } from '../../shared/icon';
 import { ThemePicker } from '../../shared/theme-picker';
 import { SheetWindow } from './sheet/sheet';
-import { MapBoard, MapTool } from './map/map-board';
+import { areaCoversToken } from '../../core/vision';
+import { AreaOptions, MapBoard, MapTool } from './map/map-board';
 
 interface Section { key: string; label: string; icon: string; }
 
@@ -56,12 +57,39 @@ export class GamePage implements OnInit, OnDestroy {
   protected readonly mapTools = computed(() => {
     const all: { key: MapTool; label: string; hint: string }[] = [
       { key: 'move', label: 'Mover', hint: 'Arrastar tokens e o mapa' },
-      { key: 'ruler', label: 'Régua', hint: 'Medir em pés; todos da mesa veem' }];
+      { key: 'ruler', label: 'Régua', hint: 'Medir em pés; todos da mesa veem' },
+      { key: 'area', label: 'Área', hint: 'Área de magia: clique na origem e arraste pra apontar' }];
     if (this.master()) all.push({ key: 'pin', label: 'Alfinete', hint: 'Clique no mapa pra marcar um lugar' },
       { key: 'reveal', label: 'Revelar', hint: 'Pintar casas da neblina pra revelar' },
-      { key: 'hide', label: 'Cobrir', hint: 'Pintar casas da neblina pra cobrir' });
+      { key: 'hide', label: 'Cobrir', hint: 'Pintar casas da neblina pra cobrir' },
+      { key: 'wall', label: 'Parede', hint: 'Arraste pra traçar uma parede (tapa a visão)' },
+      { key: 'door', label: 'Porta', hint: 'Arraste pra traçar uma porta (clique nela abre; Shift+clique tranca)' },
+      { key: 'erase', label: 'Apagar parede', hint: 'Clique numa parede ou porta pra apagar' });
     return all;
   });
+  // areas de efeito: como a proxima sai e a escolhida (painel de resolver)
+  protected readonly areaShapes = [{ key: 'CIRCLE', label: 'Círculo (raio)' }, { key: 'CONE', label: 'Cone' },
+    { key: 'SQUARE', label: 'Cubo' }, { key: 'LINE', label: 'Linha' }];
+  protected readonly areaOpts = signal<AreaOptions>({ shape: 'CIRCLE', sizeFt: 20, label: '', darkness: false });
+  protected readonly selectedArea = signal<AreaTemplate | null>(null);
+  protected readonly areaInside = computed(() => {
+    const a = this.selectedArea(), s = this.scene();
+    return a && s ? s.tokens.filter(t => (t.layer || 'BATTLE') === 'BATTLE' && areaCoversToken(s, a, t)).map(t => t.name) : [];
+  });
+  protected readonly abilities = [['DEXTERITY', 'Destreza'], ['CONSTITUTION', 'Constituição'], ['WISDOM', 'Sabedoria'],
+    ['STRENGTH', 'Força'], ['INTELLIGENCE', 'Inteligência'], ['CHARISMA', 'Carisma']];
+  protected resolveForm = { ability: 'DEXTERITY', dc: null as number | null, damage: '', damageType: '', halfOnSuccess: true, applyDamage: true };
+  protected readonly lastResolve = signal<TemplateResolve | null>(null);
+  // token escolhido no mapa (o mestre muda visao, luz, vida, camada)
+  protected readonly selectedTokenId = signal<string | null>(null);
+  protected readonly selectedToken = computed(() => this.scene()?.tokens.find(t => t.id === this.selectedTokenId()) ?? null);
+  protected tokenForm = { hp: null as number | null, visionFt: null as number | null, brightFt: 0, dimFt: 0, darkvisionFt: 0, layer: 'BATTLE' };
+  protected readonly layers = [['BATTLE', 'Batalha'], ['SCENERY', 'Cenário'], ['OVERHEAD', 'Por cima'], ['GM', 'Só o mestre']];
+  // criar cena e token (mestre)
+  protected sceneForm = { name: '', gridType: 'SQUARE', gridSizePx: 70, feetPerCell: 5 };
+  protected sceneFile: File | null = null;
+  protected newToken = { name: '', characterId: '', monsterId: '', hidden: false, search: '' };
+  protected readonly monsterResults = signal<{ id: string; name: string; challengeRating?: string; custom?: boolean }[]>([]);
   // alfinetes: cartao de leitura e formulario (mestre)
   protected readonly pinIcons = ['📍', '🍺', '🏰', '⛪', '⚔', '💀', '⚠', '💰', '🗝', '🌲', '🏠', '⭐', '❓'];
   protected readonly pinView = signal<Pin | null>(null);
@@ -233,6 +261,13 @@ export class GamePage implements OnInit, OnDestroy {
         if (d.sceneId === this.scene()?.id && d.userId !== this.auth.me()?.userId) this.board()?.otherRuler(d.userId, d.name, d.points);
         break;
       case 'pins': this.patchScene(d.sceneId, s => ({ ...s, pins: d.pins })); break;
+      case 'walls': this.patchScene(d.sceneId, s => ({ ...s, walls: d.walls })); break;
+      case 'templates': {
+        this.patchScene(d.sceneId, s => ({ ...s, templates: d.templates }));
+        const a = this.selectedArea();
+        if (a) this.selectedArea.set((d.templates as AreaTemplate[]).find(x => x.id === a.id) ?? null);
+        break;
+      }
       case 'initiative': this.initiative.set(d); break;
       case 'initiative_ended': this.initiative.set({ round: 1, turnIndex: 0, entries: [] }); break;
       case 'scene': {
@@ -295,6 +330,119 @@ export class GamePage implements OnInit, OnDestroy {
   async fog(body: { enabled?: boolean; clear?: boolean; revealAll?: boolean }): Promise<void> {
     const s = this.scene();
     if (s) await this.run(() => this.api.fog(s.id, body));
+  }
+
+  // ---------------- paredes, visao e luz (mestre) ----------------
+  async toggleVision(): Promise<void> {
+    const s = this.scene();
+    if (s) await this.run(async () => {
+      await this.api.sceneVision(s.id, !s.visionEnabled);
+      this.patchScene(s.id, x => ({ ...x, visionEnabled: !s.visionEnabled }));
+    });
+  }
+  async setLighting(lighting: string): Promise<void> {
+    const s = this.scene();
+    if (s) await this.run(async () => { await this.api.sceneLighting(s.id, lighting); this.patchScene(s.id, x => ({ ...x, lighting })); });
+  }
+  async clearWalls(): Promise<void> {
+    const s = this.scene();
+    if (s && confirm('Apagar todas as paredes e portas desta cena?')) await this.run(() => this.api.clearWalls(s.id));
+  }
+  async clearAreas(): Promise<void> {
+    const s = this.scene();
+    if (s) await this.run(() => this.api.clearTemplates(s.id));
+  }
+  setArea(change: Partial<AreaOptions>): void { this.areaOpts.update(o => ({ ...o, ...change })); }
+
+  // ---------------- area escolhida ----------------
+  selectArea(a: AreaTemplate | null): void {
+    this.selectedArea.set(a);
+    this.lastResolve.set(null);
+    if (a) this.mapTool.set('move');
+  }
+  async resolveArea(): Promise<void> {
+    const a = this.selectedArea(), f = this.resolveForm;
+    if (!a) return;
+    if (f.dc == null) { this.say('Diga a CD.'); return; }
+    await this.run(async () => this.lastResolve.set(await this.api.resolveTemplate(a.id, {
+      ability: f.ability, dc: f.dc!, damage: f.damage || undefined, damageType: f.damageType || undefined,
+      halfOnSuccess: f.halfOnSuccess, applyDamage: f.applyDamage })));
+  }
+  async removeArea(): Promise<void> {
+    const a = this.selectedArea();
+    if (a) await this.run(async () => { await this.api.deleteTemplate(a.id); this.selectedArea.set(null); });
+  }
+  protected canRemoveArea(a: AreaTemplate): boolean { return this.master() || a.ownerId === this.auth.me()?.userId; }
+
+  // ---------------- token escolhido ----------------
+  selectToken(t: Token | null): void {
+    this.selectedTokenId.set(t?.id ?? null);
+    if (t) this.tokenForm = { hp: t.hpCurrent ?? null, visionFt: t.visionFt ?? null, brightFt: t.lightBrightFt ?? 0,
+      dimFt: t.lightDimFt ?? 0, darkvisionFt: t.darkvisionFt ?? 0, layer: t.layer || 'BATTLE' };
+  }
+  async saveTokenHp(): Promise<void> {
+    const t = this.selectedToken();
+    if (t && this.tokenForm.hp != null) await this.run(() => this.api.updateToken(t.id, { hpCurrent: this.tokenForm.hp! }));
+  }
+  async saveTokenSight(): Promise<void> {
+    const t = this.selectedToken(), f = this.tokenForm;
+    if (!t) return;
+    await this.run(async () => {
+      await this.api.tokenVision(t.id, f.visionFt == null || (f.visionFt as unknown) === '' ? null : Number(f.visionFt));
+      await this.api.tokenLight(t.id, { brightFt: Number(f.brightFt) || 0, dimFt: Number(f.dimFt) || 0, darkvisionFt: Number(f.darkvisionFt) || 0 });
+      this.say('Visão e luz salvas.');
+    });
+  }
+  async saveTokenLayer(): Promise<void> {
+    const t = this.selectedToken();
+    if (t) await this.run(() => this.api.tokenPlacement(t.id, { layer: this.tokenForm.layer }));
+  }
+  async toggleTokenHidden(): Promise<void> {
+    const t = this.selectedToken();
+    if (t) await this.run(() => this.api.updateToken(t.id, { hidden: !t.hidden }));
+  }
+  async deleteToken(): Promise<void> {
+    const t = this.selectedToken();
+    if (t && confirm('Tirar "' + t.name + '" do mapa?')) await this.run(async () => { await this.api.deleteToken(t.id); this.selectedTokenId.set(null); });
+  }
+
+  // ---------------- criar cena e token (mestre) ----------------
+  pickSceneFile(e: Event): void { this.sceneFile = (e.target as HTMLInputElement).files?.[0] ?? null; }
+  async createScene(): Promise<void> {
+    const f = this.sceneForm, campaignId = this.campaign()!.id;
+    if (!f.name.trim()) { this.say('Dê um nome pra cena.'); return; }
+    await this.run(async () => {
+      let mapUrl: string | null = null, widthPx: number | null = null, heightPx: number | null = null;
+      if (this.sceneFile) {
+        const bmp = await createImageBitmap(this.sceneFile);
+        widthPx = bmp.width; heightPx = bmp.height; bmp.close();
+        mapUrl = await this.api.uploadImage(campaignId, this.sceneFile);
+      }
+      const scene = await this.api.createScene(campaignId, { name: f.name.trim(), mapUrl, widthPx, heightPx, gridType: f.gridType,
+        gridSizePx: Number(f.gridSizePx) || 70, feetPerCell: Number(f.feetPerCell) || 5 });
+      this.scenes.update(list => [...list.filter(s => s.id !== scene.id), scene]);
+      this.sceneForm = { ...this.sceneForm, name: '' };
+      this.sceneFile = null;
+      this.say('Cena criada. "Abrir pra todos" mostra ela na mesa.');
+    });
+  }
+  async deleteScene(s: Scene): Promise<void> {
+    if (confirm('Apagar a cena "' + s.name + '" (tokens, paredes e neblina juntos)?')) await this.run(() => this.api.deleteScene(s.id));
+  }
+  async searchMonsters(): Promise<void> {
+    await this.run(async () => this.monsterResults.set(await this.api.monsters(this.campaign()!.id, this.newToken.search)));
+  }
+  async addToken(): Promise<void> {
+    const s = this.scene(), n = this.newToken;
+    if (!s) { this.say('Abra uma cena antes.'); return; }
+    if (!n.name.trim() && !n.characterId && !n.monsterId) { this.say('Escolha um personagem, um monstro ou dê um nome.'); return; }
+    const g = s.gridSizePx, w = s.widthPx || 2100, h = s.heightPx || 1500;
+    const x = Math.round(w / 2 / g) * g, y = Math.round(h / 2 / g) * g; // no meio do mapa; depois e so arrastar
+    await this.run(async () => {
+      await this.api.createToken(s.id, { name: n.name.trim() || null, x, y, hidden: n.hidden,
+        characterId: n.characterId || null, monsterId: n.characterId ? null : n.monsterId || null });
+      this.newToken = { name: '', characterId: '', monsterId: '', hidden: false, search: n.search };
+    });
   }
 
   // ---------------- fichas ----------------

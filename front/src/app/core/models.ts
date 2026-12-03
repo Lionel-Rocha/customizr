@@ -9,12 +9,30 @@ export interface Token {
   widthCells: number; heightCells: number; sizeCells?: number; hpCurrent?: number; hpMax?: number; conditions?: string[];
   characterId?: string; ownerId?: string; layer?: 'BATTLE' | 'SCENERY' | 'OVERHEAD' | 'GM' | string; speedFt?: number;
   members?: { characterId: string; name: string; ownerId: string }[];
+  npcId?: string; monsterId?: string; rotation?: number; armorClass?: number; elevationFt?: number;
+  /** Visao (pes; null = sem limite), visao no escuro, luz que carrega (plena e penumbra). */
+  visionFt?: number | null; darkvisionFt?: number; lightBrightFt?: number; lightDimFt?: number;
+}
+
+/** Parede ou porta (porta aberta nao tapa; trancada so o mestre abre). */
+export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number; type: 'WALL' | 'DOOR' | string; open: boolean; locked: boolean; }
+
+/** Area de efeito marcada no mapa (magia). darkness = escuridao magica (ninguem ve dentro). */
+export interface AreaTemplate {
+  id: string; shape: 'CIRCLE' | 'SQUARE' | 'CONE' | 'LINE' | string; x: number; y: number; angle: number;
+  sizeFt: number; widthFt?: number; label?: string; color?: string; ownerId?: string; darkness?: boolean;
+}
+
+export interface TemplateResolve {
+  label: string; dc: number; ability: string; damageRoll?: { total: number } | null;
+  targets: { tokenId: string; name: string; saveTotal?: number; saved: boolean; automaticFailure: boolean; damageApplied?: number }[];
 }
 
 export interface Scene {
   id: string; name: string; mapUrl?: string; gridType: 'SQUARE' | 'HEX' | string; gridSizePx: number; feetPerCell: number;
   widthPx?: number; heightPx?: number; active: boolean; tokens: Token[];
   fogEnabled?: boolean; revealedCells?: string[]; pins?: Pin[];
+  visionEnabled?: boolean; walls?: Wall[]; templates?: AreaTemplate[]; lighting?: 'BRIGHT' | 'DIM' | 'DARK' | string;
 }
 
 /** Alfinete no mapa: nome, icone, nota e (opcional) um verbete do diario. Jogador so recebe os visiveis. */

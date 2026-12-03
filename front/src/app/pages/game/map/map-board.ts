@@ -2,9 +2,15 @@ import { AfterViewInit, Component, effect, ElementRef, inject, input, OnDestroy,
 import { Api } from '../../../core/api';
 import { errorText } from '../../../core/auth';
 import { Body, cellAt, diceStep, Die, distanceFeet, eachCell, hexCenter, parseDice, rulerLegs, rulerSnap, snap, th, tw } from '../../../core/map-math';
-import { Pin, Scene, Token } from '../../../core/models';
+import { AreaTemplate, Pin, Scene, Token, Wall } from '../../../core/models';
+import { areaCoversToken, areaPathOn, blockingWalls, canSee, canSeeDoor, distToSegment, paintLights, paintVisible, playerSight,
+  sceneLights, Sight, snapPoint, areaCovers } from '../../../core/vision';
 
-export type MapTool = 'move' | 'ruler' | 'pin' | 'reveal' | 'hide';
+export type MapTool = 'move' | 'ruler' | 'pin' | 'reveal' | 'hide' | 'wall' | 'door' | 'erase' | 'area';
+
+/** Como a proxima area de efeito sai (forma, tamanho em pes, nome; escuridao magica so o mestre). */
+export interface AreaOptions { shape: string; sizeFt: number; label: string; darkness: boolean; }
+type AreaDraft = Omit<AreaTemplate, 'id'>;
 
 /** Regua de outra pessoa da mesa (some sozinha depois de uns segundos sem novidade). */
 interface OtherRuler { name: string; points: number[][]; color: string; at: number; }
@@ -61,6 +67,12 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   /** Clique num alfinete (abre a nota); mestre clicou com a ferramenta Alfinete (novo alfinete ali). */
   readonly pinOpen = output<Pin>();
   readonly pinNew = output<{ x: number; y: number }>();
+  /** Clique num token (null = clicou no vazio) e numa area de efeito. */
+  readonly tokenSelect = output<Token | null>();
+  readonly templateSelect = output<AreaTemplate | null>();
+  readonly area = input<AreaOptions>({ shape: 'CIRCLE', sizeFt: 20, label: '', darkness: false });
+  readonly selectedTokenId = input<string | null>(null);
+  readonly selectedTemplateId = input<string | null>(null);
 
   private readonly cv = viewChild.required<ElementRef<HTMLCanvasElement>>('cv');
   private readonly diceBox = viewChild.required<ElementRef<HTMLElement>>('dice');
@@ -77,6 +89,14 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private rulerTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly others = new Map<string, OtherRuler>();
   private pinDrag: PinDrag | null = null;
+  private wallDraw: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  private areaDraw: AreaDraft | null = null;
+  private panMoved = false;
+  /** O que os tokens do jogador ja viram (em 1/4 do tamanho, pra gastar pouca memoria) e a camada do escuro. */
+  private explored: { sceneId: string; canvas: HTMLCanvasElement } | null = null;
+  private overlay: HTMLCanvasElement | null = null;
+  /** A visao so e recalculada quando algo que muda ela muda (token meu andou, porta abriu, luz mudou). */
+  private sightCache: { key: string; sight: Sight | null } | null = null;
   private readonly onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.ruler) this.finishRuler(); };
   private raf = 0;
   private resize = new ResizeObserver(() => this.draw());
@@ -84,7 +104,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const s = this.scene();
-      this.master(); this.turnTokenId(); this.meId();
+      this.master(); this.turnTokenId(); this.meId(); this.selectedTokenId(); this.selectedTemplateId();
       if (!this.ctx) return;
       if (s.id !== this.fittedScene) this.fit();
       else this.draw();
@@ -173,8 +193,11 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     }
     // mestre ve tudo por cima da neblina; jogador ve os proprios por cima e os outros so nas casas reveladas
     const above = (t: Token) => this.master() || this.mine(t) || !s.fogEnabled;
+    const sight = this.sight(s, w, h); // null = sem visao dinamica pra quem esta olhando
+    const seen = (t: Token) => !sight || this.mine(t) || canSee(s, sight, t.x + g * tw(t) / 2, t.y + g * th(t) / 2);
     const order: Record<string, number> = { SCENERY: 0, BATTLE: 1, OVERHEAD: 2, GM: 3 };
-    const tokens = [...s.tokens].sort((a, b) => (order[a.layer || 'BATTLE'] ?? 1) - (order[b.layer || 'BATTLE'] ?? 1));
+    const tokens = [...s.tokens].filter(seen).sort((a, b) => (order[a.layer || 'BATTLE'] ?? 1) - (order[b.layer || 'BATTLE'] ?? 1));
+    for (const a of s.templates ?? []) this.drawArea(a, false);
     for (const t of tokens) if (!above(t)) this.drawToken(t, g);
     if (s.fogEnabled) {
       const revealed = new Set(s.revealedCells || []);
@@ -182,8 +205,18 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       eachCell(s, w, h, (c, rr) => { if (revealed.has(c + ',' + rr)) this.cellShape(c, rr); });
       ctx.fillStyle = this.master() ? 'rgba(10,8,7,.55)' : '#0A0807'; ctx.fill('evenodd');
     }
+    if (sight) this.drawDarkness(s, sight, w, h);
+    else if (this.master()) this.drawMasterLight(s, w, h);
     for (const t of tokens) if (above(t)) this.drawToken(t, g);
+    this.drawWalls(s, sight);
     this.drawPins(s);
+    if (this.areaDraw) this.drawArea(this.areaDraw, true);
+    if (this.wallDraw) {
+      const d = this.wallDraw;
+      ctx.beginPath(); ctx.moveTo(d.x1, d.y1); ctx.lineTo(d.x2, d.y2);
+      ctx.strokeStyle = this.tool() === 'door' ? '#6FBF73' : '#E8A33D'; ctx.lineWidth = 5 / v.z;
+      ctx.setLineDash([10 / v.z, 6 / v.z]); ctx.stroke(); ctx.setLineDash([]);
+    }
     if (this.drag?.moved) this.drawDragLine(s, g);
     const now = Date.now();
     for (const [id, o] of this.others) {
@@ -222,7 +255,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       ctx.fillStyle = '#F6E9D3'; ctx.font = '700 ' + rad * 0.9 + 'px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText((t.name || '?')[0].toUpperCase(), cx, cy + 1);
     }
-    const dragging = this.drag?.token.id === t.id;
+    const dragging = this.drag?.token.id === t.id || this.selectedTokenId() === t.id;
     ctx.lineWidth = (dragging ? 4 : 2) / z; ctx.strokeStyle = dragging ? '#FFCF7F' : this.mine(t) ? '#6FBF73' : '#E8A33D'; ctx.stroke();
     if (t.id === this.turnTokenId()) { // marca da vez: anel dourado tracejado
       ctx.beginPath(); ctx.arc(cx, cy, rad + 6 / z, 0, Math.PI * 2);
@@ -323,17 +356,53 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     if (this.master() && (this.tool() === 'reveal' || this.tool() === 'hide')) {
       this.paint = new Map(); this.lastPaint = null; this.paintAt(x, y); return;
     }
+    if (this.master() && (this.tool() === 'wall' || this.tool() === 'door')) {
+      const [sx, sy] = snapPoint(s, x, y);
+      this.wallDraw = { x1: sx, y1: sy, x2: sx, y2: sy };
+      return;
+    }
+    if (this.master() && this.tool() === 'erase') {
+      const wall = this.wallAt(x, y);
+      if (wall) this.api.deleteWall(s.id, wall.id).catch(err => this.problem.emit(errorText(err)));
+      return;
+    }
+    if (this.tool() === 'area') {
+      const [sx, sy] = snapPoint(s, x, y), o = this.area();
+      this.areaDraw = { x: sx, y: sy, angle: 0, shape: o.shape, sizeFt: Math.max(5, o.sizeFt || 20), widthFt: 5, label: o.label };
+      this.draw();
+      return;
+    }
+    const door = this.doorAt(x, y);
+    if (door) { this.toggleDoor(door, e.shiftKey); return; }
     const pin = this.pinAt(x, y);
     if (pin) { this.pinDrag = { pin, offX: x - pin.x, offY: y - pin.y, fromX: pin.x, fromY: pin.y, moved: false }; return; }
     const t = this.tokenAt(x, y);
+    if (t) this.tokenSelect.emit(t);
     if (t && (this.master() || this.mine(t))) {
       this.drag = { token: t, offX: x - t.x, offY: y - t.y, fromX: t.x, fromY: t.y, moved: false };
       return;
     }
+    if (!t) {
+      const area = this.templateAt(x, y);
+      if (area) { this.templateSelect.emit(area); return; }
+    }
+    this.panMoved = !!t; // clicou num token alheio: fica escolhido (soltar nao limpa)
     this.pan = { x: e.clientX, y: e.clientY, tx: this.view.tx, ty: this.view.ty };
   }
 
   private move(e: PointerEvent): void {
+    if (this.areaDraw) {
+      const [x, y] = this.toWorld(e);
+      this.areaDraw.angle = Math.atan2(y - this.areaDraw.y, x - this.areaDraw.x) * 180 / Math.PI;
+      this.draw();
+      return;
+    }
+    if (this.wallDraw) {
+      const [x, y] = this.toWorld(e), [sx, sy] = snapPoint(this.scene(), x, y);
+      this.wallDraw.x2 = sx; this.wallDraw.y2 = sy;
+      this.draw();
+      return;
+    }
     if (this.ruler && !this.ruler.done) {
       const [x, y] = this.toWorld(e);
       this.ruler.cursor = rulerSnap(this.scene(), x, y);
@@ -361,6 +430,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       return;
     }
     if (this.pan) {
+      if (Math.hypot(e.clientX - this.pan.x, e.clientY - this.pan.y) > 4) this.panMoved = true;
       this.view.tx = this.pan.tx + e.clientX - this.pan.x; this.view.ty = this.pan.ty + e.clientY - this.pan.y;
       this.draw();
     }
@@ -369,6 +439,25 @@ export class MapBoard implements AfterViewInit, OnDestroy {
   private async up(): Promise<void> {
     this.endPointer();
     const s = this.scene();
+    if (this.areaDraw) {
+      const d = this.areaDraw;
+      this.areaDraw = null;
+      this.draw();
+      try {
+        const created = await this.api.addTemplate(s.id, { ...d, label: d.label || undefined, darkness: this.master() && this.area().darkness }) as AreaTemplate;
+        if (created?.id) this.templateSelect.emit(created);
+      } catch (err) { this.problem.emit(errorText(err)); }
+      return;
+    }
+    if (this.wallDraw) {
+      const d = this.wallDraw;
+      this.wallDraw = null;
+      this.draw();
+      if (Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 4) return;
+      try { await this.api.addWalls(s.id, [{ ...d, type: this.tool() === 'door' ? 'DOOR' : 'WALL' }]); }
+      catch (err) { this.problem.emit(errorText(err)); }
+      return;
+    }
     if (this.pinDrag) {
       const d = this.pinDrag;
       this.pinDrag = null;
@@ -395,6 +484,7 @@ export class MapBoard implements AfterViewInit, OnDestroy {
       catch (err) { d.token.x = d.fromX; d.token.y = d.fromY; this.draw(); this.problem.emit(errorText(err)); }
       return;
     }
+    if (this.pan && !this.panMoved) { this.tokenSelect.emit(null); this.templateSelect.emit(null); }
     this.pan = null;
   }
 
@@ -500,6 +590,145 @@ export class MapBoard implements AfterViewInit, OnDestroy {
     const w = ctx.measureText(text).width + 10 / z, h = (size + 8) / z;
     ctx.fillStyle = 'rgba(20,16,13,.85)'; ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1 / z);
+  }
+
+  // ---------------- paredes, portas e visao ----------------
+  private sight(s: Scene, w: number, h: number): Sight | null {
+    if (this.master() || !s.visionEnabled) return null;
+    const g = s.gridSizePx, mine = s.tokens.filter(t => this.mine(t));
+    const key = [s.id, w, h, s.lighting, JSON.stringify(s.walls ?? []), JSON.stringify(s.templates?.filter(a => a.darkness) ?? []),
+      mine.map(t => [t.x, t.y, tw(t), th(t), t.visionFt, t.darkvisionFt].join()).join(';'),
+      s.lighting === 'DARK' ? s.tokens.filter(t => t.lightBrightFt || t.lightDimFt).map(t => [t.x, t.y, t.lightBrightFt, t.lightDimFt].join()).join(';') : '',
+      g, s.feetPerCell].join('|');
+    if (this.sightCache?.key !== key) this.sightCache = { key, sight: playerSight(s, t => this.mine(t), w, h) };
+    return this.sightCache.sight;
+  }
+
+  private wallAt(x: number, y: number): Wall | null {
+    let best: Wall | null = null, bestD = 10 / this.view.z;
+    for (const w of this.scene().walls ?? []) { const d = distToSegment(x, y, w); if (d < bestD) { best = w; bestD = d; } }
+    return best;
+  }
+
+  private doorAt(x: number, y: number): Wall | null {
+    const s = this.scene(), { w, h } = this.mapSize(), sight = this.sight(s, w, h);
+    for (const wall of s.walls ?? []) {
+      if (wall.type !== 'DOOR') continue;
+      const mx = (wall.x1 + wall.x2) / 2, my = (wall.y1 + wall.y2) / 2;
+      if (Math.hypot(x - mx, y - my) > Math.max(14, s.gridSizePx * 0.25)) continue;
+      if (!canSeeDoor(s, sight, wall)) continue;
+      return wall;
+    }
+    return null;
+  }
+
+  /** Clique abre e fecha; Shift+clique (mestre) tranca e destranca. */
+  private toggleDoor(w: Wall, lock: boolean): void {
+    if (!this.master() && w.locked) { this.problem.emit('A porta está trancada.'); return; }
+    this.api.patchWall(w.id, lock && this.master() ? { locked: !w.locked } : { open: !w.open })
+      .catch(err => this.problem.emit(errorText(err)));
+  }
+
+  private drawWalls(s: Scene, sight: Sight | null): void {
+    const ctx = this.ctx, z = this.view.z;
+    for (const w of s.walls ?? []) {
+      const door = w.type === 'DOOR';
+      if (!this.master() && !door) continue; // jogador nao ve o traco das paredes, so o efeito delas
+      if (!this.master() && !canSeeDoor(s, sight, w)) continue;
+      if (this.master()) {
+        ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2);
+        ctx.strokeStyle = door ? (w.open ? 'rgba(111,191,115,.6)' : '#B5651D') : '#E8A33D';
+        ctx.lineWidth = (door ? 5 : 4) / z;
+        if (door && w.open) ctx.setLineDash([6 / z, 6 / z]);
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (door) { // marcador da porta no meio: clique abre/fecha
+        const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2, r = Math.max(9, s.gridSizePx * 0.16);
+        ctx.fillStyle = w.open ? '#2F5E33' : '#5A3A1A'; ctx.strokeStyle = w.locked ? '#E07A5F' : '#FFCF7F'; ctx.lineWidth = 2 / z;
+        ctx.fillRect(mx - r, my - r, r * 2, r * 2); ctx.strokeRect(mx - r, my - r, r * 2, r * 2);
+        ctx.fillStyle = '#F6E9D3'; ctx.font = '700 ' + r * 1.2 + 'px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(w.locked ? '🔒' : w.open ? '⇋' : '▮', mx, my + 1);
+      }
+    }
+  }
+
+  private overlayCanvas(): CanvasRenderingContext2D {
+    const cv = this.cv().nativeElement;
+    this.overlay ??= document.createElement('canvas');
+    const o = this.overlay;
+    if (o.width !== cv.width || o.height !== cv.height) { o.width = cv.width; o.height = cv.height; }
+    const oc = o.getContext('2d')!;
+    oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalCompositeOperation = 'source-over'; oc.globalAlpha = 1;
+    oc.clearRect(0, 0, o.width, o.height);
+    oc.setTransform(this.ctx.getTransform());
+    return oc;
+  }
+
+  private stampOverlay(): void {
+    const ctx = this.ctx;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.overlay!, 0, 0); ctx.restore();
+  }
+
+  /** Escuro por cima do mapa: o que ve agora fica claro; o que ja viu fica esmaecido; o resto, preto. */
+  private drawDarkness(s: Scene, sight: Sight, w: number, h: number): void {
+    const k = 0.25;
+    if (this.explored?.sceneId !== s.id) {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.ceil(w * k)); c.height = Math.max(1, Math.ceil(h * k));
+      this.explored = { sceneId: s.id, canvas: c };
+    }
+    const ex = this.explored.canvas.getContext('2d')!;
+    ex.setTransform(k, 0, 0, k, 0, 0); ex.fillStyle = '#fff'; ex.globalCompositeOperation = 'source-over';
+    paintVisible(ex, sight, w, h, true);
+    const oc = this.overlayCanvas();
+    oc.fillStyle = '#0A0807'; oc.fillRect(-w * 2, -h * 2, w * 5, h * 5);
+    oc.globalCompositeOperation = 'destination-out';
+    oc.globalAlpha = 0.45; oc.drawImage(this.explored.canvas, 0, 0, w, h); oc.globalAlpha = 1;
+    paintVisible(oc, sight, w, h, false);
+    oc.globalCompositeOperation = 'source-over'; oc.fillStyle = '#0A0807'; // escuridao magica volta a ser preta
+    for (const a of sight.darkness) { areaPathOn(oc, s, a); oc.fill(); }
+    this.stampOverlay();
+  }
+
+  /** Mestre numa cena escura ou em penumbra: um veu leve com as luzes recortadas, pra ver onde ha luz. */
+  private drawMasterLight(s: Scene, w: number, h: number): void {
+    const lighting = s.lighting || 'BRIGHT';
+    if (lighting === 'BRIGHT') return;
+    const oc = this.overlayCanvas();
+    oc.fillStyle = lighting === 'DARK' ? 'rgba(10,8,7,.5)' : 'rgba(10,8,7,.2)';
+    oc.fillRect(0, 0, w, h);
+    if (lighting === 'DARK') {
+      oc.globalCompositeOperation = 'destination-out';
+      paintLights(oc, sceneLights(s, blockingWalls(s), w, h));
+      oc.globalCompositeOperation = 'source-over';
+    }
+    this.stampOverlay();
+  }
+
+  // ---------------- areas de efeito ----------------
+  private drawArea(a: AreaDraft | AreaTemplate, draft: boolean): void {
+    const ctx = this.ctx, z = this.view.z, s = this.scene(), g = s.gridSizePx;
+    const selected = 'id' in a && a.id === this.selectedTemplateId();
+    areaPathOn(ctx, s, a as AreaTemplate);
+    ctx.fillStyle = a.darkness ? 'rgba(0,0,0,.6)' : a.color ? a.color + '33' : 'rgba(232,93,61,.18)'; ctx.fill();
+    ctx.strokeStyle = draft || selected ? '#FFCF7F' : 'rgba(232,93,61,.8)'; ctx.lineWidth = (selected ? 3 : 2) / z;
+    if (draft) ctx.setLineDash([8 / z, 5 / z]);
+    ctx.stroke(); ctx.setLineDash([]);
+    if (!a.darkness) for (const t of s.tokens) { // quem esta dentro ganha um anel
+      if ((t.layer || 'BATTLE') !== 'BATTLE' || !areaCoversToken(s, a as AreaTemplate, t)) continue;
+      ctx.beginPath(); ctx.arc(t.x + g * tw(t) / 2, t.y + g * th(t) / 2, g * Math.max(tw(t), th(t)) / 2, 0, Math.PI * 2);
+      ctx.strokeStyle = '#FFCF7F'; ctx.lineWidth = 3 / z; ctx.setLineDash([4 / z, 3 / z]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (a.label || draft) {
+      ctx.fillStyle = '#FFCF7F'; ctx.font = '600 ' + 13 / z + 'px Segoe UI'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText((a.label || '') + ' ' + a.sizeFt + ' pés', a.x + 6 / z, a.y - 6 / z);
+    }
+  }
+
+  private templateAt(x: number, y: number): AreaTemplate | null {
+    const s = this.scene(), list = s.templates ?? [];
+    for (let i = list.length - 1; i >= 0; i--) if (areaCovers(s, list[i], x, y)) return list[i];
+    return null;
   }
 
   // ---------------- alfinetes ----------------

@@ -35,6 +35,7 @@
                   <div class="list-cell" [class.selected]="s.active">
                     {{ s.name }} @if (s.active) { <span class="label-muted">· aberta</span> }
                     @if (master() && !s.active) { <button class="chip open-btn" (click)="activate(s)">Abrir pra todos</button> }
+                    @if (master()) { <button class="chip" (click)="deleteScene(s)" title="Apagar a cena">✕</button> }
                   </div>
                 }
               </div>
@@ -46,7 +47,25 @@
               </div>
               <p class="hint label-muted">Arraste o seu token (ele encaixa na casa e mostra a distância). Roda do mouse: zoom.
                 Arrastar o vazio: mover o mapa. Alt+clique: ping pra todos. Régua: clique ponto a ponto; clique duplo ou Esc
-                termina (todos veem). Clique num alfinete pra ler a nota.</p>
+                termina (todos veem). Clique num alfinete pra ler a nota; numa porta, abre e fecha.</p>
+              @if (mapTool() === 'area') {
+                <h3 class="label-section">Área de magia</h3>
+                <div class="row">
+                  <select [ngModel]="areaOpts().shape" (ngModelChange)="setArea({ shape: $event })" name="areaShape">
+                    @for (a of areaShapes; track a.key) { <option [value]="a.key">{{ a.label }}</option> }
+                  </select>
+                  <input type="number" min="5" step="5" class="num-input" [ngModel]="areaOpts().sizeFt" (ngModelChange)="setArea({ sizeFt: +$event })"
+                         name="areaSize" title="Tamanho em pés"> pés
+                </div>
+                <div class="row">
+                  <input type="text" class="grow-input" placeholder="Nome (Fireball...)" [ngModel]="areaOpts().label"
+                         (ngModelChange)="setArea({ label: $event })" name="areaLabel">
+                  @if (master()) {
+                    <label title="Ninguém enxerga dentro"><input type="checkbox" [ngModel]="areaOpts().darkness"
+                           (ngModelChange)="setArea({ darkness: $event })" name="areaDark"> Escuridão</label>
+                  }
+                </div>
+              }
             </section>
             @if (master() && scene(); as s) {
               <section class="panel-card">
@@ -59,6 +78,68 @@
                 </div>
                 <p class="hint label-muted">Com a ferramenta "Revelar" ou "Cobrir", pinte as casas no mapa. Alt+Shift+clique:
                   leva a tela de todos até o ponto. "Alfinete": clique no mapa pra marcar um lugar.</p>
+              </section>
+              <section class="panel-card">
+                <h3 class="label-section">Visão e luz</h3>
+                <div class="row">
+                  <button class="chip" [class.selected]="s.visionEnabled" (click)="toggleVision()"
+                          title="Cada jogador vê só o que os tokens dele enxergam (paredes tapam)">
+                    Visão dinâmica: {{ s.visionEnabled ? 'ligada' : 'desligada' }}</button>
+                </div>
+                <div class="row">
+                  @for (l of [['BRIGHT', 'Clara'], ['DIM', 'Penumbra'], ['DARK', 'Escura']]; track l[0]) {
+                    <button class="chip" [class.selected]="(s.lighting || 'BRIGHT') === l[0]" (click)="setLighting(l[0])">{{ l[1] }}</button>
+                  }
+                </div>
+                <div class="row">
+                  <button class="chip" (click)="clearWalls()">Apagar paredes</button>
+                  <button class="chip" (click)="clearAreas()">Apagar áreas</button>
+                </div>
+                <p class="hint label-muted">Ferramentas "Parede" e "Porta": arraste no mapa (encaixa nos cantos das casas).
+                  Cena escura: só a luz dos tokens e a visão no escuro mostram o mapa. Clique num token pra mudar a visão e a luz dele.</p>
+              </section>
+              <section class="panel-card">
+                <h3 class="label-section">Pôr token</h3>
+                <form class="stack" (ngSubmit)="addToken()">
+                  <select name="tokChar" [(ngModel)]="newToken.characterId">
+                    <option value="">— personagem —</option>
+                    @for (c of characters(); track c.characterId) { <option [value]="c.characterId">{{ c.name }}</option> }
+                  </select>
+                  <div class="row">
+                    <input type="text" class="grow-input" name="tokSearch" [(ngModel)]="newToken.search" placeholder="Buscar monstro">
+                    <button class="chip" type="button" (click)="searchMonsters()">Buscar</button>
+                  </div>
+                  @if (monsterResults().length) {
+                    <select name="tokMonster" [(ngModel)]="newToken.monsterId">
+                      <option value="">— monstro —</option>
+                      @for (m of monsterResults(); track m.id) {
+                        <option [value]="m.id">{{ m.name }}{{ m.challengeRating ? ' (ND ' + m.challengeRating + ')' : '' }}{{ m.custom ? ' · da campanha' : '' }}</option>
+                      }
+                    </select>
+                  }
+                  <div class="row">
+                    <input type="text" class="grow-input" name="tokName" [(ngModel)]="newToken.name" placeholder="Nome (opcional)">
+                    <label><input type="checkbox" name="tokHidden" [(ngModel)]="newToken.hidden"> Escondido</label>
+                  </div>
+                  <button class="button button-primary" type="submit"><cz-icon name="add" /> Pôr no meio do mapa</button>
+                </form>
+              </section>
+            }
+            @if (master()) {
+              <section class="panel-card">
+                <h3 class="label-section">Nova cena</h3>
+                <form class="stack" (ngSubmit)="createScene()">
+                  <input type="text" name="scName" [(ngModel)]="sceneForm.name" placeholder="Nome da cena">
+                  <label class="label-muted">Imagem do mapa (opcional) <input type="file" accept="image/*" (change)="pickSceneFile($event)"></label>
+                  <div class="row">
+                    <select name="scGrid" [(ngModel)]="sceneForm.gridType">
+                      <option value="SQUARE">Quadrada</option><option value="HEX">Hexagonal</option><option value="NONE">Sem grade</option>
+                    </select>
+                    <input type="number" class="num-input" name="scSize" [(ngModel)]="sceneForm.gridSizePx" min="10" title="Casa em pixels"> px
+                    <input type="number" class="num-input" name="scFeet" [(ngModel)]="sceneForm.feetPerCell" min="1" title="Pés por casa"> pés
+                  </div>
+                  <button class="button button-primary" type="submit"><cz-icon name="add" /> Criar cena</button>
+                </form>
               </section>
             }
           }
@@ -207,8 +288,70 @@
     <main class="map-area">
       @if (scene(); as s) {
         <cz-map-board #board [scene]="s" [master]="master()" [meId]="auth.me()?.userId" [turnTokenId]="turnTokenId()"
-                      [tool]="mapTool()" (problem)="say($event)"
+                      [tool]="mapTool()" (problem)="say($event)" [area]="areaOpts()"
+                      [selectedTokenId]="selectedTokenId()" [selectedTemplateId]="selectedArea()?.id ?? null"
+                      (tokenSelect)="selectToken($event)" (templateSelect)="selectArea($event)"
                       (pinOpen)="showPin($event)" (pinNew)="newPin($event)" />
+        @if (selectedArea(); as a) {
+          <section class="panel-card float-card">
+            <div class="row"><b class="grow">{{ a.label || 'Área' }} · {{ a.sizeFt }} pés</b>
+              <button class="button button-flat" (click)="selectArea(null)">✕</button></div>
+            <p class="hint label-muted">{{ areaInside().length ? 'Dentro: ' + areaInside().join(', ') : 'Ninguém dentro.' }}</p>
+            @if (master() && !a.darkness) {
+              <div class="row">
+                <select [(ngModel)]="resolveForm.ability" name="apAbility">
+                  @for (ab of abilities; track ab[0]) { <option [value]="ab[0]">{{ ab[1] }}</option> }
+                </select>
+                <input type="number" class="num-input" [(ngModel)]="resolveForm.dc" name="apDc" placeholder="CD">
+              </div>
+              <div class="row">
+                <input type="text" class="num-input wide" [(ngModel)]="resolveForm.damage" name="apDamage" placeholder="Dano (8d6)">
+                <input type="text" class="num-input wide" [(ngModel)]="resolveForm.damageType" name="apType" placeholder="Tipo (fire)">
+              </div>
+              <div class="row">
+                <label><input type="checkbox" [(ngModel)]="resolveForm.halfOnSuccess" name="apHalf"> Metade se passar</label>
+                <label><input type="checkbox" [(ngModel)]="resolveForm.applyDamage" name="apApply"> Tirar da vida</label>
+              </div>
+              <button class="button button-primary" (click)="resolveArea()">Rolar salvaguardas</button>
+              @if (lastResolve(); as r) {
+                <div class="list-view">
+                  @if (r.damageRoll) { <div class="list-cell">Dano rolado: <b>{{ r.damageRoll.total }}</b></div> }
+                  @for (t of r.targets; track t.tokenId) {
+                    <div class="list-cell">{{ t.name }}: {{ t.saveTotal ?? '—' }} {{ t.saved ? 'passou' : 'falhou' }}
+                      @if (t.damageApplied != null) { <span class="label-muted">· −{{ t.damageApplied }}</span> }</div>
+                  }
+                </div>
+              }
+            }
+            @if (canRemoveArea(a)) { <button class="chip" (click)="removeArea()">Apagar área</button> }
+          </section>
+        } @else if (master() && selectedToken(); as t) {
+          <section class="panel-card float-card">
+            <div class="row"><b class="grow">{{ t.name }}</b>
+              <button class="button button-flat" (click)="selectToken(null)">✕</button></div>
+            @if (!t.characterId) {
+              <div class="row">Vida <input type="number" class="num-input" [(ngModel)]="tokenForm.hp" name="tHp">
+                @if (t.hpMax) { <span class="label-muted">/ {{ t.hpMax }}</span> }
+                <button class="chip" (click)="saveTokenHp()">Salvar</button></div>
+            }
+            <div class="row">Visão <input type="number" class="num-input" [(ngModel)]="tokenForm.visionFt" name="tVis" placeholder="∞"> pés
+              · no escuro <input type="number" class="num-input" [(ngModel)]="tokenForm.darkvisionFt" name="tDv"></div>
+            <div class="row">Luz plena <input type="number" class="num-input" [(ngModel)]="tokenForm.brightFt" name="tBr">
+              · penumbra <input type="number" class="num-input" [(ngModel)]="tokenForm.dimFt" name="tDim"></div>
+            <div class="row"><button class="chip" (click)="saveTokenSight()">Salvar visão e luz</button>
+              <button class="chip" (click)="tokenForm.brightFt = 20; tokenForm.dimFt = 20; saveTokenSight()" title="20 pés plena + 20 de penumbra">Tocha</button></div>
+            <div class="row">
+              <select [(ngModel)]="tokenForm.layer" name="tLayer">
+                @for (l of layers; track l[0]) { <option [value]="l[0]">{{ l[1] }}</option> }
+              </select>
+              <button class="chip" (click)="saveTokenLayer()">Mudar camada</button>
+            </div>
+            <div class="row">
+              <button class="chip" (click)="toggleTokenHidden()">{{ t.hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores' }}</button>
+              <button class="chip" (click)="deleteToken()">Tirar do mapa</button>
+            </div>
+          </section>
+        }
         <div class="scene-name">{{ s.name }}</div>
       } @else {
         <div class="map-board"></div>
