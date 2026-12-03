@@ -126,7 +126,13 @@ public class Main extends Application {
     private final ObservableList<LogEntry> logEntries = FXCollections.observableArrayList();
     private ListView<LogEntry> chatListView;
     /** Imagens do chat ja abertas (id do asset -> imagem). */
-    private final java.util.Map<String, javafx.scene.image.Image> chatImages = new java.util.HashMap<>();
+    /** Imagens do chat ja abertas: so as 8 ultimas (cada uma pode ter ate 2048x2048, uns 16 MB). */
+    private final java.util.Map<String, javafx.scene.image.Image> chatImages = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, javafx.scene.image.Image> eldest) {
+            return size() > 8;
+        }
+    };
     private Label netStatusLabel;
     private TextField gridSizeField;
     private ComboBox<String> gridTypeCombo;
