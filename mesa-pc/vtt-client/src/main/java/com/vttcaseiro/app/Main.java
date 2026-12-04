@@ -8486,11 +8486,13 @@ public class Main extends Application {
             system.get().initialize(sheet);
             sheet.setPlayerName(networkService.getPlayerName());
             sheet.setOwnerPlayerId(networkService.getPlayerId());
+            sheet.setHiddenFromPlayers(templatesUi.chosenHidden());
             characterService.save(sheet);
             refreshCharacterList();
             shareNewSheet(sheet);
             openSheetView(sheet);
-            logEntries.add(LogEntry.system("Ficha criada: " + sheet.getName()));
+            logEntries.add(LogEntry.system("Ficha criada: " + sheet.getName()
+                    + (sheet.isHiddenFromPlayers() ? " (escondida dos jogadores)" : "")));
         } catch (IllegalArgumentException | IOException ex) {
             showError("Não foi possível criar a ficha: " + ex.getMessage());
         }

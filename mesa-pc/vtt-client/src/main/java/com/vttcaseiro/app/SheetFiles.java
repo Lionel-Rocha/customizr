@@ -570,12 +570,14 @@ final class SheetFiles {
             return;
         }
         MobSheet mob = new MobSheet("Novo monstro");
+        mob.setHiddenFromPlayers(ui.templatesUi.chosenHidden());
         if (!com.vttcaseiro.view.MobEditor.edit(ui.stage, mob, "Novo monstro / NPC")) return;
         if (ui.mobService.nameTaken(mob.getName())) {
             mob.setName(ui.mobService.freeCopyName(mob.getName()));
         }
         try {
             ui.mobService.save(mob);
+            if (!mob.isHiddenFromPlayers()) ui.networkService.sendMobSync(mob);
             ui.refreshMobList();
             refreshMobCount();
             ui.mobListView.getSelectionModel().select(com.vttcaseiro.repository.MesaRepository.fileNameOf(mob.getName()));

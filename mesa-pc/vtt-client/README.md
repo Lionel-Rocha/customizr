@@ -1021,6 +1021,7 @@ arrastado.
 ### Esconder o que o mestre preparou
 
 - **Fichas**: botao direito na lista > "Esconder dos jogadores". So o mestre (e o dono, se tiver) recebe.
+- **Ja nascer escondida**: ao criar ficha ou monstro/PdM, o mestre marca "Esconder dos jogadores (só o mestre vê)" na janela do modelo. O programa lembra a ultima escolha (monstro comeca marcado, ficha desmarcada).
   Se o jogador ja tinha recebido, a ficha some da lista dele.
 - **Monstros**: nascem escondidos (o jogador nao ve nem que o monstro existe); botao direito > "Mostrar
   a ficha aos jogadores" libera.

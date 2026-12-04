@@ -49,6 +49,13 @@ final class SheetTemplates {
      * Escolher o modelo de uma ficha nova: as opcoes prontas ({@code builtIns}), os modelos de PDF da mesa daquele
      * tipo e "Importar modelo de PDF...". Devolve a opcao escolhida (um SheetTemplate se for de PDF) ou null.
      */
+    private boolean chosenHidden;
+
+    /** O que o mestre marcou na ultima escolha de modelo: a ficha nova ja nasce escondida dos jogadores. */
+    boolean chosenHidden() {
+        return chosenHidden;
+    }
+
     Object chooseModel(String kind, List<Object> builtIns, String title) {
         List<Object> options = new ArrayList<>(builtIns);
         options.addAll(templateStore.list(kind));
@@ -62,8 +69,17 @@ final class SheetTemplates {
         d.setHeaderText("Qual modelo de ficha?\nModelo de PDF: a ficha fica igual ao PDF (a ficha oficial do sistema, "
                 + "por exemplo), com os campos editáveis.");
         d.setContentText("Modelo:");
+        // Quem manda na mesa escolhe se a ficha nova ja nasce escondida (PdM, monstro surpresa) ou visivel.
+        String hiddenKey = "novaFichaEscondida." + kind;
+        CheckBox hide = new CheckBox("Esconder dos jogadores (só o mestre vê)");
+        hide.setSelected(AppSettings.getBool(hiddenKey, com.vttcaseiro.character.SheetTemplate.MOB.equals(kind)));
+        hide.setTooltip(new javafx.scene.control.Tooltip("Dá pra mudar depois: botão direito na ficha, Mostrar/Esconder."));
+        boolean gm = ui.networkService.isGm();
+        if (gm) d.getDialogPane().setContent(new VBox(10, d.getDialogPane().getContent(), hide));
         Optional<Object> choice = d.showAndWait();
         if (choice.isEmpty()) return null;
+        chosenHidden = gm ? hide.isSelected() : com.vttcaseiro.character.SheetTemplate.MOB.equals(kind);
+        if (gm) AppSettings.setBool(hiddenKey, hide.isSelected());
         if (IMPORT_TEMPLATE.equals(choice.get())) {
             return importTemplate(kind).orElse(null);
         }
@@ -225,6 +241,7 @@ final class SheetTemplates {
             if (nameField != null) sheet.getTemplateValues().put(nameField, name);
             sheet.setPlayerName(ui.networkService.getPlayerName());
             sheet.setOwnerPlayerId(ui.networkService.getPlayerId());
+            sheet.setHiddenFromPlayers(chosenHidden);
             com.vttcaseiro.service.TemplateSync.toCharacter(sheet);
             ui.characterService.save(sheet);
             ui.refreshCharacterList();
@@ -245,11 +262,13 @@ final class SheetTemplates {
         String nameField = t.getRoles().get(com.vttcaseiro.character.SheetTemplate.ROLE_NAME);
         if (nameField != null) mob.getTemplateValues().put(nameField, name.get());
         com.vttcaseiro.service.TemplateSync.toMob(mob);
+        mob.setHiddenFromPlayers(chosenHidden);
         if (ui.mobService.nameTaken(mob.getName())) {
             mob.setName(ui.mobService.freeCopyName(mob.getName()));
         }
         try {
             ui.mobService.save(mob);
+            if (!mob.isHiddenFromPlayers()) ui.networkService.sendMobSync(mob);
             ui.refreshMobList();
             ui.sheetFiles.refreshMobCount();
             ui.openMobView(mob, null);
