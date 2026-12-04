@@ -25,8 +25,20 @@ final class BookContent {
         return Path.of(System.getProperty("user.home"), ".vttcaseiro", "conteudo");
     }
 
-    /** Le "/seed/..." do programa ou, se ele veio sem, da copia guardada. */
+    /** O conteudo montado pelo "Baixar do 5etools" (so na versao completa): quando existe, vem antes de tudo. */
+    static Path downloaded() {
+        return Path.of(System.getProperty("user.home"), ".vttcaseiro", "conteudo-5etools");
+    }
+
+    /** A pessoa montou o conteudo pelo 5etools? */
+    static boolean hasDownloaded() {
+        return Files.isRegularFile(downloaded().resolve("compendio.json"));
+    }
+
+    /** Le "/seed/..." do conteudo montado pelo 5etools, do programa ou, se ele veio sem, da copia guardada. */
     static String read(String path) throws IOException {
+        String mine = readDownloaded(downloaded(), path);
+        if (mine != null) return mine;
         try (InputStream in = BookContent.class.getResourceAsStream(path)) {
             if (in != null) return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
@@ -41,7 +53,7 @@ final class BookContent {
 
     /** So o SRD neste computador? (sem conteudo no programa e sem copia guardada) */
     static boolean srdOnly() {
-        return BookContent.class.getResource("/seed/compendio.json") == null
+        return !hasDownloaded() && BookContent.class.getResource("/seed/compendio.json") == null
                 && !Files.isRegularFile(folder().resolve("compendio.json"));
     }
 
@@ -63,6 +75,16 @@ final class BookContent {
             // cai no aviso abaixo
         }
         return "Créditos: https://www.dndbeyond.com/srd";
+    }
+
+    /** O arquivo no conteudo montado (o bestiario la tem outro nome); null = nao tem. */
+    static String readDownloaded(Path folder, String path) throws IOException {
+        if (!path.startsWith("/seed/") || !Files.isRegularFile(folder.resolve("compendio.json"))) return null;
+        String rel = path.substring("/seed/".length());
+        if (rel.equals("bestiary-xmm.json")) rel = "bestiario.json";
+        Path file = folder.resolve(rel).normalize();
+        if (!file.startsWith(folder) || !Files.isRegularFile(file)) return null;
+        return Files.readString(file, StandardCharsets.UTF_8);
     }
 
     static String readCopy(Path folder, String path) throws IOException {

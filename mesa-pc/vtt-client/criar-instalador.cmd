@@ -77,6 +77,9 @@ echo [1/3] Compilando o Customizr...
 rem apaga o que sobrou da montagem anterior: o conteudo de uma versao nunca passa pra outra
 if exist "target\classes\seed" rmdir /s /q "target\classes\seed"
 if exist "target\classes\srd" rmdir /s /q "target\classes\srd"
+rem o "Baixar do 5etools" so existe na completa: o compilado de uma montagem anterior nao pode sobrar na publica
+if exist "target\classes\com\vttcaseiro\fivetools" rmdir /s /q "target\classes\com\vttcaseiro\fivetools"
+if exist "target\classes\com\vttcaseiro\fivetools" goto failed
 if exist "target\customizr.jar" del /q "target\customizr.jar"
 if exist "target\classes\seed" goto failed
 if exist "target\customizr.jar" goto failed
@@ -110,6 +113,11 @@ if defined PUBLICO (
     findstr /b /c:"seed/" "target\lista-publico.txt" >nul
     if not errorlevel 1 (
         echo [ERRO] Conteudo dos livros dentro da versao publica: nada foi criado.
+        goto failed
+    )
+    findstr /b /c:"com/vttcaseiro/fivetools/" "target\lista-publico.txt" >nul
+    if not errorlevel 1 (
+        echo [ERRO] O "Baixar do 5etools" ficou dentro da versao publica: nada foi criado.
         goto failed
     )
 )

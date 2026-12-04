@@ -4811,7 +4811,8 @@ public class Main extends Application {
         compendium.setPadding(new Insets(12));
         boolean srdOnly = BookContent.srdOnly();
         compendium.getChildren().add(sectionLabel(srdOnly ? "Conteúdo pronto (SRD 5.2.1)" : "Conteúdo pronto (D&D 2024)"));
-        Button seedButton = new Button("Carregar conteúdo " + (srdOnly ? "do SRD 5.2.1" : "2024 pronto")
+        Button seedButton = new Button("Carregar conteúdo " + (srdOnly ? "do SRD 5.2.1"
+                : BookContent.hasDownloaded() ? "pronto dos livros escolhidos" : "2024 pronto")
                 + " (magias, talentos, espécies, antecedentes, itens + monstros)");
         seedButton.getStyleClass().add("button-primary");
         seedButton.setWrapText(true);
@@ -4819,7 +4820,25 @@ public class Main extends Application {
         Button creditsButton = new Button("Créditos e licença do SRD");
         creditsButton.getStyleClass().add("button-flat");
         creditsButton.setOnAction(e -> showCredits());
-        compendium.getChildren().addAll(seedButton, creditsButton, divider());
+        compendium.getChildren().addAll(seedButton, creditsButton);
+        java.lang.reflect.Method fiveTools = fiveToolsDialog();
+        if (fiveTools != null) { // so na versao completa: a publica vem sem o pacote
+            Button fiveToolsButton = new Button("Baixar do 5etools (escolher os livros oficiais)...");
+            fiveToolsButton.setWrapText(true);
+            fiveToolsButton.setOnAction(e -> {
+                try {
+                    fiveTools.invoke(null, stage, BookContent.downloaded(), (Runnable) () -> {
+                        seedButton.setText("Carregar conteúdo pronto dos livros escolhidos"
+                                + " (magias, talentos, espécies, antecedentes, itens + monstros)");
+                        onLoadSeedContent();
+                    });
+                } catch (ReflectiveOperationException ex) {
+                    showError("Não deu pra abrir o download do 5etools: " + ex.getMessage());
+                }
+            });
+            compendium.getChildren().add(fiveToolsButton);
+        }
+        compendium.getChildren().add(divider());
 
         compendium.getChildren().add(sectionLabel("Importar do 5etools"));
         Button importClassesButton = new Button("Importar classes (class-*.json)...");
@@ -9578,6 +9597,19 @@ public class Main extends Application {
                     + ")."));
         } catch (IOException | RuntimeException ex) {
             showError("Não foi possível carregar o conteúdo pronto: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * A janela "Baixar do 5etools" ({@code com.vttcaseiro.fivetools}), achada pelo nome: o instalador publico e
+     * montado sem esse pacote (ver o perfil "publico" no pom.xml). Null = esta versao nao tem.
+     */
+    static java.lang.reflect.Method fiveToolsDialog() {
+        try {
+            return Class.forName("com.vttcaseiro.fivetools.FiveToolsDialog")
+                    .getMethod("show", Stage.class, java.nio.file.Path.class, Runnable.class);
+        } catch (ReflectiveOperationException | LinkageError ex) {
+            return null;
         }
     }
 

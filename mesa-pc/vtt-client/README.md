@@ -1309,6 +1309,28 @@ ficha de monstro, a Party (com o inventario compartilhado) e troca de
 mapa/cena entre todos os conectados -- incluindo quem entra DEPOIS de
 algo ja ter sido sincronizado. Ver `HANDOFF.md`.
 
+## Baixar do 5etools (só na versão completa)
+
+Fichas > **"Abrir compêndio..."** > **"Baixar do 5etools (escolher os livros oficiais)..."**. Baixa o zip do espelho do
+código do 5etools no GitHub (`5etools-mirror-3/5etools-src`, uns 50 MB; guardado em `~/.vttcaseiro/5etools/` pra escolher
+outros livros sem baixar de novo) ou usa uma pasta `data` do 5etools que você já tenha. Aí você marca os livros e o
+programa monta o conteúdo pronto em `~/.vttcaseiro/conteudo-5etools/` (`compendio.json`, `bestiario.json` e
+`classes/`, o mesmo formato do que vem dentro da versão completa) e já carrega na mesa aberta. Nas outras mesas, use
+"Carregar conteúdo pronto".
+
+- **Só oficiais:** os livros e aventuras da lista do próprio 5etools (`books.json` e `adventures.json`: Wizards e
+  parceiros do D&D Beyond), sem Unearthed Arcana nem World of Warcraft. Começam marcados os de 2024 (XPHB, XDMG, XMM).
+- **Cópias montadas:** muita entrada do 5etools é uma cópia (`_copy`) de outra com mudanças (monstros, itens, as
+  subclasses de 2014 nas classes de 2024). `fivetools/FiveToolsCopies` monta elas inteiras antes dos importadores, a
+  mesma lógica do servidor do site. Com o zip de 01/12: 2024 = 391 magias, 811 itens, 520 monstros e 48 subclasses;
+  todos os oficiais = 969 magias, 2739 itens, 4419 monstros e 324 subclasses, nenhum monstro sem PV e nenhuma subclasse
+  sem habilidade (`FiveToolsRealZipTest`, roda com `-Dvtt.5etools.zip=caminho`).
+- **Nada some:** a pasta nova só troca a anterior no fim; se algo der errado, a anterior fica. Na mesa, o que já existe
+  não é trocado. "Voltar ao conteúdo que veio com o programa" apaga a pasta montada.
+- **Fora da versão pública:** o pacote `com.vttcaseiro.fivetools` não é compilado no perfil `publico` (pom.xml), e o
+  `criar-instalador.cmd /publico` apaga o compilado antigo e para se achar o pacote dentro do programa. O `Main` acha a
+  janela pelo nome; sem ela, o botão não aparece.
+
 ## Imagens dos monstros do 5etools (por link)
 
 Botão direito num monstro (Fichas > Monstros e PdMs): **"Imagem do 5etools (por link)..."** baixa o token (ou a

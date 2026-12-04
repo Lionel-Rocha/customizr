@@ -77,6 +77,21 @@
                         </excludes>
                     </resource>
                 </resources>
+                <plugins>
+                    <!-- nem o "Baixar do 5etools" (com.vttcaseiro.fivetools): ele baixa conteudo dos livros -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <excludes>
+                                <exclude>com/vttcaseiro/fivetools/**</exclude>
+                            </excludes>
+                            <testExcludes>
+                                <testExclude>com/vttcaseiro/fivetools/**</testExclude>
+                            </testExcludes>
+                        </configuration>
+                    </plugin>
+                </plugins>
             </build>
         </profile>
     </profiles>

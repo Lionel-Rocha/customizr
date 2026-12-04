@@ -179,4 +179,26 @@ class UpdaterTest {
         assertThrows(IOException.class, () -> BookContent.readCopy(folder, "/seed/nada.json"));
         assertThrows(IOException.class, () -> BookContent.readCopy(folder, "/seed/../com.jar"));
     }
+
+    @Test
+    void contentBuiltFromTheFiveToolsComesFirst(@TempDir Path dir) throws IOException {
+        Path folder = dir.resolve("conteudo-5etools");
+        Files.createDirectories(folder.resolve("classes"));
+        assertNull(BookContent.readDownloaded(folder, "/seed/compendio.json"), "sem pasta montada");
+        Files.writeString(folder.resolve("compendio.json"), "[]");
+        Files.writeString(folder.resolve("bestiario.json"), "{\"monster\":[]}");
+        Files.writeString(folder.resolve("classes").resolve("index.json"), "{}");
+        Files.writeString(dir.resolve("fora.json"), "x");
+        assertEquals("[]", BookContent.readDownloaded(folder, "/seed/compendio.json"));
+        assertEquals("{\"monster\":[]}", BookContent.readDownloaded(folder, "/seed/bestiary-xmm.json"), "o bestiario tem outro nome");
+        assertEquals("{}", BookContent.readDownloaded(folder, "/seed/classes/index.json"));
+        assertNull(BookContent.readDownloaded(folder, "/seed/classes/class-x.json"), "o que nao tem vem do programa");
+        assertNull(BookContent.readDownloaded(folder, "/seed/../fora.json"));
+        assertNull(BookContent.readDownloaded(folder, "/srd/compendio.json"));
+    }
+
+    @Test
+    void theDownloadButtonOnlyExistsWhenThePackageIsThere() {
+        assertNotNull(Main.fiveToolsDialog(), "a versao completa (e os testes) tem o pacote; a publica e montada sem");
+    }
 }
