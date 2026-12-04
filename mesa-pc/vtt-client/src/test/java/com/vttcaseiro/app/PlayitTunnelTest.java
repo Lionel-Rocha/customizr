@@ -27,7 +27,7 @@ class PlayitTunnelTest {
         GameServer server = new GameServer(0, new SceneModel());
         server.start();
         try {
-            assertNull(Main.testTunnel("127.0.0.1", server.getPort()), "a mesa respondeu");
+            assertNull(NetworkActions.testTunnel("127.0.0.1", server.getPort()), "a mesa respondeu");
         } finally {
             server.stop();
         }
@@ -35,9 +35,9 @@ class PlayitTunnelTest {
         try (ServerSocket s = new ServerSocket(0)) {
             closed = s.getLocalPort();
         }
-        String problem = Main.testTunnel("127.0.0.1", closed);
+        String problem = NetworkActions.testTunnel("127.0.0.1", closed);
         assertNotNull(problem);
         assertTrue(problem.contains("55055"), problem);
-        assertTrue(Main.testTunnel("nao-existe.invalid", 1234).contains("não encontrado"));
+        assertTrue(NetworkActions.testTunnel("nao-existe.invalid", 1234).contains("não encontrado"));
     }
 }

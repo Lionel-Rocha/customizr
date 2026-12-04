@@ -74,7 +74,7 @@ class LayoutUiTest {
     }
 
     private static Object field(Object o, String name) throws ReflectiveOperationException {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
     }
@@ -266,7 +266,7 @@ class LayoutUiTest {
                 assertEquals(Main.playerColor("Ana"), Main.playerColor("ana"), "mesma cor sempre pro mesmo nome");
 
                 // fila de turnos: aparece com o combate, o da vez primeiro e maior
-                HBox queue = (HBox) field(main, "turnQueue");
+                HBox queue = (HBox) field(main.initiative, "turnQueue");
                 assertFalse(queue.isVisible(), "sem combate: sem fila");
                 normal.setX(300);
                 normal.setY(210);

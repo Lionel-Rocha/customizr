@@ -68,7 +68,7 @@ class ReactionsUiTest {
     }
 
     private static Object field(Object o, String name) throws ReflectiveOperationException {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
     }
@@ -121,7 +121,7 @@ class ReactionsUiTest {
                 enc.setGroupMonsters(true);
                 TableService table = (TableService) field(main, "table");
                 table.startEncounter();
-                HBox queue = (HBox) field(main, "turnQueue");
+                HBox queue = (HBox) field(main.initiative, "turnQueue");
                 assertNotNull(reaction(queue, "Reações: 2/2"), "o grupo mostra quantas sobram");
 
                 click(reaction(queue, "Reação livre"));

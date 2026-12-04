@@ -63,7 +63,7 @@ class TurnClockUiTest {
     }
 
     private static Object field(Object o, String name) throws ReflectiveOperationException {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
     }
@@ -109,14 +109,14 @@ class TurnClockUiTest {
                 scenes.addToken(b);
                 TableService table = (TableService) field(main, "table");
                 table.startEncounter();
-                HBox queue = (HBox) field(main, "turnQueue");
-                Label clock = (Label) field(main, "turnClock");
+                HBox queue = (HBox) field(main.initiative, "turnQueue");
+                Label clock = (Label) field(main.initiative, "turnClock");
                 assertFalse(queue.getChildren().contains(clock), "sem tempo escolhido, sem relogio");
 
                 table.setTurnTimer(60);
                 assertTrue(queue.getChildren().contains(clock), "relogio na fila de turnos");
                 assertEquals("1:00", clock.getText());
-                Label panel = (Label) field(main, "turnClockPanel");
+                Label panel = (Label) field(main.initiative, "turnClockPanel");
                 assertTrue(panel.isVisible());
                 assertEquals("1:00", panel.getText());
 
@@ -141,7 +141,7 @@ class TurnClockUiTest {
                 table.setTurnTimer(0);
                 assertFalse(queue.getChildren().contains(clock), "desligou: some");
                 assertFalse(panel.isVisible());
-                assertTrue(main.handoutRecipientChoices(null).isEmpty(), "offline: ninguem pra escolher");
+                assertTrue(main.journalUi.handoutRecipientChoices(null).isEmpty(), "offline: ninguem pra escolher");
                 stage.close();
             } catch (ReflectiveOperationException | java.io.IOException ex) {
                 throw new RuntimeException(ex);

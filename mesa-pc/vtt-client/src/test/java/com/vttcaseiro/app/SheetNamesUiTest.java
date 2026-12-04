@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Listas de Fichas e Monstros mostram o nome de verdade (o arquivo perde acento e virgula: "Drag_o"). */
 class SheetNamesUiTest {
     static Object field(Object o, String name) throws ReflectiveOperationException {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
     }

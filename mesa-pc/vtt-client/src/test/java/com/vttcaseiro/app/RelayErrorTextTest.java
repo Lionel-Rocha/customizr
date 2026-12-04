@@ -17,11 +17,11 @@ class RelayErrorTextTest {
         }
         Exception real = assertThrows(Exception.class, () ->
                 new com.vttcaseiro.relay.RelayHostLink("127.0.0.1", port, "ABC-123", "segredo", (sock, id) -> { }, null, m -> { }).start());
-        String text = Main.relayErrorText("127.0.0.1", port, real);
+        String text = NetworkActions.relayErrorText("127.0.0.1", port, real);
         assertTrue(text.contains("Não tem ponte rodando"), text);
         assertTrue(text.contains("Customizr-Ponte"), text);
         assertTrue(text.contains("este próprio computador"), "endereco local ganha a dica extra");
-        assertTrue(Main.relayErrorText("meuservidor.com", 55070, new java.net.UnknownHostException("x"))
+        assertTrue(NetworkActions.relayErrorText("meuservidor.com", 55070, new java.net.UnknownHostException("x"))
                 .contains("não encontrado"));
     }
 }

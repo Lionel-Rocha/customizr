@@ -1542,7 +1542,20 @@ com.vttcaseiro.app         -> Main (orquestrador fino -- monta a tela e
                                linha do chat, com tipo pra colorir),
                                AppSettings (lembra a pasta de mesas --
                                testado de verdade), Log (log central,
-                               java.util.logging)
+                               java.util.logging). Partes grandes da tela
+                               ficam em classes proprias que o Main cria e
+                               que o enxergam pelo campo `ui`:
+                               GmTools (tabelas, baralhos, encontro),
+                               NetworkActions (hospedar, entrar, ponte,
+                               backups), InitiativePanel (fila de turnos,
+                               relogio, iniciativa), PartyActions (grupo,
+                               XP, moedas), SheetFiles (cofre, renomear,
+                               apagar fichas e monstros), QuickNpc,
+                               SoundTools, AzgaarWorlds, JournalAndNotes
+                               (diario, anotacoes, folhetos, macros),
+                               SheetTemplates (fichas em PDF, modulos) e
+                               UpdateUi (versao nova). Funcao nova de uma
+                               dessas areas vai na classe dela, nao no Main.
 ```
 
 ## Visual

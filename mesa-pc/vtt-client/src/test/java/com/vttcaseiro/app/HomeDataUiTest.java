@@ -80,13 +80,13 @@ class HomeDataUiTest {
 
     @SuppressWarnings("unchecked")
     private static <T> T field(Object o, String name) throws Exception {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return (T) f.get(o);
     }
 
     private static Object call(Object o, String name, Class<?>[] types, Object... args) throws Exception {
-        Method m = Main.class.getDeclaredMethod(name, types);
+        Method m = o.getClass().getDeclaredMethod(name, types);
         m.setAccessible(true);
         return m.invoke(o, args);
     }
@@ -116,7 +116,7 @@ class HomeDataUiTest {
     }
 
     private static void connect(Main main, int port, boolean asGm) throws Exception {
-        fx(() -> call(main, "onConnect", new Class[]{String.class, String.class, String.class, String.class, boolean.class,
+        fx(() -> call(main.network, "onConnect", new Class[]{String.class, String.class, String.class, String.class, boolean.class,
                 String.class}, "Ana", "127.0.0.1", String.valueOf(port), "", asGm, ""));
     }
 
@@ -218,7 +218,7 @@ class HomeDataUiTest {
             assertFalse(ns.isGm());
 
             fx(() -> {
-                call(main, "savePartyAndSync", new Class[]{String.class}, "item no baú");
+                call(main.partyUi, "savePartyAndSync", new Class[]{String.class}, "item no baú");
                 call(main, "pushCampaign", new Class[]{});
                 scenes.moveToken(scenes.getScene().getTokens().get(0).getId(), 50, 50);
                 return call(main, "leaveTable", new Class[]{});
@@ -262,7 +262,7 @@ class HomeDataUiTest {
             NetworkService ns = field(main, "networkService");
             connect(main, server.getPort(), true);
             waitFor(() -> ns.isConnected() && ns.isGm() && tokens(scenes.getScene()).equals(List.of("DELE")), "segundo mestre");
-            waitFor(() -> !((boolean) field(main, "connecting")), "terminou de entrar");
+            waitFor(() -> !((boolean) field(main.network, "connecting")), "terminou de entrar");
             // o dono ainda nao mandou a campanha dele: a minha nao pode ir no lugar, nem se eu mexer
             fx(() -> call(main, "pushCampaign", new Class[]{}));
             Thread.sleep(500);
@@ -292,7 +292,7 @@ class HomeDataUiTest {
             fx(() -> openScene(main, "Taverna"));
             connect(main, server.getPort(), false);
             waitFor(() -> tokens(scenes.getScene()).equals(List.of("DELE"))
-                    && !((boolean) field(main, "connecting")), "entrou");
+                    && !((boolean) field(main.network, "connecting")), "entrou");
             server.stop(); // a internet caiu
             waitFor(ns::isReconnecting, "tentando voltar");
             assertFalse(ns.isGm(), "nao vira mestre enquanto tenta voltar");

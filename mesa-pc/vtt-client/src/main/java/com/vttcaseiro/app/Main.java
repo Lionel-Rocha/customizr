@@ -100,30 +100,41 @@ import java.util.Optional;
  * ver HANDOFF.md pra saber exatamente o que rodou e o que so foi revisado.
  */
 public class Main extends Application {
+    final UpdateUi updateUi = new UpdateUi(this);
+    final SheetTemplates templatesUi = new SheetTemplates(this);
+    final JournalAndNotes journalUi = new JournalAndNotes(this);
+    final AzgaarWorlds azgaarUi = new AzgaarWorlds(this);
+    final SoundTools soundUi = new SoundTools(this);
+    final QuickNpc quickNpc = new QuickNpc(this);
+    final SheetFiles sheetFiles = new SheetFiles(this);
+    final PartyActions partyUi = new PartyActions(this);
+    final InitiativePanel initiative = new InitiativePanel(this);
+    final NetworkActions network = new NetworkActions(this);
+    final GmTools gmTools = new GmTools(this);
 
-    private Stage stage;
-    private MesaRepository mesaRepository;
-    private MesaService mesaService;
-    private CharacterService characterService;
-    private MobService mobService;
+    Stage stage;
+    MesaRepository mesaRepository;
+    MesaService mesaService;
+    CharacterService characterService;
+    MobService mobService;
     private MobImportService mobImportService;
-    private PartyService partyService;
-    private ImageAssetService imageAssetService;
+    PartyService partyService;
+    ImageAssetService imageAssetService;
     private CompendiumService compendiumService;
     private CompendiumImportService compendiumImportService;
-    private SceneService sceneService;
+    SceneService sceneService;
     private ClassImportService classImportService;
     /** Regras da mesa (token, ficha ligada, combate) -- ver TableService. */
-    private TableService table;
+    TableService table;
     /** Desfazer (Ctrl+Z) das acoes no mapa feitas nesta maquina. */
     private final com.vttcaseiro.service.UndoService undo = new com.vttcaseiro.service.UndoService();
     /** true enquanto um desfazer esta sendo aplicado (nao grava ele mesmo). */
     private boolean undoing;
-    private final NetworkService networkService = new NetworkService();
+    final NetworkService networkService = new NetworkService();
 
-    private MapView mapView;
+    MapView mapView;
     private BorderPane root;
-    private final ObservableList<LogEntry> logEntries = FXCollections.observableArrayList();
+    final ObservableList<LogEntry> logEntries = FXCollections.observableArrayList();
     private ListView<LogEntry> chatListView;
     /** Imagens do chat ja abertas (id do asset -> imagem). */
     /** Imagens do chat ja abertas: so as 8 ultimas (cada uma pode ter ate 2048x2048, uns 16 MB). */
@@ -140,16 +151,16 @@ public class Main extends Application {
     /** Atualiza os campos de tamanho do mapa (cena trocada, grade mudou). */
     private Runnable mapSizeRefresh = () -> { };
     private ListView<String> characterListView;
-    private ListView<String> mobListView;
-    private ListView<String> partyMemberListView;
-    private ListView<InventoryItem> partyInventoryListView;
-    private ListView<TokenModel> initiativeListView;
+    ListView<String> mobListView;
+    ListView<String> partyMemberListView;
+    ListView<InventoryItem> partyInventoryListView;
+    ListView<TokenModel> initiativeListView;
     /** Quem esta no turno agora (null = nenhuma rodada em andamento). E o
      * TokenModel em si, NAO um indice -- um indice ficaria invalido toda
      * vez que a lista reordena (ex.: editar a iniciativa de QUALQUER
      * token chama refreshInitiativeList, que reordena tudo; um indice
      * fixo passaria a apontar pro token errado depois disso). */
-    private Label roundLabel;
+    Label roundLabel;
     /** Ferramenta de neblina ativa: null, true (revelar) ou false (cobrir). */
     private Boolean fogToolMode;
     /** Mestre: confirmar cada pedido de dano/cura/salvaguarda/efeito dos jogadores. */
@@ -170,24 +181,24 @@ public class Main extends Application {
         return player + ": " + what + " em " + String.join(", ", names)
                 + (r.getLabel() != null && !"effect".equals(r.getKind()) ? " (" + r.getLabel() + ")" : "");
     }
-    private com.vttcaseiro.library.MacroStore macroStore;
-    private com.vttcaseiro.library.HandoutStore handoutStore;
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.RandomTable> tableStore;
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.CardDeck> deckStore;
+    com.vttcaseiro.library.MacroStore macroStore;
+    com.vttcaseiro.library.HandoutStore handoutStore;
+    com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.RandomTable> tableStore;
+    com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.CardDeck> deckStore;
     private com.vttcaseiro.library.JsonListStore<String> sceneQueueStore;
-    private com.vttcaseiro.library.AudioAssetStore audioStore;
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.SoundEntry> soundIndex;
+    com.vttcaseiro.library.AudioAssetStore audioStore;
+    com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.SoundEntry> soundIndex;
     /** Anotacoes so minhas (ficam nesta maquina) e as do grupo (o mestre guarda pra mandar de novo na proxima sessao). */
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.Handout> myNotesStore;
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.Handout> groupNotesStore;
-    private final java.util.Map<String, com.vttcaseiro.model.Handout> groupNotes = new java.util.LinkedHashMap<>();
-    private final ObservableList<com.vttcaseiro.model.Handout> playerNoteItems = FXCollections.observableArrayList();
-    private ListView<com.vttcaseiro.model.Handout> playerNotesList;
-    private Label playerNoteViewer;
-    private final SoundPlayer soundPlayer = new SoundPlayer();
+    com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.Handout> myNotesStore;
+    com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.Handout> groupNotesStore;
+    final java.util.Map<String, com.vttcaseiro.model.Handout> groupNotes = new java.util.LinkedHashMap<>();
+    final ObservableList<com.vttcaseiro.model.Handout> playerNoteItems = FXCollections.observableArrayList();
+    ListView<com.vttcaseiro.model.Handout> playerNotesList;
+    Label playerNoteViewer;
+    final SoundPlayer soundPlayer = new SoundPlayer();
     private com.vttcaseiro.view.DiceAnimator diceAnimator;
     /** Nome do arquivo da cena aberta (pra "próxima cena" da fila). */
-    private String currentMapName;
+    String currentMapName;
     /** Area do mapa atual (o cartao do pin e o "Voltar" ficam por cima dela). */
     private StackPane mapStack;
     /** Rolagem de ataque -> como rolar o dano dela (botao "Rolar dano" no cartao do chat). */
@@ -227,32 +238,32 @@ public class Main extends Application {
     private javafx.scene.Node pinCard;
     /** Cenas por onde o mestre passou clicando em pins (pro botao "Voltar"). */
     private final java.util.Deque<String> sceneTrail = new java.util.ArrayDeque<>();
-    private Label currentSceneLabel;
+    Label currentSceneLabel;
     /** Ferramentas do mapa na ordem dos atalhos 1..9; e o "desliga tudo" (Esc/0). */
     private List<ToggleButton> toolHotkeys = List.of();
     private Runnable toolsOff = () -> { };
     /** Mestre: o diario inteiro (arquivo). Jogador: so o que o mestre revelou. */
-    private final ObservableList<com.vttcaseiro.model.Handout> journalItems = FXCollections.observableArrayList();
-    private final java.util.Map<String, com.vttcaseiro.model.Handout> receivedHandouts = new java.util.LinkedHashMap<>();
-    private ListView<com.vttcaseiro.model.Handout> journalList;
-    private VBox journalViewer;
-    private List<javafx.scene.Node> gmOnlyJournalControls = List.of();
-    private javafx.scene.layout.FlowPane macroRow;
+    final ObservableList<com.vttcaseiro.model.Handout> journalItems = FXCollections.observableArrayList();
+    final java.util.Map<String, com.vttcaseiro.model.Handout> receivedHandouts = new java.util.LinkedHashMap<>();
+    ListView<com.vttcaseiro.model.Handout> journalList;
+    VBox journalViewer;
+    List<javafx.scene.Node> gmOnlyJournalControls = List.of();
+    javafx.scene.layout.FlowPane macroRow;
     /** Lista de cenas em arvore (pastas do mestre). */
     private javafx.scene.control.TreeView<SceneEntry> mapListView;
     /** Uma linha da arvore: pasta (path = caminho dela) ou cena (path = pasta onde esta). */
     record SceneEntry(String name, String path, boolean folder) {
         @Override public String toString() { return name; }
     }
-    private com.vttcaseiro.library.SceneFolders sceneFolders;
+    com.vttcaseiro.library.SceneFolders sceneFolders;
     /** "Mostrar rapidinho": a cena pra onde o botao Voltar leva. */
-    private String sceneToReturnTo;
+    String sceneToReturnTo;
     private Button returnSceneButton;
     private Label classCountLabel;
     private Label compendiumCountLabel;
-    private Label mobCountLabel;
+    Label mobCountLabel;
     private ListView<CompendiumEntry> compendiumSearchListView;
-    private CharacterSheet lastOpenedCharacter;
+    CharacterSheet lastOpenedCharacter;
     /** Salvamento automatico da cena: 2 s depois da ultima mudanca. */
     private final javafx.animation.PauseTransition sceneAutosave =
             new javafx.animation.PauseTransition(javafx.util.Duration.seconds(2));
@@ -260,13 +271,13 @@ public class Main extends Application {
      * gravar a ANTIGA antes -- nao a nova). */
     private SceneModel pendingSceneSave;
     /** Backup automatico da mesa (zip em backups/) a cada tanto tempo, numa thread so dele. */
-    private javafx.animation.Timeline autoBackupTimer;
-    private final java.util.concurrent.ExecutorService backupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+    javafx.animation.Timeline autoBackupTimer;
+    final java.util.concurrent.ExecutorService backupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "backup-automatico");
         t.setDaemon(true);
         return t;
     });
-    private Label backupStatus;
+    Label backupStatus;
     static final int[] BACKUP_MINUTES = {0, 5, 10, 15, 30, 60};
     private Label sceneSaveStatus;
     /** Layout: barra lateral de navegacao | painel aberto | mapa | chat. */
@@ -283,7 +294,7 @@ public class Main extends Application {
     /** Janelas de ficha abertas agora, por id da ficha -- abrir de novo so
      * traz a janela pra frente, e mudancas de fora (dano no token, ficha
      * vinda da rede) atualizam a janela certa. */
-    private final java.util.Map<String, CharacterSheetView> openSheetViews = new java.util.HashMap<>();
+    final java.util.Map<String, CharacterSheetView> openSheetViews = new java.util.HashMap<>();
 
     @Override
     public void start(Stage stage) {
@@ -314,7 +325,7 @@ public class Main extends Application {
         onMesaChosen(mesa);
         networkService.connectThroughRelay(req.relayCode());
         networkService.setJoinAsSpectator(req.spectator());
-        onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
+        network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
     }
 
     private void onMesaChosen(MesaRepository mesa) {
@@ -348,7 +359,7 @@ public class Main extends Application {
         this.table.setMobLookup(id -> mobService.findById(id).orElse(null));
         this.macroStore = new com.vttcaseiro.library.MacroStore(mesa.getRoot());
         this.handoutStore = new com.vttcaseiro.library.HandoutStore(mesa.getRoot());
-        this.templateStore = new com.vttcaseiro.library.TemplateStore(mesa.getRoot());
+        templatesUi.templateStore = new com.vttcaseiro.library.TemplateStore(mesa.getRoot());
         this.tableStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "tabelas.json",
                 new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.RandomTable>>() { }.getType());
         if (!tableStore.exists()) tableStore.save(new java.util.ArrayList<>(com.vttcaseiro.model.RandomTable.samples()));
@@ -373,8 +384,8 @@ public class Main extends Application {
         buildMainScene();
         // copia de como a mesa estava antes desta sessao (os testes automaticos desligam: eles apagam a pasta logo em
         // seguida, e o backup ainda escrevendo nela fazia o teste falhar de vez em quando)
-        if (!Boolean.getBoolean("vtt.semBackupDeAbertura")) runBackup("abertura", false);
-        restartAutoBackupTimer();
+        if (!Boolean.getBoolean("vtt.semBackupDeAbertura")) network.runBackup("abertura", false);
+        network.restartAutoBackupTimer();
     }
 
     private void buildMainScene() {
@@ -483,14 +494,14 @@ public class Main extends Application {
                 if (feetPerCellField != null) {
                     feetPerCellField.setText(formatFeet(newScene.getGrid().getFeetPerCell()));
                 }
-                refreshInitiativeList();
+                initiative.refreshInitiativeList();
             }
 
             @Override
             public void onTokenAdded(TokenModel token) {
                 refreshFloors();
                 mapView.rebuildTokens();
-                refreshInitiativeList();
+                initiative.refreshInitiativeList();
                 scheduleSceneAutosave();
                 scheduleAuras();
             }
@@ -507,7 +518,7 @@ public class Main extends Application {
             public void onTokenRemoved(TokenModel token) {
                 refreshFloors();
                 mapView.rebuildTokens();
-                refreshInitiativeList();
+                initiative.refreshInitiativeList();
                 scheduleSceneAutosave();
                 scheduleAuras();
             }
@@ -524,7 +535,7 @@ public class Main extends Application {
             public void onTokenUpdated(TokenModel token) {
                 refreshFloors();
                 mapView.rebuildTokens();
-                refreshInitiativeList();
+                initiative.refreshInitiativeList();
                 scheduleSceneAutosave();
                 watchForms(token);
             }
@@ -533,7 +544,7 @@ public class Main extends Application {
             public void onEncounterChanged() {
                 mapView.rebuildTokens();
                 followTurn();
-                refreshInitiativeList();
+                initiative.refreshInitiativeList();
                 scheduleSceneAutosave();
             }
 
@@ -715,13 +726,13 @@ public class Main extends Application {
     }
 
     /** Desfazer de cena (parede, desenho): o que fazer pra voltar. undo == null = entrada de token. */
-    private record UndoAction(String label, Runnable undo) {
+    record UndoAction(String label, Runnable undo) {
     }
 
     /** Ordem de TUDO que da pra desfazer (tokens e cena), a mais recente em cima. */
     private final java.util.ArrayDeque<UndoAction> undoOrder = new java.util.ArrayDeque<>();
 
-    private void pushUndo(UndoAction action) {
+    void pushUndo(UndoAction action) {
         if (undoing) return;
         undoOrder.push(action);
         while (undoOrder.size() > 200) undoOrder.removeLast();
@@ -809,7 +820,7 @@ public class Main extends Application {
     }
 
     /** false = tinha mudanca e nao deu pra gravar (ela continua esperando a proxima tentativa). */
-    private boolean flushSceneAutosave() {
+    boolean flushSceneAutosave() {
         sceneAutosave.stop();
         SceneModel scene = pendingSceneSave;
         pendingSceneSave = null;
@@ -842,7 +853,7 @@ public class Main extends Application {
     // ==================================================================
 
     /** O que o TableService precisa da tela/rede. */
-    private final TableService.Port tablePort = new TableService.Port() {
+    final TableService.Port tablePort = new TableService.Port() {
         @Override public boolean isConnected() { return networkService.isConnected(); }
         @Override public boolean isGm() { return networkService.isGm(); }
         @Override public boolean isSpectator() { return networkService.isSpectator(); }
@@ -885,7 +896,7 @@ public class Main extends Application {
     };
 
     /** Menu do token no mapa -> TableService. */
-    private final MapView.TokenActions tokenActions = new MapView.TokenActions() {
+    final MapView.TokenActions tokenActions = new MapView.TokenActions() {
         @Override
         public void viewAs(TokenModel token) {
             Main.this.viewAs(java.util.Set.of(token.getId()), token.getName());
@@ -1186,14 +1197,14 @@ public class Main extends Application {
 
     /** Ficha de monstro com rolagens. {@code token} (pode ser null, aberta
      * pela lista) da o nome e as condicoes que mudam as rolagens. */
-    private void openMobView(MobSheet mob, TokenModel token) {
+    void openMobView(MobSheet mob, TokenModel token) {
         if (networkService.isConnected() && !networkService.isGm() && mob.isHiddenFromPlayers()
                 && (token == null || !table.canControl(token))) {
             masterOnly("abre a ficha desse monstro");
             return;
         }
         if (mob.usesTemplate()) {
-            openTemplateMob(mob, token);
+            templatesUi.openTemplateMob(mob, token);
             return;
         }
         String name = token != null && token.getName() != null ? token.getName() : mob.getName();
@@ -1317,7 +1328,7 @@ public class Main extends Application {
     }
 
     /** Mensagem pro chat de todo mundo (ou so local, offline). */
-    private void announce(String text) {
+    void announce(String text) {
         if (networkService.isConnected()) {
             networkService.sendChat(text);
         } else {
@@ -1334,10 +1345,10 @@ public class Main extends Application {
     }
 
     /** Abre a janela da ficha (ou traz pra frente se ja estiver aberta). */
-    private void openSheetView(CharacterSheet sheet) {
+    void openSheetView(CharacterSheet sheet) {
         lastOpenedCharacter = sheet;
         if (sheet.usesTemplate()) {
-            openTemplateCharacter(sheet);
+            templatesUi.openTemplateCharacter(sheet);
             return;
         }
         CharacterSheetView existing = openSheetViews.get(sheet.getId());
@@ -1488,7 +1499,7 @@ public class Main extends Application {
         updateButton.getStyleClass().add("button-primary");
         updateButton.setVisible(false);
         updateButton.setManaged(false);
-        checkForUpdate(updateButton);
+        updateUi.checkForUpdate(updateButton);
         Button searchButton = new Button("Procurar", com.vttcaseiro.view.Icons.icon("search", 14));
         searchButton.getStyleClass().add("button-flat");
         searchButton.setTooltip(new Tooltip("Procura em tudo: fichas, monstros, cenas, lugares do mapa, Diário, Campanha e "
@@ -1662,8 +1673,8 @@ public class Main extends Application {
 
     void refreshConnectionButton() {
         if (connectionButton == null) return;
-        boolean online = networkService.isConnected() && !connecting;
-        boolean trying = connecting || networkService.isReconnecting();
+        boolean online = networkService.isConnected() && !network.connecting;
+        boolean trying = network.connecting || networkService.isReconnecting();
         boolean hosting = networkService.getHostPort() > 0;
         connectionButton.setText(trying ? "Cancelar" : !online ? "Conectar" : hosting ? "Fechar mesa" : "Desconectar");
         connectionButton.setTooltip(new Tooltip(trying ? "Para de tentar conectar"
@@ -1672,9 +1683,9 @@ public class Main extends Application {
     }
 
     private void onConnectionButton() {
-        if (connecting || networkService.isReconnecting()) {
-            connecting = false;
-            connectAttempt++; // o resultado da tentativa cancelada nao interessa mais
+        if (network.connecting || networkService.isReconnecting()) {
+            network.connecting = false;
+            network.connectAttempt++; // o resultado da tentativa cancelada nao interessa mais
             networkService.disconnect();
             backHome();
             reconnectBanner.setVisible(false);
@@ -1708,7 +1719,7 @@ public class Main extends Application {
     // ---------------- na mesa de outra pessoa
 
     /** Estou na mesa de outra pessoa (conectado ou tentando voltar): campanha, grupo e cena na tela sao dela. */
-    private boolean visiting;
+    boolean visiting;
     /** A campanha que esta na tela ja e a que veio da mesa. */
     private boolean campaignFromTable;
     /** O que estava aberto aqui antes de entrar, pra devolver na saida. */
@@ -1716,10 +1727,10 @@ public class Main extends Application {
     private String homeMapName;
     private String homeGroupMapName;
     /** Quem recebe as mensagens da conexao de agora. */
-    private AppGameListener tableListener;
+    AppGameListener tableListener;
 
     /** Da pra gravar cena, grupo e campanha nesta pasta? (na mesa de outra pessoa, so se a pasta for a copia dela) */
-    private boolean savesHere() {
+    boolean savesHere() {
         return !visiting || inOnlineFolder();
     }
 
@@ -1740,12 +1751,12 @@ public class Main extends Application {
         refreshProgress();
         if (!inOnlineFolder()) {
             groupNotes.clear(); // as minhas continuam no arquivo; aqui ficam so as da mesa
-            refreshPlayerNotes();
+            journalUi.refreshPlayerNotes();
         }
     }
 
     /** Saiu da mesa de outra pessoa: volta o que estava aberto aqui. */
-    private void backHome() {
+    void backHome() {
         if (tableListener != null && tableListener.guest) tableListener.left = true; // o que ainda chegar dela nao vale
         tableListener = null;
         if (!visiting) return;
@@ -1765,10 +1776,10 @@ public class Main extends Application {
         groupNotes.clear();
         for (com.vttcaseiro.model.Handout h : groupNotesStore.load()) groupNotes.put(h.getId(), h);
         receivedHandouts.clear();
-        refreshPlayerNotes();
-        refreshJournal();
-        refreshPartyMemberList();
-        refreshPartyInventoryList();
+        journalUi.refreshPlayerNotes();
+        journalUi.refreshJournal();
+        partyUi.refreshPartyMemberList();
+        partyUi.refreshPartyInventoryList();
         refreshPartyName.run();
         currentMapName = homeMapName;
         groupMapName = homeGroupMapName;
@@ -1784,7 +1795,7 @@ public class Main extends Application {
     }
 
     /** Grava o grupo, se ele for desta pasta. */
-    private void savePartyFile() throws IOException {
+    void savePartyFile() throws IOException {
         if (savesHere()) partyService.save();
     }
 
@@ -1813,7 +1824,7 @@ public class Main extends Application {
     private void openRouterPort(Label info) {
         int port = networkService.getHostPort();
         info.setText("Falando com o roteador...");
-        showNode(info, true);
+        initiative.showNode(info, true);
         Thread t = new Thread(() -> {
             String text;
             try {
@@ -1830,7 +1841,7 @@ public class Main extends Application {
             if (!stillOpen) routerPort.close(); // fechou a mesa enquanto o roteador respondia
             Platform.runLater(() -> {
                 info.setText(message);
-                showNode(info, stillOpen);
+                initiative.showNode(info, stillOpen);
                 if (stillOpen) logEntries.add(LogEntry.system(message));
             });
         }, "roteador-abre");
@@ -1875,12 +1886,12 @@ public class Main extends Application {
     }
 
     /** Ficha nova (criada, importada ou duplicada): na mesa online, vai na hora pro mestre. */
-    private void shareNewSheet(CharacterSheet sheet) {
+    void shareNewSheet(CharacterSheet sheet) {
         if (networkService.isConnected() && !networkService.isSpectator()) networkService.sendCharacterSync(sheet);
     }
 
     /** Monstros sao do mestre. Na mesa online, jogador so abre os que o mestre mostrou (ou do token que controla). */
-    private boolean masterOnly(String what) {
+    boolean masterOnly(String what) {
         if (networkService.isGm()) return true;
         showError("Só o mestre " + what + ".");
         return false;
@@ -1996,252 +2007,6 @@ public class Main extends Application {
         }));
     }
 
-    // ---------------- aviso de versao nova
-
-    /** No maximo uma pergunta ao GitHub a cada 6 h (e so se a pessoa nao desligou o aviso). */
-    static final long UPDATE_CHECK_EVERY_MS = 6L * 60 * 60 * 1000;
-
-    private void checkForUpdate(Button button) {
-        Optional<String> myVersion = Updater.localVersion();
-        Thread keep = new Thread(() -> {
-            BookContent.keepCopy();
-            if (myVersion.isPresent()) Updater.cleanUp(Updater.folder());
-        }, "conteudo");
-        keep.setDaemon(true);
-        keep.start();
-        if (!AppSettings.getBool("atualizacao.avisar", true)) return;
-        String last = AppSettings.getString("atualizacao.ultima", "0");
-        long lastMs;
-        try {
-            lastMs = Long.parseLong(last);
-        } catch (NumberFormatException ex) {
-            lastMs = 0;
-        }
-        String known = AppSettings.getString("atualizacao.nova", "");
-        Optional<UpdateCheck.Version> mine = UpdateCheck.local();
-        if (mine.isEmpty()) return; // rodando do codigo: nao ha versao pra comparar
-        String release = AppSettings.getString("atualizacao.release", "");
-        if (myVersion.isPresent() && release.matches("1\\.0\\.\\d{1,9}")) {
-            // ja sabia de um instalador publicado: vale ele, e nao o ultimo commit
-            if (Updater.build(release) > Updater.build(myVersion.get())) showReleaseButton(button, myVersion.get(), release);
-        } else if (!known.isEmpty() && !known.startsWith(mine.get().commit())) {
-            // ja sabia de uma nova (de uma pergunta recente): mostra sem perguntar de novo
-            showUpdateButton(button, known);
-        }
-        if (System.currentTimeMillis() - lastMs < UPDATE_CHECK_EVERY_MS) return;
-        Thread t = new Thread(() -> {
-            // instalador publicado? so se nao houver nenhum vale o aviso de "tem mudanca nova no codigo"
-            Optional<Updater.Answer> answer = myVersion.isPresent() ? Updater.ask() : Optional.empty();
-            if (answer.isPresent() && answer.get().published()) {
-                String version = answer.get().newest().orElseThrow().version();
-                Platform.runLater(() -> {
-                    AppSettings.setString("atualizacao.ultima", String.valueOf(System.currentTimeMillis()));
-                    AppSettings.setString("atualizacao.nova", "");
-                    AppSettings.setString("atualizacao.release", version);
-                    if (Updater.newer(myVersion.get(), answer.get()).isPresent()) showReleaseButton(button, myVersion.get(), version);
-                });
-                return;
-            }
-            Optional<UpdateCheck.Version> newer = UpdateCheck.check();
-            Platform.runLater(() -> {
-                AppSettings.setString("atualizacao.ultima", String.valueOf(System.currentTimeMillis()));
-                if (newer.isPresent()) {
-                    String info = newer.get().commit() + "|" + newer.get().date() + "|" + newer.get().message();
-                    AppSettings.setString("atualizacao.nova", info);
-                    showUpdateButton(button, info);
-                } else {
-                    AppSettings.setString("atualizacao.nova", "");
-                }
-            });
-        }, "aviso-versao");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    /** Botao "Atualizar": ha um instalador publicado mais novo que este programa. */
-    private void showReleaseButton(Button button, String mine, String version) {
-        button.setText("Atualizar");
-        button.setTooltip(new Tooltip("Saiu o Customizr " + version + " (o seu é o " + mine + "): baixa e instala por aqui"));
-        button.setVisible(true);
-        button.setManaged(true);
-        button.setOnAction(e -> {
-            button.setDisable(true);
-            inBackground("Vendo a versão nova", () -> {
-                try {
-                    return Updater.ask().flatMap(a -> Updater.newer(mine, a));
-                } finally {
-                    Platform.runLater(() -> button.setDisable(false));
-                }
-            }, r -> {
-                if (r.isEmpty()) showError("Não deu pra ver a versão nova agora. Confira a internet e tente de novo.");
-                else updateDialog(mine, r.get());
-            });
-        });
-    }
-
-    /** O que muda, o download com a porcentagem e, com tudo conferido, a troca do programa. */
-    void updateDialog(String mine, Updater.Release release) {
-        Optional<java.nio.file.Path> exe = Updater.runningExe();
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Atualizar o Customizr");
-        d.setHeaderText("Customizr " + release.version() + " (o seu é o " + mine + ")");
-        javafx.scene.control.TextArea notes = new javafx.scene.control.TextArea(
-                release.notes().isBlank() ? "Sem notas nesta versão." : release.notes());
-        notes.setEditable(false);
-        notes.setWrapText(true);
-        notes.setPrefRowCount(8);
-        boolean online = networkService.isConnected();
-        boolean loose = exe.isPresent() && Updater.looseCopy();
-        Optional<String> blocked = exe.isPresent() && !loose ? Updater.blockedBy(exe.get()) : Optional.empty();
-        Label how = new Label("São " + Math.round(release.size() / 1048576.0) + " MB. Depois de baixar, o programa salva tudo, "
-                + "fecha, guarda uma cópia do programa, instala e abre de novo. Suas mesas (fora da pasta do Customizr), fichas e preferências continuam."
-                + (online ? "\n\nVocê está numa mesa online: atualizar agora desconecta você"
-                + (networkService.isGm() ? " (se a mesa está aberta neste computador, ela fecha pra todos)" : "")
-                + ". Todos precisam ficar na mesma versão." : "")
-                + (loose ? "\n\nEste Customizr é uma cópia montada numa pasta e não se atualiza sozinho. Monte de novo "
-                + "(\"git pull\" e \"criar-launcher.cmd\") ou use o Customizr instalado." : "")
-                + blocked.map(b -> "\n\nNÃO DÁ PRA ATUALIZAR AGORA. " + b).orElse("")
-                + (exe.isEmpty() ? "\n\nEste programa não está rodando pelo Customizr.exe: use \"Ver no GitHub\"." : ""));
-        how.setWrapText(true);
-        how.setMinHeight(Region.USE_PREF_SIZE);
-        javafx.scene.control.ProgressBar bar = new javafx.scene.control.ProgressBar(0);
-        bar.setMaxWidth(Double.MAX_VALUE);
-        Label status = new Label();
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        for (javafx.scene.Node n : List.of(bar, status)) {
-            n.setVisible(false);
-            n.setManaged(false);
-        }
-        CheckBox warn = new CheckBox("Avisar quando houver versão nova");
-        warn.setSelected(AppSettings.getBool("atualizacao.avisar", true));
-        warn.setOnAction(ev -> AppSettings.setBool("atualizacao.avisar", warn.isSelected()));
-        VBox box = new VBox(10, notes, how, bar, status, warn);
-        box.setPrefWidth(500);
-        d.getDialogPane().setContent(box);
-        javafx.scene.control.ButtonType install = new javafx.scene.control.ButtonType("Baixar e instalar",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        javafx.scene.control.ButtonType page = new javafx.scene.control.ButtonType("Ver no GitHub",
-                javafx.scene.control.ButtonBar.ButtonData.LEFT);
-        d.getDialogPane().getButtonTypes().addAll(page, install, javafx.scene.control.ButtonType.CANCEL);
-        javafx.scene.Node installButton = d.getDialogPane().lookupButton(install);
-        installButton.setDisable(exe.isEmpty() || loose || blocked.isPresent());
-        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
-        java.nio.file.Path[] ready = {null};
-        installButton.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
-            if (ready[0] != null) return; // baixado e conferido: deixa a janela fechar
-            ev.consume();
-            installButton.setDisable(true);
-            for (javafx.scene.Node n : List.of(bar, status)) {
-                n.setVisible(true);
-                n.setManaged(true);
-            }
-            d.getDialogPane().getScene().getWindow().sizeToScene();
-            status.setText("Baixando...");
-            java.util.concurrent.atomic.AtomicInteger shown = new java.util.concurrent.atomic.AtomicInteger(-1);
-            Thread t = new Thread(() -> {
-                try {
-                    java.nio.file.Path file = Updater.download(release, Updater.folder(), p -> {
-                        int percent = (int) (p * 100);
-                        if (shown.getAndSet(percent) == percent) return; // so quando a porcentagem muda
-                        Platform.runLater(() -> {
-                            bar.setProgress(p);
-                            status.setText("Baixando... " + percent + "%");
-                        });
-                    }, cancelled::get);
-                    Platform.runLater(() -> {
-                        if (cancelled.get()) return;
-                        ready[0] = file;
-                        status.setText("Baixado e conferido. Instalando...");
-                        installButton.setDisable(false);
-                        ((Button) installButton).fire();
-                    });
-                } catch (IOException | RuntimeException ex) {
-                    Platform.runLater(() -> {
-                        if (cancelled.get()) return;
-                        bar.setProgress(0);
-                        status.setText("Não deu pra baixar: " + ex.getMessage() + ". Nada foi mudado; dá pra tentar de novo.");
-                        installButton.setDisable(false);
-                        d.getDialogPane().getScene().getWindow().sizeToScene();
-                    });
-                }
-            }, "atualizacao");
-            t.setDaemon(true);
-            t.start();
-        });
-        Optional<javafx.scene.control.ButtonType> result = d.showAndWait();
-        cancelled.set(true);
-        if (result.isPresent() && result.get() == page) {
-            getHostServices().showDocument(release.page());
-        } else if (result.isPresent() && result.get() == install && ready[0] != null && exe.isPresent()) {
-            restartInto(ready[0], release.version(), exe.get());
-        }
-    }
-
-    /** Salva tudo (como ao fechar), deixa a instalacao esperando e fecha o programa. */
-    private void restartInto(java.nio.file.Path installer, String version, java.nio.file.Path exe) {
-        Optional<String> blocked = Updater.blockedBy(exe); // de novo: pode ter mudado durante o download
-        if (blocked.isPresent()) {
-            showError(blocked.get());
-            return;
-        }
-        try {
-            javafx.stage.WindowEvent close = new javafx.stage.WindowEvent(stage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST);
-            if (stage.getOnCloseRequest() != null) stage.getOnCloseRequest().handle(close);
-            if (close.isConsumed()) return;
-            Updater.installAfterExit(installer, version, exe);
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra começar a instalação: " + ex.getMessage()
-                    + ".\nNada foi mudado. Dá pra baixar o instalador à mão no GitHub (Releases).");
-            return;
-        }
-        // se alguma janela ou conexao segurar o programa aberto, fecha mesmo assim (ja esta tudo salvo)
-        Thread t = new Thread(() -> {
-            try {
-                Thread.sleep(5000);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-            Runtime.getRuntime().halt(0);
-        }, "fechar");
-        t.setDaemon(true);
-        t.start();
-        Platform.exit();
-    }
-
-    private void showUpdateButton(Button button, String info) {
-        String[] p = info.split("\\|", 3);
-        String when = p.length > 1 ? p[1].replace('T', ' ').replaceAll(":\\d\\d([+-].*|Z)$", "") : "";
-        String what = p.length > 2 ? p[2] : "";
-        button.setTooltip(new Tooltip("Tem versão nova do Customizr (" + when + "): " + what));
-        button.setVisible(true);
-        button.setManaged(true);
-        button.setOnAction(e -> {
-            javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-            d.initOwner(stage);
-            d.setTitle("Versão nova do Customizr");
-            d.setHeaderText("Saiu uma versão nova do programa (" + when + ").");
-            Label last = new Label("Última mudança: " + what);
-            last.setWrapText(true);
-            Label how = new Label("Pra atualizar: instale o Customizr novo por cima (o instalador substitui a versão "
-                    + "antiga e não mexe nas mesas). Quem monta o programa: \"git pull\" e depois \"criar-instalador.cmd\". "
-                    + "Jogador: peça o instalador novo ao mestre.");
-            how.setWrapText(true);
-            how.getStyleClass().add("label-muted");
-            CheckBox keep = new CheckBox("Avisar quando houver versão nova");
-            keep.setSelected(AppSettings.getBool("atualizacao.avisar", true));
-            keep.setOnAction(ev -> AppSettings.setBool("atualizacao.avisar", keep.isSelected()));
-            VBox box = new VBox(10, last, how, keep);
-            box.setPrefWidth(460);
-            d.getDialogPane().setContent(box);
-            javafx.scene.control.ButtonType history = new javafx.scene.control.ButtonType("Ver o que mudou",
-                    javafx.scene.control.ButtonBar.ButtonData.LEFT);
-            d.getDialogPane().getButtonTypes().addAll(history, javafx.scene.control.ButtonType.CLOSE);
-            d.showAndWait().filter(b -> b == history).ifPresent(b -> getHostServices().showDocument(UpdateCheck.HISTORY_PAGE));
-        });
-    }
-
     // ---------------- busca unica (Ctrl+K)
 
     /** Tudo que da pra achar agora: o que este computador tem e o que esta pessoa pode ver. */
@@ -2323,11 +2088,11 @@ public class Main extends Application {
     }
 
     /** Nome de verdade da ficha guardada nesse arquivo (o arquivo perde acento e virgula). */
-    private String sheetLabel(String file) {
+    String sheetLabel(String file) {
         return displayName("F:", file, new int[]{1});
     }
 
-    private String mobLabel(String file) {
+    String mobLabel(String file) {
         return displayName("M:", file, new int[]{1});
     }
 
@@ -2432,7 +2197,7 @@ public class Main extends Application {
                         journalList.getItems().stream().filter(x -> java.util.Objects.equals(x.getId(), h.getId())).findFirst()
                                 .ifPresent(x -> journalList.getSelectionModel().select(x));
                     }
-                    openHandoutWindow(h);
+                    journalUi.openHandoutWindow(h);
                 }
                 case PDM -> openCampaignTab("PdMs");
                 case FACCAO -> openCampaignTab("Facções");
@@ -3069,11 +2834,11 @@ public class Main extends Application {
                 reveal.setOnAction(e -> { pin.setHidden(false); table.updatePin(pin); showPinCard(pin); });
                 actions.getChildren().add(reveal);
             }
-            WorldSpot spot = worldSpot(pin);
+            AzgaarWorlds.WorldSpot spot = azgaarUi.worldSpot(pin);
             if (spot != null) {
                 Button climate = new Button("Clima", com.vttcaseiro.view.Icons.icon("cloud", 13));
                 climate.setTooltip(new Tooltip("Bioma, altitude, temperatura, chuva e o tempo de hoje neste lugar"));
-                climate.setOnAction(e -> showPinClimate(pin, spot));
+                climate.setOnAction(e -> azgaarUi.showPinClimate(pin, spot));
                 actions.getChildren().add(climate);
             }
             String url = pin.getGeneratorUrl();
@@ -3175,8 +2940,8 @@ public class Main extends Application {
      */
     private void buildSidePanel() {
         String[] names = {"Mapa", "Fichas", "Party", "Combate", "Diário", "Som", "Rede"};
-        Tab[] tabs = {buildMapTab(), buildCharacterTab(), buildPartyTab(), buildInitiativeTab(), buildJournalTab(),
-                buildSoundTab(), buildNetworkTab()};
+        Tab[] tabs = {buildMapTab(), buildCharacterTab(), buildPartyTab(), buildInitiativeTab(), journalUi.buildJournalTab(),
+                soundUi.buildSoundTab(), buildNetworkTab()};
         for (int i = 0; i < tabs.length; i++) {
             javafx.scene.Node content = tabs[i].getContent();
             tabs[i].setContent(null);
@@ -3262,8 +3027,8 @@ public class Main extends Application {
         collapsedSidebar.setMinWidth(46);
         collapsedSidebar.setMaxWidth(46);
         // ja com os cartoes montados: esconde o que e so do mestre, e de novo quando mudar o papel (conectou/hospedou)
-        refreshInitiativeList();
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(this::refreshInitiativeList));
+        initiative.refreshInitiativeList();
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(initiative::refreshInitiativeList));
     }
 
     /** Nome curto que aparece embaixo do icone da aba. */
@@ -3546,7 +3311,7 @@ public class Main extends Application {
         mapView.setCursorHandler((cx, cy) -> {
             if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapCursor(cx, cy);
         });
-        startMapSounds();
+        soundUi.startMapSounds();
         mapView.setWallHandler(new MapView.WallHandler() {
             @Override
             public void prefabArea(double x, double y, double w, double h) {
@@ -3644,7 +3409,7 @@ public class Main extends Application {
             @Override
             public void placeSound(double x, double y) {
                 com.vttcaseiro.model.MapSound snd = new com.vttcaseiro.model.MapSound("Som", x, y, 30);
-                if (!soundDialog(snd, true)) return;
+                if (!soundUi.soundDialog(snd, true)) return;
                 snd.setFloor(sceneService.getViewFloor());
                 if (table.addSound(snd)) pushUndo(new UndoAction("Som no mapa", () -> table.removeSound(snd)));
             }
@@ -3658,7 +3423,7 @@ public class Main extends Application {
             @Override
             public void editSoundDialog(com.vttcaseiro.model.MapSound snd) {
                 com.vttcaseiro.model.MapSound copy = snd.copyAt(0, 0, snd.getFloor());
-                if (!soundDialog(copy, false)) return;
+                if (!soundUi.soundDialog(copy, false)) return;
                 table.editSound(snd, x -> {
                     x.setName(copy.getName());
                     x.setSound(copy.getSoundId(), copy.getSoundName());
@@ -3694,15 +3459,15 @@ public class Main extends Application {
         StackPane.setMargin(modeChip, new Insets(0, 0, 14, 0));
         refreshModeChip();
         // fila de turnos: cartoes no alto do mapa, so durante o combate
-        turnQueue.getStyleClass().add("turn-queue");
-        turnQueue.setAlignment(Pos.CENTER);
-        turnQueue.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        turnQueue.setPickOnBounds(false);
-        stack.getChildren().add(turnQueue);
+        initiative.turnQueue.getStyleClass().add("turn-queue");
+        initiative.turnQueue.setAlignment(Pos.CENTER);
+        initiative.turnQueue.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        initiative.turnQueue.setPickOnBounds(false);
+        stack.getChildren().add(initiative.turnQueue);
         // canto de cima a direita: longe da faixa de ferramentas e da caixa de subferramentas
-        StackPane.setAlignment(turnQueue, Pos.TOP_RIGHT);
-        StackPane.setMargin(turnQueue, new Insets(10, 10, 0, 110));
-        refreshTurnQueue();
+        StackPane.setAlignment(initiative.turnQueue, Pos.TOP_RIGHT);
+        StackPane.setMargin(initiative.turnQueue, new Insets(10, 10, 0, 110));
+        initiative.refreshTurnQueue();
         diceAnimator = new com.vttcaseiro.view.DiceAnimator();
         stack.getChildren().add(diceAnimator);
         StackPane.setAlignment(diceAnimator, Pos.BOTTOM_CENTER);
@@ -3898,7 +3663,7 @@ public class Main extends Application {
         addTokenFromGalleryBtn.setOnAction(e -> onAddTokenFromGallery());
         Button npcBtn = new Button("NPC");
         npcBtn.getStyleClass().add("tool-button");
-        npcBtn.setOnAction(e -> onQuickNpc());
+        npcBtn.setOnAction(e -> quickNpc.onQuickNpc());
         npcBtn.setTooltip(new Tooltip("NPC rápido: nome, retrato, CA, PV e um ataque -- vira ficha de monstro e token"));
         Button undoBtn = new Button("Desfazer");
         undoBtn.getStyleClass().add("tool-button");
@@ -4665,7 +4430,7 @@ public class Main extends Application {
         return l;
     }
 
-    private ScrollPane wrapInScroll(VBox content) {
+    ScrollPane wrapInScroll(VBox content) {
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         scroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
@@ -4728,11 +4493,11 @@ public class Main extends Application {
         Button regionButton = new Button("Região de um mundo (Azgaar)...", com.vttcaseiro.view.Icons.icon("map", 14));
         regionButton.setTooltip(new Tooltip("Abre a região em volta de uma cidade de um mundo do Azgaar como cena nova, "
                 + "ampliada e com os pins de lá (o mundo vem de Importar mapa > \"Azgaar - mundo salvo (.map)\")."));
-        regionButton.setOnAction(e -> onAzgaarRegion());
+        regionButton.setOnAction(e -> azgaarUi.onAzgaarRegion());
         Button worldEditButton = new Button("Editar mundo (Azgaar)...", com.vttcaseiro.view.Icons.icon("edit", 14));
         worldEditButton.setTooltip(new Tooltip("Troca nomes e cores dos reinos e nomes/população das cidades de um mundo "
                 + "do Azgaar: o mapa é redesenhado e os pins, rótulos e facções acompanham."));
-        worldEditButton.setOnAction(e -> onEditWorld());
+        worldEditButton.setOnAction(e -> azgaarUi.onEditWorld());
         Button configButton = new Button("Configurar cena...", com.vttcaseiro.view.Icons.icon("tune", 14));
         configButton.setTooltip(new Tooltip("Grade (quadrada, hexagonal, sem grade), tamanho da casa, pés por casa e tamanho do mapa"));
         configButton.setOnAction(e -> showSceneConfig());
@@ -4748,16 +4513,16 @@ public class Main extends Application {
         // mundos do Azgaar (abrir regiao, editar) num menu so: o cabecalho cabia o titulo cortado
         javafx.scene.control.MenuItem regionItem = new javafx.scene.control.MenuItem(regionButton.getText(),
                 com.vttcaseiro.view.Icons.icon("map", 14));
-        regionItem.setOnAction(e -> onAzgaarRegion());
+        regionItem.setOnAction(e -> azgaarUi.onAzgaarRegion());
         javafx.scene.control.MenuItem worldEditItem = new javafx.scene.control.MenuItem(worldEditButton.getText(),
                 com.vttcaseiro.view.Icons.icon("edit", 14));
-        worldEditItem.setOnAction(e -> onEditWorld());
+        worldEditItem.setOnAction(e -> azgaarUi.onEditWorld());
         javafx.scene.control.MenuItem climateItem = new javafx.scene.control.MenuItem("Clima de um lugar (Azgaar)...",
                 com.vttcaseiro.view.Icons.icon("cloud", 14));
-        climateItem.setOnAction(e -> onWorldClimate());
+        climateItem.setOnAction(e -> azgaarUi.onWorldClimate());
         javafx.scene.control.MenuItem createItem = new javafx.scene.control.MenuItem("Criar mundo no gerador do Azgaar...",
                 com.vttcaseiro.view.Icons.icon("add", 14));
-        createItem.setOnAction(e -> openAzgaarGenerator());
+        createItem.setOnAction(e -> azgaarUi.openAzgaarGenerator());
         javafx.scene.control.MenuButton worldMenu = new javafx.scene.control.MenuButton(null,
                 com.vttcaseiro.view.Icons.icon("map", 14), createItem, regionItem, worldEditItem, climateItem);
         worldMenu.getStyleClass().add("panel-icon-button");
@@ -4984,21 +4749,21 @@ public class Main extends Application {
         characterListView.setOnMouseClicked(e -> {
             if (e.getClickCount() == 2) {
                 String name = characterListView.getSelectionModel().getSelectedItem();
-                if (name != null) onOpenCharacterFromMesa(name);
+                if (name != null) sheetFiles.onOpenCharacterFromMesa(name);
             }
         });
         characterListView.setOnContextMenuRequested(e -> {
             String name = characterListView.getSelectionModel().getSelectedItem();
             if (name == null) return;
-            characterMenu(name).show(characterListView, e.getScreenX(), e.getScreenY());
+            sheetFiles.characterMenu(name).show(characterListView, e.getScreenX(), e.getScreenY());
             e.consume();
         });
         characterListView.setOnKeyPressed(e -> {
             String name = characterListView.getSelectionModel().getSelectedItem();
             if (name == null) return;
-            if (e.getCode() == javafx.scene.input.KeyCode.DELETE) onDeleteCharacter(name);
-            else if (e.getCode() == javafx.scene.input.KeyCode.F2) onRenameCharacter(name);
-            else if (e.getCode() == javafx.scene.input.KeyCode.ENTER) onOpenCharacterFromMesa(name);
+            if (e.getCode() == javafx.scene.input.KeyCode.DELETE) sheetFiles.onDeleteCharacter(name);
+            else if (e.getCode() == javafx.scene.input.KeyCode.F2) sheetFiles.onRenameCharacter(name);
+            else if (e.getCode() == javafx.scene.input.KeyCode.ENTER) sheetFiles.onOpenCharacterFromMesa(name);
         });
         characterListView.setTooltip(new Tooltip("Clique duplo abre. Botão direito: renomear, duplicar, apagar."));
 
@@ -5013,26 +4778,26 @@ public class Main extends Application {
                 + " ou JSON (Customizr, Foundry VTT dnd5e, D&D Beyond)."));
         importCharButton.setOnAction(e -> onImportCharacter());
         Button exportCharButton = new Button("Exportar ficha aberta (JSON)...", com.vttcaseiro.view.Icons.icon("download", 14));
-        exportCharButton.setOnAction(e -> onExportCharacter());
+        exportCharButton.setOnAction(e -> sheetFiles.onExportCharacter());
         Button saveCharButton = new Button("Salvar ficha aberta (ex.: após trocar retrato)");
-        saveCharButton.setOnAction(e -> onSaveLastCharacter());
+        saveCharButton.setOnAction(e -> sheetFiles.onSaveLastCharacter());
         importCharButton.setText("Importar...");
         javafx.scene.control.MenuButton moreChar = new javafx.scene.control.MenuButton("Mais");
         javafx.scene.control.MenuItem exportItem = new javafx.scene.control.MenuItem("Exportar ficha aberta (JSON)...");
-        exportItem.setOnAction(e -> onExportCharacter());
+        exportItem.setOnAction(e -> sheetFiles.onExportCharacter());
         javafx.scene.control.MenuItem saveItem = new javafx.scene.control.MenuItem("Salvar ficha aberta agora");
-        saveItem.setOnAction(e -> onSaveLastCharacter());
+        saveItem.setOnAction(e -> sheetFiles.onSaveLastCharacter());
         javafx.scene.control.MenuItem templatesItem = new javafx.scene.control.MenuItem("Modelos de ficha (PDF editável)...");
-        templatesItem.setOnAction(e -> showTemplateManager());
+        templatesItem.setOnAction(e -> templatesUi.showTemplateManager());
         javafx.scene.control.MenuItem deletedItem = new javafx.scene.control.MenuItem("Recuperar ficha apagada...");
-        deletedItem.setOnAction(e -> onRecoverDeletedSheet());
+        deletedItem.setOnAction(e -> sheetFiles.onRecoverDeletedSheet());
         javafx.scene.control.MenuItem toVaultItem = new javafx.scene.control.MenuItem("Guardar ficha aberta no meu cofre");
         toVaultItem.setOnAction(e -> {
             if (lastOpenedCharacter == null) showError("Abra uma ficha primeiro (clique duplo na lista).");
-            else saveToVault(lastOpenedCharacter);
+            else sheetFiles.saveToVault(lastOpenedCharacter);
         });
         javafx.scene.control.MenuItem fromVaultItem = new javafx.scene.control.MenuItem("Trazer do meu cofre...");
-        fromVaultItem.setOnAction(e -> onBringFromVault());
+        fromVaultItem.setOnAction(e -> sheetFiles.onBringFromVault());
         moreChar.getItems().addAll(exportItem, saveItem, templatesItem, deletedItem, new javafx.scene.control.SeparatorMenuItem(),
                 toVaultItem, fromVaultItem);
         moreChar.setGraphic(com.vttcaseiro.view.Icons.icon("more", 14));
@@ -5107,20 +4872,20 @@ public class Main extends Application {
         mobListView.setOnContextMenuRequested(e -> {
             String name = mobListView.getSelectionModel().getSelectedItem();
             if (name == null) return;
-            mobMenu(name).show(mobListView, e.getScreenX(), e.getScreenY());
+            sheetFiles.mobMenu(name).show(mobListView, e.getScreenX(), e.getScreenY());
             e.consume();
         });
         mobListView.setOnKeyPressed(e -> {
             String name = mobListView.getSelectionModel().getSelectedItem();
             if (name == null) return;
-            if (e.getCode() == javafx.scene.input.KeyCode.DELETE) onDeleteMob(name);
-            else if (e.getCode() == javafx.scene.input.KeyCode.F2) onRenameMob(name);
+            if (e.getCode() == javafx.scene.input.KeyCode.DELETE) sheetFiles.onDeleteMob(name);
+            else if (e.getCode() == javafx.scene.input.KeyCode.F2) sheetFiles.onRenameMob(name);
             else if (e.getCode() == javafx.scene.input.KeyCode.ENTER) onOpenMobFromMesa(name);
         });
         mobListView.setTooltip(new Tooltip("Clique duplo abre. Botão direito: editar, duplicar, renomear, apagar."));
         Button newMobButton = new Button("Novo monstro / NPC...", com.vttcaseiro.view.Icons.icon("add", 14));
         newMobButton.setTooltip(new Tooltip("Cria um monstro ou NPC do zero (CA, PV, atributos, ataques...)."));
-        newMobButton.setOnAction(e -> onNewMob());
+        newMobButton.setOnAction(e -> sheetFiles.onNewMob());
         Button mobToMapButton = new Button("Colocar o escolhido no mapa", com.vttcaseiro.view.Icons.icon("target", 14));
         mobToMapButton.setOnAction(e -> onPlaceSelectedMob());
         box.getChildren().addAll(sectionHeader("Monstros e PdMs", iconize(newMobButton), iconize(mobToMapButton)),
@@ -5179,433 +4944,6 @@ public class Main extends Application {
     }
 
     private Stage mesaSettingsWindow;
-
-    /** Engrenagem do topo: backup e copias automaticas da mesa (saiu da aba Rede). */
-    // ---------------- modelos de ficha (PDF editavel)
-
-    private com.vttcaseiro.library.TemplateStore templateStore;
-    private static final String MOB_EDITOR = "D&D 5e (editor de monstro)";
-    private static final String IMPORT_TEMPLATE = "Importar modelo de PDF editável...";
-    private final java.util.Map<String, com.vttcaseiro.view.TemplateSheetView> templateViews = new java.util.HashMap<>();
-
-    /**
-     * Escolher o modelo de uma ficha nova: as opcoes prontas ({@code builtIns}), os modelos de PDF da mesa daquele
-     * tipo e "Importar modelo de PDF...". Devolve a opcao escolhida (um SheetTemplate se for de PDF) ou null.
-     */
-    private Object chooseModel(String kind, List<Object> builtIns, String title) {
-        List<Object> options = new ArrayList<>(builtIns);
-        options.addAll(templateStore.list(kind));
-        options.add(IMPORT_TEMPLATE);
-        String lastKey = "ultimoModelo." + kind;
-        String last = AppSettings.getString(lastKey, "");
-        Object initial = options.stream().filter(o -> o.toString().equals(last)).findFirst().orElse(options.get(0));
-        javafx.scene.control.ChoiceDialog<Object> d = new javafx.scene.control.ChoiceDialog<>(initial, options);
-        d.initOwner(stage);
-        d.setTitle(title);
-        d.setHeaderText("Qual modelo de ficha?\nModelo de PDF: a ficha fica igual ao PDF (a ficha oficial do sistema, "
-                + "por exemplo), com os campos editáveis.");
-        d.setContentText("Modelo:");
-        Optional<Object> choice = d.showAndWait();
-        if (choice.isEmpty()) return null;
-        if (IMPORT_TEMPLATE.equals(choice.get())) {
-            return importTemplate(kind).orElse(null);
-        }
-        AppSettings.setString(lastKey, choice.get().toString());
-        return choice.get();
-    }
-
-    /** Escolhe um PDF editavel e transforma em modelo da mesa. */
-    private Optional<com.vttcaseiro.character.SheetTemplate> importTemplate(String kind) {
-        FileChooser fc = new FileChooser();
-        fc.setTitle("PDF editável da ficha");
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF", "*.pdf", "*.PDF"));
-        File file = fc.showOpenDialog(stage);
-        if (file == null) return Optional.empty();
-        try {
-            if (file.length() > 60L * 1024 * 1024) throw new IOException("PDF grande demais (mais de 60 MB).");
-            byte[] pdf = java.nio.file.Files.readAllBytes(file.toPath());
-            String suggested = file.getName().replaceFirst("(?i)\\.pdf$", "");
-            Optional<String> name = askNewName("Nome do modelo", suggested);
-            if (name.isEmpty()) return Optional.empty();
-            var t = com.vttcaseiro.importer.PdfTemplateReader.read(pdf, name.get(), kind, mesaRepository.getImageAssetStore());
-            if (!editTemplateRoles(t)) return Optional.empty();
-            templateStore.save(t, pdf);
-            logEntries.add(LogEntry.system("Modelo de ficha importado: " + t.getName() + " (" + t.getFields().size()
-                    + " campos, " + t.getPages().size() + " página(s))."));
-            return Optional.of(t);
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra usar esse PDF como modelo: " + ex.getMessage());
-            return Optional.empty();
-        }
-    }
-
-    /** Quais campos do PDF sao o nome, os PV, a CA... (o programa adivinha; o mestre confere). */
-    private boolean editTemplateRoles(com.vttcaseiro.character.SheetTemplate t) {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Campos do modelo " + t.getName());
-        d.setHeaderText("Quais campos do PDF o programa usa no mapa (token, rastreador)? Já tentei adivinhar; confira.");
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        List<String> names = new ArrayList<>();
-        names.add("(nenhum)");
-        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
-        for (var f : t.getFields()) if ("texto".equals(f.type)) unique.add(f.name);
-        names.addAll(unique);
-        String[][] roles = {{com.vttcaseiro.character.SheetTemplate.ROLE_NAME, "Nome"},
-                {com.vttcaseiro.character.SheetTemplate.ROLE_HP, "PV atuais"},
-                {com.vttcaseiro.character.SheetTemplate.ROLE_HP_MAX, "PV máximos"},
-                {com.vttcaseiro.character.SheetTemplate.ROLE_AC, "CA / Defesa"},
-                {com.vttcaseiro.character.SheetTemplate.ROLE_INIT, "Iniciativa"},
-                {com.vttcaseiro.character.SheetTemplate.ROLE_SPEED, "Deslocamento"}};
-        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
-        g.setHgap(8);
-        g.setVgap(6);
-        java.util.Map<String, ComboBox<String>> boxes = new java.util.LinkedHashMap<>();
-        int r = 0;
-        for (String[] role : roles) {
-            ComboBox<String> c = new ComboBox<>(FXCollections.observableArrayList(names));
-            String cur = t.getRoles().get(role[0]);
-            c.setValue(cur == null ? "(nenhum)" : cur);
-            c.setPrefWidth(320);
-            boxes.put(role[0], c);
-            g.addRow(r++, new Label(role[1]), c);
-        }
-        ComboBox<String> kind = new ComboBox<>(FXCollections.observableArrayList("Ficha de personagem", "Ficha de monstro / PdM"));
-        kind.setValue(com.vttcaseiro.character.SheetTemplate.MOB.equals(t.getKind()) ? "Ficha de monstro / PdM" : "Ficha de personagem");
-        g.addRow(r, new Label("Tipo"), kind);
-        d.getDialogPane().setContent(g);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return false;
-        t.getRoles().clear();
-        boxes.forEach((role, c) -> {
-            if (c.getValue() != null && !c.getValue().equals("(nenhum)")) t.getRoles().put(role, c.getValue());
-        });
-        t.setKind(kind.getValue().startsWith("Ficha de monstro") ? com.vttcaseiro.character.SheetTemplate.MOB
-                : com.vttcaseiro.character.SheetTemplate.CHARACTER);
-        return true;
-    }
-
-    private void showTemplateManager() {
-        Stage w = new Stage();
-        w.initOwner(stage);
-        w.setTitle("Modelos de ficha (PDF editável)");
-        ListView<com.vttcaseiro.character.SheetTemplate> list = new ListView<>();
-        Runnable reload = () -> list.getItems().setAll(templateStore.list());
-        reload.run();
-        list.setPlaceholder(emptyHint("Nenhum modelo. Importe o PDF editável da ficha do seu sistema."));
-        list.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.character.SheetTemplate t, boolean empty) {
-                super.updateItem(t, empty);
-                setText(empty || t == null ? null : t.getName() + "  •  "
-                        + (com.vttcaseiro.character.SheetTemplate.MOB.equals(t.getKind()) ? "monstro/PdM" : "personagem")
-                        + "  •  " + t.getFields().size() + " campos" + (templateStore.pdf(t.getId()) == null ? "  •  sem o PDF" : ""));
-            }
-        });
-        Button importChar = new Button("Importar PDF (personagem)...", com.vttcaseiro.view.Icons.icon("upload", 14));
-        importChar.setOnAction(e -> { importTemplate(com.vttcaseiro.character.SheetTemplate.CHARACTER); reload.run(); });
-        Button importMob = new Button("Importar PDF (monstro/PdM)...", com.vttcaseiro.view.Icons.icon("upload", 14));
-        importMob.setOnAction(e -> { importTemplate(com.vttcaseiro.character.SheetTemplate.MOB); reload.run(); });
-        Button roles = new Button("Campos do mapa...");
-        roles.setOnAction(e -> {
-            var t = list.getSelectionModel().getSelectedItem();
-            if (t == null) return;
-            if (editTemplateRoles(t)) {
-                try {
-                    templateStore.save(t, null);
-                } catch (IOException ex) {
-                    showError("Não deu pra salvar: " + ex.getMessage());
-                }
-                reload.run();
-            }
-        });
-        Button rename = new Button("Renomear...");
-        rename.setOnAction(e -> {
-            var t = list.getSelectionModel().getSelectedItem();
-            if (t == null) return;
-            askNewName("Renomear modelo", t.getName()).ifPresent(n -> {
-                t.setName(n);
-                try {
-                    templateStore.save(t, null);
-                } catch (IOException ex) {
-                    showError("Não deu pra salvar: " + ex.getMessage());
-                }
-                reload.run();
-            });
-        });
-        Button del = new Button("Apagar", com.vttcaseiro.view.Icons.icon("trash", 14));
-        del.setOnAction(e -> {
-            var t = list.getSelectionModel().getSelectedItem();
-            if (t == null) return;
-            if (!confirmDelete("Apagar o modelo \"" + t.getName() + "\"?\n\nAs fichas já feitas com ele continuam funcionando "
-                    + "(o modelo vai junto dentro de cada ficha); só não dá mais pra criar fichas novas nem exportar o PDF.")) return;
-            try {
-                templateStore.delete(t.getId());
-            } catch (IOException ex) {
-                showError("Não deu pra apagar: " + ex.getMessage());
-            }
-            reload.run();
-        });
-        Label hint = new Label("Use o PDF \"preenchível\" da ficha (o que dá pra digitar dentro no leitor de PDF). Cada página "
-                + "vira a imagem de fundo da ficha e cada campo vira um espaço de digitar no mesmo lugar. Os jogadores "
-                + "veem a ficha igual, mesmo sem ter o PDF.");
-        hint.setWrapText(true);
-        hint.getStyleClass().add("label-muted");
-        javafx.scene.layout.FlowPane buttons = new javafx.scene.layout.FlowPane(6, 6, importChar, importMob, roles, rename, del);
-        VBox box = new VBox(8, list, buttons, hint);
-        VBox.setVgrow(list, Priority.ALWAYS);
-        box.setPadding(new Insets(12));
-        Scene sc = new Scene(box, 620, 420);
-        w.setScene(sc);
-        w.show();
-    }
-
-    private void createTemplateCharacter(String name, com.vttcaseiro.character.SheetTemplate t) {
-        try {
-            CharacterSheet sheet = characterService.create(name);
-            sheet.setTemplate(t);
-            sheet.setTemplateValues(t.defaults());
-            String nameField = t.getRoles().get(com.vttcaseiro.character.SheetTemplate.ROLE_NAME);
-            if (nameField != null) sheet.getTemplateValues().put(nameField, name);
-            sheet.setPlayerName(networkService.getPlayerName());
-            sheet.setOwnerPlayerId(networkService.getPlayerId());
-            com.vttcaseiro.service.TemplateSync.toCharacter(sheet);
-            characterService.save(sheet);
-            refreshCharacterList();
-            shareNewSheet(sheet);
-            openSheetView(sheet);
-            logEntries.add(LogEntry.system("Ficha criada com o modelo " + t.getName() + ": " + sheet.getName()));
-        } catch (IllegalArgumentException | IOException ex) {
-            showError("Não foi possível criar a ficha: " + ex.getMessage());
-        }
-    }
-
-    private void createTemplateMob(com.vttcaseiro.character.SheetTemplate t) {
-        Optional<String> name = askNewName("Novo monstro / PdM (" + t.getName() + ")", "Novo monstro");
-        if (name.isEmpty()) return;
-        MobSheet mob = new MobSheet(name.get());
-        mob.setTemplate(t);
-        mob.setTemplateValues(t.defaults());
-        String nameField = t.getRoles().get(com.vttcaseiro.character.SheetTemplate.ROLE_NAME);
-        if (nameField != null) mob.getTemplateValues().put(nameField, name.get());
-        com.vttcaseiro.service.TemplateSync.toMob(mob);
-        if (mobService.nameTaken(mob.getName())) {
-            mob.setName(mobService.freeCopyName(mob.getName()));
-        }
-        try {
-            mobService.save(mob);
-            refreshMobList();
-            refreshMobCount();
-            openMobView(mob, null);
-            logEntries.add(LogEntry.system("Monstro criado com o modelo " + t.getName() + ": " + mob.getName()));
-        } catch (IOException ex) {
-            showError("Não deu pra salvar: " + ex.getMessage());
-        }
-    }
-
-    /** "Exportar PDF preenchido" (so se esta maquina tem o PDF do modelo). */
-    private Runnable exportFilledPdf(com.vttcaseiro.character.SheetTemplate t, java.util.Map<String, String> values, String fileName) {
-        byte[] pdf = templateStore.pdf(t.getId());
-        if (pdf == null) return null;
-        return () -> {
-            FileChooser fc = new FileChooser();
-            fc.setTitle("Salvar PDF preenchido");
-            fc.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(fileName) + ".pdf");
-            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF", "*.pdf"));
-            File out = fc.showSaveDialog(stage);
-            if (out == null) return;
-            try {
-                List<String> skipped = new ArrayList<>();
-                java.nio.file.Files.write(out.toPath(), com.vttcaseiro.importer.PdfTemplateReader.fill(pdf, values, skipped));
-                logEntries.add(LogEntry.system("PDF salvo: " + out.getName()
-                        + (skipped.isEmpty() ? "" : " (" + skipped.size() + " campo(s) ficaram em branco: o PDF não aceita essas letras)")));
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra salvar o PDF: " + ex.getMessage());
-            }
-        };
-    }
-
-    private void openTemplateCharacter(CharacterSheet sheet) {
-        var existing = templateViews.get(sheet.getId());
-        if (existing != null && existing.getStage().isShowing()) {
-            com.vttcaseiro.service.TemplateSync.fromCharacter(sheet);
-            existing.reload(sheet.getTemplate(), sheet.getTemplateValues());
-            existing.show();
-            return;
-        }
-        com.vttcaseiro.service.TemplateSync.fromCharacter(sheet);
-        boolean canEdit = networkService.isGm()
-                || java.util.Objects.equals(sheet.getOwnerPlayerId(), networkService.getPlayerId());
-        javafx.animation.PauseTransition save = new javafx.animation.PauseTransition(javafx.util.Duration.millis(700));
-        save.setOnFinished(e -> {
-            com.vttcaseiro.service.TemplateSync.toCharacter(sheet);
-            try {
-                characterService.save(sheet);
-                networkService.sendCharacterSync(sheet);
-                refreshCharacterList();
-                if (table != null) table.pushSheetToTokens(sheet);
-            } catch (IOException ex) {
-                showError("Não deu pra salvar a ficha: " + ex.getMessage());
-            }
-        });
-        var view = new com.vttcaseiro.view.TemplateSheetView(stage, sheet.getName() + " — " + sheet.getTemplate().getName(),
-                sheet.getTemplate(), sheet.getTemplateValues(), imageAssetService, canEdit,
-                new com.vttcaseiro.view.TemplateSheetView.Actions() {
-                    @Override public void changed() { save.playFromStart(); }
-                    @Override public void roll(String label, int modifier) {
-                        rollLabeled(sheet.getName() + " - " + label, "1d20" + (modifier >= 0 ? "+" : "") + modifier, false);
-                    }
-                    @Override public Runnable exportPdf() {
-                        return exportFilledPdf(sheet.getTemplate(), sheet.getTemplateValues(), sheet.getName());
-                    }
-                });
-        view.setOnClosed(() -> {
-            if (save.getStatus() == javafx.animation.Animation.Status.RUNNING) {
-                save.stop();
-                save.getOnFinished().handle(null);
-            }
-            templateViews.remove(sheet.getId());
-        });
-        templateViews.put(sheet.getId(), view);
-        view.show();
-    }
-
-    private void openTemplateMob(MobSheet mob, TokenModel token) {
-        String key = "mob:" + mob.getId();
-        var existing = templateViews.get(key);
-        if (existing != null && existing.getStage().isShowing()) {
-            existing.show();
-            return;
-        }
-        boolean canEdit = networkService.isGm();
-        javafx.animation.PauseTransition save = new javafx.animation.PauseTransition(javafx.util.Duration.millis(700));
-        save.setOnFinished(e -> {
-            com.vttcaseiro.service.TemplateSync.toMob(mob);
-            try {
-                mobService.save(mob); // (se o nome mudou, o proprio servico troca o arquivo, sem mexer no de outro monstro)
-                networkService.sendMobSync(mob);
-                refreshMobList();
-            } catch (IOException ex) {
-                showError("Não deu pra salvar o monstro: " + ex.getMessage());
-            }
-        });
-        String who = token != null && token.getName() != null ? token.getName() : mob.getName();
-        var view = new com.vttcaseiro.view.TemplateSheetView(stage, who + " — " + mob.getTemplate().getName(),
-                mob.getTemplate(), mob.getTemplateValues(), imageAssetService, canEdit,
-                new com.vttcaseiro.view.TemplateSheetView.Actions() {
-                    @Override public void changed() { save.playFromStart(); }
-                    @Override public void roll(String label, int modifier) {
-                        rollLabeled(who + " - " + label, "1d20" + (modifier >= 0 ? "+" : "") + modifier, true);
-                    }
-                    @Override public Runnable exportPdf() {
-                        return exportFilledPdf(mob.getTemplate(), mob.getTemplateValues(), who);
-                    }
-                });
-        view.setOnClosed(() -> {
-            if (save.getStatus() == javafx.animation.Animation.Status.RUNNING) {
-                save.stop();
-                save.getOnFinished().handle(null);
-            }
-            templateViews.remove(key);
-        });
-        templateViews.put(key, view);
-        view.show();
-    }
-
-    // ---------------- modulos
-
-    private void onExportModule() {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Exportar módulo");
-        d.setHeaderText("Marque o que vai no módulo.");
-        javafx.scene.control.ButtonType ok = new javafx.scene.control.ButtonType("Exportar...",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(ok, javafx.scene.control.ButtonType.CANCEL);
-        TextField name = new TextField(mesaService.getName());
-        name.setPromptText("nome do módulo");
-        List<javafx.scene.control.CheckBox> scenes = checks(mesaService.listMaps());
-        List<javafx.scene.control.CheckBox> mobs = checks(mobService.list());
-        mobs.forEach(c -> c.setText(mobLabel((String) c.getUserData())));
-        List<javafx.scene.control.CheckBox> chars = checks(characterService.list());
-        chars.forEach(c -> c.setText(sheetLabel((String) c.getUserData())));
-        javafx.scene.control.CheckBox handouts = new javafx.scene.control.CheckBox("Diário (todos os textos e imagens)");
-        javafx.scene.control.CheckBox camp = new javafx.scene.control.CheckBox(
-                "Campanha: PdMs, aventuras, tesouro e encontros prontos (sem jogadores, sessões e anotações)");
-        VBox box = new VBox(8, new Label("Nome"), name,
-                group("Cenas", scenes), group("Monstros", mobs), group("Fichas (PdMs)", chars), handouts, camp);
-        box.setPadding(new Insets(4));
-        ScrollPane sp = new ScrollPane(box);
-        sp.setFitToWidth(true);
-        sp.setPrefSize(520, 520);
-        d.getDialogPane().setContent(sp);
-        if (d.showAndWait().filter(b -> b == ok).isEmpty()) return;
-        FileChooser fc = new FileChooser();
-        fc.setTitle("Salvar módulo");
-        fc.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(name.getText().isBlank() ? "modulo" : name.getText())
-                + com.vttcaseiro.library.ModuleService.EXTENSION);
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Módulo do Customizr",
-                "*" + com.vttcaseiro.library.ModuleService.EXTENSION));
-        File file = fc.showSaveDialog(stage);
-        if (file == null) return;
-        try {
-            var sel = new com.vttcaseiro.library.ModuleService.Selection(selected(scenes), selected(mobs), selected(chars),
-                    handouts.isSelected(), camp.isSelected());
-            var r = com.vttcaseiro.library.ModuleService.export(mesaRepository, handoutStore, campaign, sel,
-                    name.getText().trim(), file.toPath());
-            logEntries.add(LogEntry.system("Módulo exportado (" + file.getName() + "): " + r.text() + "."));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra exportar o módulo: " + ex.getMessage());
-        }
-    }
-
-    private void onImportModule() {
-        FileChooser fc = new FileChooser();
-        fc.setTitle("Importar módulo");
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Módulo do Customizr",
-                "*" + com.vttcaseiro.library.ModuleService.EXTENSION, "*.zip"));
-        File file = fc.showOpenDialog(stage);
-        if (file == null) return;
-        try {
-            var r = com.vttcaseiro.library.ModuleService.importInto(mesaRepository, handoutStore, campaign, file.toPath());
-            pushCampaign();
-            refreshMapList();
-            refreshMobList();
-            refreshMobCount();
-            refreshCharacterList();
-            refreshJournal();
-            if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
-            logEntries.add(LogEntry.system("Módulo importado: " + r.text() + "."));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra importar o módulo: " + ex.getMessage());
-        }
-    }
-
-    private static List<javafx.scene.control.CheckBox> checks(List<String> names) {
-        List<javafx.scene.control.CheckBox> out = new ArrayList<>();
-        for (String n : names) {
-            javafx.scene.control.CheckBox c = new javafx.scene.control.CheckBox(n);
-            c.setUserData(n); // o arquivo (o texto pode virar o nome com acento)
-            out.add(c);
-        }
-        return out;
-    }
-
-    private static List<String> selected(List<javafx.scene.control.CheckBox> boxes) {
-        return boxes.stream().filter(javafx.scene.control.CheckBox::isSelected)
-                .map(c -> c.getUserData() instanceof String f ? f : c.getText()).toList();
-    }
-
-    /** Titulo + "marcar tudo" + as caixas. */
-    private static javafx.scene.Node group(String title, List<javafx.scene.control.CheckBox> boxes) {
-        javafx.scene.control.CheckBox all = new javafx.scene.control.CheckBox(title + " (" + boxes.size() + ") — marcar tudo");
-        all.setStyle("-fx-font-weight: bold;");
-        all.setDisable(boxes.isEmpty());
-        all.selectedProperty().addListener((o, a, b) -> boxes.forEach(c -> c.setSelected(b)));
-        VBox items = new VBox(3);
-        items.setPadding(new Insets(0, 0, 0, 22));
-        items.getChildren().addAll(boxes);
-        return new VBox(4, all, items);
-    }
 
     // ---------------- auras
 
@@ -5745,13 +5083,13 @@ public class Main extends Application {
 
     // ---------------- gerenciador de campanha
 
-    private com.vttcaseiro.model.Campaign campaign = new com.vttcaseiro.model.Campaign();
-    private com.vttcaseiro.view.CampaignView campaignView;
+    com.vttcaseiro.model.Campaign campaign = new com.vttcaseiro.model.Campaign();
+    com.vttcaseiro.view.CampaignView campaignView;
     private final javafx.animation.PauseTransition campaignSave = new javafx.animation.PauseTransition(javafx.util.Duration.millis(700));
     private boolean campaignWired;
 
     /** Mestre (ou offline): edita. Jogador conectado: ve a parte publica que o mestre mandou. */
-    private boolean editsCampaign() {
+    boolean editsCampaign() {
         return networkService.isGm() && (!visiting || campaignFromTable);
     }
 
@@ -6158,7 +5496,7 @@ public class Main extends Application {
         else showStory(shown);
         if (s.musicId == null) return;
         if (storyMusic == null || musicNow != storyMusic) musicBeforeStory = musicNow; // de uma cena pra outra guarda a de antes
-        playlist.clear(); // senao a lista trocaria a musica no meio da cena
+        soundUi.playlist.clear(); // senao a lista trocaria a musica no meio da cena
         storyMusic = com.vttcaseiro.model.AudioCommand.play(com.vttcaseiro.model.AudioCommand.MUSIC, s.musicId, s.musicName);
         gmAudio(storyMusic);
     }
@@ -6470,7 +5808,7 @@ public class Main extends Application {
 
         /** A ficha (a aberta na janela, se estiver) pelo nome da lista. */
         private CharacterSheet sheetNamed(String name) throws IOException {
-            CharacterSheetView v = openViewFor(name);
+            CharacterSheetView v = sheetFiles.openViewFor(name);
             return v != null ? v.getSheet() : characterService.open(name);
         }
 
@@ -6489,7 +5827,7 @@ public class Main extends Application {
             try {
                 savePartyFile();
                 networkService.sendPartySync(partyService.getParty());
-                refreshPartyInventoryList();
+                partyUi.refreshPartyInventoryList();
             } catch (IOException ex) {
                 showError("Não deu pra salvar o grupo: " + ex.getMessage());
             }
@@ -6606,7 +5944,7 @@ public class Main extends Application {
 
         @Override
         public void pickClimate() {
-            onWorldClimate();
+            azgaarUi.onWorldClimate();
         }
 
         @Override
@@ -6690,7 +6028,7 @@ public class Main extends Application {
         }
     }
 
-    private void pushCampaign() {
+    void pushCampaign() {
         if (!editsCampaign()) return;
         saveCampaignFile();
         if (networkService.isConnected()) networkService.sendCampaign(campaign);
@@ -6758,7 +6096,7 @@ public class Main extends Application {
             Button exportButton = new Button("Exportar mesa inteira (backup)...");
             exportButton.setTooltip(new Tooltip("Um .zip com fichas, cenas, monstros, imagens, sons, diário e tabelas."
                     + " Importe na tela de escolher mesa (\"Importar backup...\")."));
-            exportButton.setOnAction(e -> onExportMesa());
+            exportButton.setOnAction(e -> network.onExportMesa());
             Label backupHint = new Label("Pra guardar a campanha ou levar pra outro computador.");
             backupHint.getStyleClass().add("label-muted");
             javafx.scene.control.CheckBox flavor = new javafx.scene.control.CheckBox(
@@ -6768,9 +6106,9 @@ public class Main extends Application {
             settings.getChildren().addAll(sectionLabel("Monstros"), flavor);
             settings.getChildren().addAll(sectionLabel("Backup da mesa"), exportButton, backupHint);
             Button exportModule = new Button("Exportar módulo...", com.vttcaseiro.view.Icons.icon("download", 14));
-            exportModule.setOnAction(e -> onExportModule());
+            exportModule.setOnAction(e -> templatesUi.onExportModule());
             Button importModule = new Button("Importar módulo...", com.vttcaseiro.view.Icons.icon("upload", 14));
-            importModule.setOnAction(e -> onImportModule());
+            importModule.setOnAction(e -> templatesUi.onImportModule());
             Label moduleHint = new Label("Módulo: só as partes que você escolher (cenas, monstros, fichas de PdM, diário, "
                     + "PdMs/aventuras/tesouro/encontros da Campanha), com as imagens. Entra na mesa aberta sem apagar nada.");
             moduleHint.setWrapText(true);
@@ -6780,7 +6118,7 @@ public class Main extends Application {
 
             ComboBox<String> backupEvery = new ComboBox<>();
             for (int m : BACKUP_MINUTES) backupEvery.getItems().add(m == 0 ? "Desligado" : "A cada " + m + " min");
-            int current = autoBackupMinutes();
+            int current = network.autoBackupMinutes();
             for (int i = 0; i < BACKUP_MINUTES.length; i++) if (BACKUP_MINUTES[i] == current) backupEvery.getSelectionModel().select(i);
             backupEvery.setTooltip(new Tooltip("Cópia automática da mesa (só quando algo mudou). Ficam as "
                     + com.vttcaseiro.library.AutoBackup.KEEP + " mais novas e a última de cada dia dos últimos "
@@ -6789,15 +6127,15 @@ public class Main extends Application {
                 int i = backupEvery.getSelectionModel().getSelectedIndex();
                 if (i < 0) return;
                 AppSettings.setDouble("autoBackupMinutes", BACKUP_MINUTES[i]);
-                restartAutoBackupTimer();
+                network.restartAutoBackupTimer();
             });
             Button backupNow = new Button("Fazer backup agora");
-            backupNow.setOnAction(e -> runBackup("manual", true));
+            backupNow.setOnAction(e -> network.runBackup("manual", true));
             Button restoreButton = new Button("Restaurar backup...");
             restoreButton.setTooltip(new Tooltip("Volta a mesa como estava num backup. Cria uma mesa NOVA com a cópia;"
                     + " a atual não é apagada."));
-            restoreButton.setOnAction(e -> onRestoreBackup());
-            backupStatus = new Label(lastBackupText());
+            restoreButton.setOnAction(e -> network.onRestoreBackup());
+            backupStatus = new Label(network.lastBackupText());
             backupStatus.getStyleClass().add("live-status");
             backupStatus.getStyleClass().add("label-muted");
             backupStatus.setWrapText(true);
@@ -6819,7 +6157,7 @@ public class Main extends Application {
                 if (f == null) return;
                 AppSettings.setString("backupMirrorDir", f.getAbsolutePath());
                 showMirror.run();
-                runBackup("manual", true);
+                network.runBackup("manual", true);
             });
             Button mirrorOff = new Button("Parar a cópia");
             mirrorOff.setOnAction(e -> {
@@ -6855,7 +6193,7 @@ public class Main extends Application {
             mesaSettingsWindow.setScene(sc);
             com.vttcaseiro.view.Icons.applyTo(mesaSettingsWindow);
         }
-        if (backupStatus != null) backupStatus.setText(lastBackupText());
+        if (backupStatus != null) backupStatus.setText(network.lastBackupText());
         mesaSettingsWindow.show();
         mesaSettingsWindow.toFront();
     }
@@ -6935,7 +6273,7 @@ public class Main extends Application {
             if (webPort > 0) {
                 List<String> links = new java.util.ArrayList<>();
                 String scheme = networkService.isTls() ? "https://" : "http://";
-                for (String ip : localIpv4Addresses()) links.add(scheme + ip + ":" + webPort);
+                for (String ip : network.localIpv4Addresses()) links.add(scheme + ip + ":" + webPort);
                 if (links.isEmpty()) links.add(scheme + "localhost:" + webPort);
                 webLinks.setText(String.join("\n", links));
             }
@@ -6972,24 +6310,24 @@ public class Main extends Application {
         Button copyInvite = new Button("Copiar convite", com.vttcaseiro.view.Icons.icon("network", 14));
         copyInvite.setTooltip(new Tooltip("Cole pros jogadores: é tudo que eles precisam (fora a senha da mesa, se tiver)."));
         copyInvite.setOnAction(e -> {
-            if (relayInvite == null) return;
+            if (network.relayInvite == null) return;
             javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-            cc.putString(relayInvite);
+            cc.putString(network.relayInvite);
             javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
-            logEntries.add(LogEntry.system("Convite copiado: " + relayInvite));
+            logEntries.add(LogEntry.system("Convite copiado: " + network.relayInvite));
         });
-        showNode(copyInvite, false);
+        initiative.showNode(copyInvite, false);
         Runnable saveRelay = () -> RelaySettings.save(relayField.getText(), relayKeyField.getText(), relayAuto.isSelected());
         relayAuto.setOnAction(e -> saveRelay.run());
         relayButton.setOnAction(e -> {
             saveRelay.run();
-            onOpenRelay(relayField.getText(), relayKeyField.getText(), false, relayInfo, copyInvite);
+            network.onOpenRelay(relayField.getText(), relayKeyField.getText(), false, relayInfo, copyInvite);
         });
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
             if (networkService.getHostPort() > 0) return;
-            relayInvite = null; // a mesa fechou: o convite nao vale agora
-            showNode(relayInfo, false);
-            showNode(copyInvite, false);
+            network.relayInvite = null; // a mesa fechou: o convite nao vale agora
+            initiative.showNode(relayInfo, false);
+            initiative.showNode(copyInvite, false);
         }));
         HBox relayRow = new HBox(6, relayField, relayButton);
         relayRow.setAlignment(Pos.CENTER_LEFT);
@@ -7004,12 +6342,12 @@ public class Main extends Application {
         Label routerInfo = new Label();
         routerInfo.setWrapText(true);
         routerInfo.setStyle("-fx-text-fill: #8FE0AE;");
-        showNode(routerInfo, false);
+        initiative.showNode(routerInfo, false);
         routerBox.setOnAction(e -> {
             AppSettings.setBool("rede.roteador", routerBox.isSelected());
             if (!routerBox.isSelected()) {
                 routerPort.closeLater();
-                showNode(routerInfo, false);
+                initiative.showNode(routerInfo, false);
             } else if (networkService.getHostPort() > 0) {
                 openRouterPort(routerInfo);
             }
@@ -7031,7 +6369,7 @@ public class Main extends Application {
             hostMore.setManaged(show);
             hostMoreToggle.setText((show ? "▾" : "▸") + "  Senhas, criptografia e ponte");
         });
-        javafx.scene.Node playit = buildPlayitSection();
+        javafx.scene.Node playit = network.buildPlayitSection();
         box.getChildren().addAll(hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
 
         box.getChildren().add(sectionLabel("Conectar"));
@@ -7041,7 +6379,7 @@ public class Main extends Application {
             nameField.setText(req.playerName());
             networkService.connectThroughRelay(req.relayCode());
             networkService.setJoinAsSpectator(req.spectator());
-            onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
+            network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
         }));
         box.getChildren().add(joinButton);
         joinTableButton = joinButton;
@@ -7054,13 +6392,13 @@ public class Main extends Application {
                 ask.setHeaderText(null);
                 if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
             }
-            onHost(nameField.getText(), hostPortField.getText(),
+            network.onHost(nameField.getText(), hostPortField.getText(),
                     hostTablePasswordField.getText(), hostMasterPasswordField.getText(), hostTls.isSelected());
             if (routerBox.isSelected() && networkService.getHostPort() > 0) openRouterPort(routerInfo);
             if (networkService.getHostPort() > 0 && networkService.getRelayCode() == null) {
                 saveRelay.run();
                 if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent()) {
-                    onOpenRelay(RelaySettings.forHosting().get().toString(), relayKeyField.getText(), true, relayInfo, copyInvite);
+                    network.onOpenRelay(RelaySettings.forHosting().get().toString(), relayKeyField.getText(), true, relayInfo, copyInvite);
                 }
             }
         });
@@ -7097,7 +6435,7 @@ public class Main extends Application {
                 onlineListView.getItems().stream().filter(p -> java.util.Objects.equals(p.playerId, chosen.playerId))
                         .findFirst().ifPresent(p -> onlineListView.getSelectionModel().select(p));
             }
-            showNode(playerRow, networkService.isConnected() && networkService.isGm());
+            initiative.showNode(playerRow, networkService.isConnected() && networkService.isGm());
             kickState.run();
         };
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> refreshOnlinePlayers.run()));
@@ -7136,9 +6474,9 @@ public class Main extends Application {
 
         box.getChildren().add(sectionLabel("Nome do grupo"));
         TextField partyNameField = new TextField(partyService.getParty().getName());
-        partyNameField.setOnAction(e -> onRenameParty(partyNameField.getText()));
+        partyNameField.setOnAction(e -> partyUi.onRenameParty(partyNameField.getText()));
         Button renamePartyButton = new Button("Salvar o nome", com.vttcaseiro.view.Icons.icon("save", 14));
-        renamePartyButton.setOnAction(e -> onRenameParty(partyNameField.getText()));
+        renamePartyButton.setOnAction(e -> partyUi.onRenameParty(partyNameField.getText()));
         HBox.setHgrow(partyNameField, Priority.ALWAYS);
         HBox nameRow = new HBox(6, partyNameField, iconize(renamePartyButton));
         nameRow.setAlignment(Pos.CENTER_LEFT);
@@ -7161,11 +6499,11 @@ public class Main extends Application {
                         .orElse("(ficha que ainda não chegou ou que você não pode ver)"));
             }
         });
-        refreshPartyMemberList();
+        partyUi.refreshPartyMemberList();
         Button addMemberButton = new Button("Escolher quem está no grupo...", com.vttcaseiro.view.Icons.icon("add", 14));
         Button removeMemberButton = new Button("Tirar do grupo o escolhido", com.vttcaseiro.view.Icons.icon("trash", 14));
-        removeMemberButton.setOnAction(e -> onRemovePartyMember());
-        addMemberButton.setOnAction(e -> onChoosePartyMembers());
+        removeMemberButton.setOnAction(e -> partyUi.onRemovePartyMember());
+        addMemberButton.setOnAction(e -> partyUi.onChoosePartyMembers());
         refreshPartyName = () -> {
             if (!partyNameField.isFocused()) partyNameField.setText(partyService.getParty().getName());
         };
@@ -7182,32 +6520,32 @@ public class Main extends Application {
                 setText(empty || item == null ? null : item.getName() + " x" + item.getQuantity());
             }
         });
-        refreshPartyInventoryList();
+        partyUi.refreshPartyInventoryList();
         Button addItemButton = new Button("Adicionar item...", com.vttcaseiro.view.Icons.icon("add", 14));
-        addItemButton.setOnAction(e -> onAddPartyItem());
+        addItemButton.setOnAction(e -> partyUi.onAddPartyItem());
         Button transferItemButton = new Button("Passar 1 do escolhido pra ficha aberta", com.vttcaseiro.view.Icons.icon("send", 14));
-        transferItemButton.setOnAction(e -> onTransferPartyItemToLastOpenedCharacter());
+        transferItemButton.setOnAction(e -> partyUi.onTransferPartyItemToLastOpenedCharacter());
         Button splitCoinsButton = new Button("Dividir o tesouro...", com.vttcaseiro.view.Icons.icon("party", 14));
         splitCoinsButton.setTooltip(new Tooltip("Moedas do baú divididas entre quem você marcar (a sobra fica no baú ou vai pra "
                 + "alguém) e cada item do baú pra quem você escolher, tudo de uma vez."));
-        splitCoinsButton.setOnAction(e -> onSplitPartyCoins());
-        partyCoinsLabel = new Label();
-        partyCoinsLabel.getStyleClass().add("label-muted");
-        partyCoinsLabel.setWrapText(true);
+        splitCoinsButton.setOnAction(e -> partyUi.onSplitPartyCoins());
+        partyUi.partyCoinsLabel = new Label();
+        partyUi.partyCoinsLabel.getStyleClass().add("label-muted");
+        partyUi.partyCoinsLabel.setWrapText(true);
         box.getChildren().addAll(sectionHeader("Baú do grupo", iconize(addItemButton), iconize(transferItemButton),
-                iconize(splitCoinsButton)), partyInventoryListView, partyCoinsLabel);
+                iconize(splitCoinsButton)), partyInventoryListView, partyUi.partyCoinsLabel);
         Button xpButton = new Button("Dar XP...", com.vttcaseiro.view.Icons.icon("spark", 14));
-        xpButton.setOnAction(e -> onGiveXp());
+        xpButton.setOnAction(e -> partyUi.onGiveXp());
         Button milestoneButton = new Button("Subir por marco", com.vttcaseiro.view.Icons.icon("next", 14));
         milestoneButton.setTooltip(new Tooltip("Avisa a todos que o grupo sobe de nível (pra quem joga sem XP)."));
-        milestoneButton.setOnAction(e -> onMilestone());
+        milestoneButton.setOnAction(e -> partyUi.onMilestone());
         Label xpHint = new Label("XP: pra cada membro ou dividido, com aviso de quem já pode subir de nível. "
                 + "Marco: avisa que o grupo sobe de nível.");
         xpHint.getStyleClass().add("label-muted");
         xpHint.setWrapText(true);
         HBox xpRow = new HBox(8, xpButton, milestoneButton);
-        partyXpControls = List.of(xpRow, splitCoinsButton);
-        refreshPartyInventoryList();
+        partyUi.partyXpControls = List.of(xpRow, splitCoinsButton);
+        partyUi.refreshPartyInventoryList();
 
         Label hint = new Label("Membros: o mestre escolhe com + quais fichas da mesa (as dele e as dos jogadores) estão no "
                 + "grupo, e todos veem. Baú: o loot de todo mundo; a seta passa 1 unidade do item escolhido pra última "
@@ -7219,7 +6557,7 @@ public class Main extends Application {
         box.getChildren().addAll(xpTitle, xpRow, xpHint);
         Runnable xpByRole = () -> {
             boolean gm = networkService.isGm();
-            for (javafx.scene.Node n : List.of(xpRow, xpHint, splitCoinsButton)) showNode(n, gm);
+            for (javafx.scene.Node n : List.of(xpRow, xpHint, splitCoinsButton)) initiative.showNode(n, gm);
             // quem esta no grupo (e o nome dele) e o mestre que decide; o bau e de todos
             for (Button b : List.of(addMemberButton, removeMemberButton, renamePartyButton)) {
                 b.setDisable(!gm);
@@ -7227,7 +6565,7 @@ public class Main extends Application {
             }
             partyNameField.setEditable(gm);
             // (a referencia, e nao "o de cima": os cartoes do painel mudam as coisas de lugar)
-            showNode(xpTitle, gm);
+            initiative.showNode(xpTitle, gm);
         };
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(xpByRole));
         xpByRole.run();
@@ -7251,20 +6589,20 @@ public class Main extends Application {
         Button pullButton = iconButton("download", "Puxar das fichas: usa a iniciativa que cada jogador rolou na própria "
                 + "ficha (+ o modificador do rastreador)", () -> {
             int n = table.pullInitiativesFromSheets();
-            if (n > 0) refreshInitiativeList();
+            if (n > 0) initiative.refreshInitiativeList();
         });
         Button editButton = iconButton("edit", "Editar a linha escolhida: iniciativa, modificador e cor (ou duplo clique)",
-                this::onEditInitiative);
+                initiative::onEditInitiative);
         Region statusGrow = new Region();
         HBox.setHgrow(statusGrow, Priority.ALWAYS);
-        turnClockPanel = new Label();
-        turnClockPanel.getStyleClass().add("turn-clock");
-        showNode(turnClockPanel, false);
+        initiative.turnClockPanel = new Label();
+        initiative.turnClockPanel.getStyleClass().add("turn-clock");
+        initiative.showNode(initiative.turnClockPanel, false);
         Button timerButton = iconButton("timer", "Relógio do turno: quanto tempo cada um tem pra jogar (só avisa, não pula a vez)",
                 () -> { });
-        timerButton.setOnAction(e -> turnTimerMenu().show(timerButton, javafx.geometry.Side.BOTTOM, 0, 0));
-        turnTimerButton = timerButton;
-        HBox status = new HBox(4, roundLabel, turnClockPanel, statusGrow, timerButton, pullButton, editButton);
+        timerButton.setOnAction(e -> initiative.turnTimerMenu().show(timerButton, javafx.geometry.Side.BOTTOM, 0, 0));
+        initiative.turnTimerButton = timerButton;
+        HBox status = new HBox(4, roundLabel, initiative.turnClockPanel, statusGrow, timerButton, pullButton, editButton);
         status.setAlignment(Pos.CENTER_LEFT);
         box.getChildren().add(status);
         initiativeListView = new ListView<>();
@@ -7283,18 +6621,18 @@ public class Main extends Application {
                     return;
                 }
                 setText(null);
-                setGraphic(initiativeRow(token));
-                String color = trackerColorHex(token.getTrackerColor());
+                setGraphic(initiative.initiativeRow(token));
+                String color = initiative.trackerColorHex(token.getTrackerColor());
                 setStyle("-fx-border-color: transparent transparent transparent " + color + "; -fx-border-width: 0 0 0 4;"
                         + (token.getTrackerColor() == null ? "" : " -fx-background-color: " + color + "33;"));
-                setContextMenu(initiativeMenu(token));
+                setContextMenu(initiative.initiativeMenu(token));
                 boolean current = table.currentTurnToken().map(t -> t == token).orElse(false);
                 if (current) getStyleClass().add("initiative-current");
             }
         });
         initiativeListView.setOnMouseClicked(e -> {
             if (e.getClickCount() == 2) {
-                onEditInitiative();
+                initiative.onEditInitiative();
             }
         });
         box.getChildren().add(initiativeListView);
@@ -7302,21 +6640,21 @@ public class Main extends Application {
         // sem combate: rolar e comecar / comecar com as atuais; em combate: proximo turno / encerrar
         Button rollAllButton = new Button("Rolar e começar", com.vttcaseiro.view.Icons.icon("dice", 14));
         rollAllButton.setTooltip(new Tooltip("Rola a iniciativa de todos os tokens do mapa e começa o combate"));
-        startCombatButton = rollAllButton;
+        initiative.startCombatButton = rollAllButton;
         rollAllButton.setOnAction(e -> table.rollInitiativeForAllAndStart());
         Button startButton = new Button("Começar já");
         startButton.setTooltip(new Tooltip("Começa com as iniciativas que já estão na lista (sem rolar de novo)"));
         startButton.setOnAction(e -> table.startEncounter());
         Button nextTurnButton = new Button("Próximo turno", com.vttcaseiro.view.Icons.icon("next", 14));
-        nextTurnPanelButton = nextTurnButton;
+        initiative.nextTurnPanelButton = nextTurnButton;
         nextTurnButton.setOnAction(e -> table.nextTurn());
         Button endButton = new Button("Encerrar");
         endButton.setTooltip(new Tooltip("Encerrar combate"));
         endButton.setOnAction(e -> table.endEncounter());
-        combatIdleButtons = List.of(rollAllButton, startButton);
-        combatActiveButtons = List.of(nextTurnButton, endButton);
+        initiative.combatIdleButtons = List.of(rollAllButton, startButton);
+        initiative.combatActiveButtons = List.of(nextTurnButton, endButton);
         box.getChildren().add(buttonGrid(rollAllButton, startButton, nextTurnButton, endButton));
-        combatToolButtons = List.of(pullButton, editButton, turnTimerButton);
+        initiative.combatToolButtons = List.of(pullButton, editButton, initiative.turnTimerButton);
         CheckBox followTurnBox = new CheckBox("Levar a tela até quem está na vez");
         followTurnBox.setSelected(com.vttcaseiro.app.AppSettings.getBool("seguirVez", false));
         followTurnBox.setTooltip(new Tooltip("No começo de cada turno a tela vai até o token da vez (só nesta tela). "
@@ -7328,36 +6666,36 @@ public class Main extends Application {
         Button groupSaveButton = new Button("Salvaguarda...");
         groupSaveButton.setTooltip(new Tooltip("Todos rolam contra uma CD; da pra aplicar o dano (cheio em quem"
                 + " falha, metade em quem passa) -- ex.: Fireball."));
-        groupSaveButton.setOnAction(e -> onGroupSave());
+        groupSaveButton.setOnAction(e -> journalUi.onGroupSave());
         groupSaveButton.setGraphic(com.vttcaseiro.view.Icons.icon("spark", 14));
         Button shortRestButton = new Button("Descanso curto");
         shortRestButton.setTooltip(new Tooltip("Quem você escolher gasta dados de vida até ficar quase cheio e recupera "
                 + "o que volta no descanso curto."));
-        shortRestButton.setOnAction(e -> chooseRestSheets(false).ifPresent(table::groupShortRest));
+        shortRestButton.setOnAction(e -> partyUi.chooseRestSheets(false).ifPresent(table::groupShortRest));
         Button longRestButton = new Button("Descanso longo");
         longRestButton.setTooltip(new Tooltip("Quem você escolher recupera PV, dados de vida, espaços de magia e recursos; "
                 + "o chat mostra o que cada um recuperou."));
-        longRestButton.setOnAction(e -> chooseRestSheets(true).ifPresent(table::groupLongRest));
+        longRestButton.setOnAction(e -> partyUi.chooseRestSheets(true).ifPresent(table::groupLongRest));
         Button calcButton = new Button("Dificuldade...", com.vttcaseiro.view.Icons.icon("perigo", 14));
         calcButton.setTooltip(new Tooltip("Calculadora de encontro: dificuldade (2024) dos monstros do mapa (ou dos "
                 + "selecionados) pro nível do grupo."));
-        calcButton.setOnAction(e -> onEncounterCalculator());
+        calcButton.setOnAction(e -> gmTools.onEncounterCalculator());
         groupSaveButton.setTooltip(new Tooltip("Salvaguarda em grupo: " + groupSaveButton.getTooltip().getText()));
         Button gmScreenButton = new Button("Escudo do mestre", com.vttcaseiro.view.Icons.icon("party", 14));
         gmScreenButton.setTooltip(new Tooltip("O grupo todo de uma vez: PV, CA, Percepção/Intuição/Investigação passivas, "
                 + "CD de magia, idiomas e condições"));
         gmScreenButton.setOnAction(e -> showGmScreen());
         box.getChildren().add(buttonGrid(groupSaveButton, shortRestButton, longRestButton, calcButton, gmScreenButton));
-        gmCombatCard = groupSaveButton;
+        initiative.gmCombatCard = groupSaveButton;
         CheckBox groupBox = new CheckBox("Agrupar monstros iguais");
         groupBox.setTooltip(new Tooltip("Monstros da mesma ficha (4 Goblins) rolam uma iniciativa só, aparecem numa linha "
                 + "e jogam no mesmo turno. Vale na próxima \"Rolar e começar\"."));
         groupBox.setSelected(sceneService.getScene().getEncounter().isGroupMonsters());
         groupBox.setOnAction(e -> {
             table.setGroupMonsters(groupBox.isSelected());
-            refreshInitiativeList();
+            initiative.refreshInitiativeList();
         });
-        groupMonstersBox = groupBox;
+        initiative.groupMonstersBox = groupBox;
         box.getChildren().add(groupBox);
         CheckBox approve = new CheckBox("Aprovar pedidos dos jogadores");
         approve.setTooltip(new Tooltip("Pedidos de dano, cura e efeitos. Desligado: o pedido de um jogador (ex.: dano no goblin que ele acertou) e aplicado"
@@ -7366,7 +6704,7 @@ public class Main extends Application {
         approve.setOnAction(e -> approveRequests = approve.isSelected());
         box.getChildren().add(approve);
 
-        refreshInitiativeList();
+        initiative.refreshInitiativeList();
 
         Label hint = new Label("Ícones ao lado da rodada: puxar a iniciativa das fichas e editar a linha escolhida. "
                 + "Bolinha da linha: clique troca a cor (cinza, verde, amarelo, vermelho). Botão direito: "
@@ -7378,650 +6716,6 @@ public class Main extends Application {
         box.getChildren().add(hint);
 
         return new Tab("Combate", wrapInScroll(box));
-    }
-
-    // ---------------- Diario (anotacoes que o mestre revela) ----------------
-
-    private Tab buildJournalTab() {
-        VBox box = new VBox(8);
-        box.setPadding(new Insets(12));
-        journalList = new ListView<>(journalItems);
-        journalList.setPrefHeight(170);
-        journalList.setPlaceholder(emptyHint("Nada no diário ainda."));
-        journalList.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.model.Handout h, boolean empty) {
-                super.updateItem(h, empty);
-                if (empty || h == null) {
-                    setText(null);
-                    setStyle("");
-                    return;
-                }
-                boolean gm = networkService.isGm();
-                String to = h.getRecipients().isEmpty() ? "" : "  \u2192 " + String.join(", ", h.getRecipients());
-                setText(gm ? (h.isRevealed() ? "\u25CF  " : "\u25CB  ") + h.getTitle() + to : h.getTitle());
-                setStyle(gm && h.isRevealed() ? "-fx-text-fill: -c-accent-text;" : "");
-                setTooltip(new Tooltip(gm ? (h.isRevealed() ? (h.getRecipients().isEmpty() ? "Revelada: todos os jogadores veem"
-                        : "Revelada só pra " + String.join(", ", h.getRecipients())) : "Só você vê")
-                        : "Clique duplo abre em janela"));
-            }
-        });
-        journalViewer = new VBox(6);
-        journalList.getSelectionModel().selectedItemProperty().addListener((o, a, h) -> showHandout(h));
-        journalList.setOnMouseClicked(e -> {
-            com.vttcaseiro.model.Handout h = journalList.getSelectionModel().getSelectedItem();
-            if (e.getClickCount() == 2 && h != null) openHandoutWindow(h);
-        });
-
-        Button add = new Button("Nova anotação", com.vttcaseiro.view.Icons.icon("add", 14));
-        add.setOnAction(e -> editHandout(null));
-        Button edit = new Button("Editar a escolhida", com.vttcaseiro.view.Icons.icon("edit", 14));
-        edit.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = journalList.getSelectionModel().getSelectedItem();
-            if (h != null) editHandout(h);
-        });
-        Button reveal = new Button("Revelar / esconder", com.vttcaseiro.view.Icons.icon("eye", 14));
-        reveal.setTooltip(new Tooltip("Revelar manda a anotação pra todos os jogadores (e pra quem entrar depois)."));
-        reveal.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = journalList.getSelectionModel().getSelectedItem();
-            if (h != null) setHandoutRevealed(h, !h.isRevealed());
-        });
-        Button sendImage = new Button("Mandar imagem pra...", com.vttcaseiro.view.Icons.icon("image", 14));
-        sendImage.setTooltip(new Tooltip("Escolhe uma imagem (bilhete, mapa, retrato), pra quem vai, e ela abre na tela deles. "
-                + "Fica guardada no Diário de cada um."));
-        sendImage.setOnAction(e -> sendImageToPlayers());
-        Button show = new Button("Abrir na tela deles", com.vttcaseiro.view.Icons.icon("send", 14));
-        show.setTooltip(new Tooltip("Revela a escolhida (se ainda não estava) e já abre na tela de quem recebe."));
-        show.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = journalList.getSelectionModel().getSelectedItem();
-            if (h != null) showHandoutToPlayers(h);
-        });
-        Button remove = new Button("Apagar", com.vttcaseiro.view.Icons.icon("trash", 14));
-        remove.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = journalList.getSelectionModel().getSelectedItem();
-            if (h == null) return;
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + h.getTitle() + "\" do diário?");
-            confirm.setHeaderText(null);
-            confirm.initOwner(stage);
-            confirm.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-                List<com.vttcaseiro.model.Handout> all = handoutStore.load();
-                all.removeIf(x -> x.getId().equals(h.getId()));
-                handoutStore.save(all);
-                if (h.isRevealed()) networkService.sendHandoutRemove(h.getId());
-                refreshJournal();
-            });
-        });
-        HBox gmButtons = new HBox(4, iconize(add), iconize(sendImage), iconize(edit), iconize(reveal), iconize(show), iconize(remove));
-        gmButtons.setAlignment(Pos.CENTER_RIGHT);
-        Label hint = new Label();
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        gmOnlyJournalControls = List.of(gmButtons);
-        Runnable byRole = () -> {
-            boolean gm = networkService.isGm();
-            gmButtons.setVisible(gm);
-            gmButtons.setManaged(gm);
-            hint.setText(gm ? "Só você vê as anotações até revelar (\u25CF = revelada, \u2192 = só pra esses jogadores). "
-                    + "Clique duplo abre em janela."
-                    : "Aqui aparecem as anotações que o mestre revelar. Clique duplo abre em janela.");
-            refreshJournal();
-        };
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
-            byRole.run();
-            // Mestre que acabou de hospedar/conectar: manda o que ja estava revelado.
-            if (networkService.isConnected() && networkService.isGm()) {
-                for (com.vttcaseiro.model.Handout h : handoutStore.load()) if (h.isRevealed()) networkService.sendHandout(h);
-            }
-        }));
-        byRole.run();
-        box.getChildren().addAll(sectionHeader("Diário da mesa", gmButtons), journalList, journalViewer, hint,
-                buildPlayerNotesSection(), buildTablesSection(), buildDecksSection());
-        return new Tab("Diário", wrapInScroll(box));
-    }
-
-    // ---------------- anotacoes dos jogadores (so minhas ou do grupo)
-
-    private javafx.scene.Node buildPlayerNotesSection() {
-        playerNotesList = new ListView<>(playerNoteItems);
-        playerNotesList.setPrefHeight(130);
-        playerNotesList.setPlaceholder(emptyHint("Nenhuma anotação ainda.\nUse + pra escrever (só pra você ou pro grupo)."));
-        playerNotesList.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.model.Handout h, boolean empty) {
-                super.updateItem(h, empty);
-                if (empty || h == null) {
-                    setText(null);
-                    setTooltip(null);
-                    return;
-                }
-                boolean shared = groupNotes.containsKey(h.getId());
-                setText(shared ? (h.getAuthor() == null ? "?" : h.getAuthor()) + ": " + h.getTitle() : "(só eu) " + h.getTitle());
-                setTooltip(new Tooltip(shared ? "Compartilhada com o grupo" : "Só você vê (fica neste computador)"));
-            }
-        });
-        playerNoteViewer = new Label();
-        playerNoteViewer.setWrapText(true);
-        playerNotesList.getSelectionModel().selectedItemProperty().addListener((o, a, h) ->
-                playerNoteViewer.setText(h == null ? "" : h.getText()));
-        Button add = new Button("Nova anotação", com.vttcaseiro.view.Icons.icon("add", 14));
-        add.setOnAction(e -> editPlayerNote(null));
-        Button edit = new Button("Editar a escolhida", com.vttcaseiro.view.Icons.icon("edit", 14));
-        edit.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = playerNotesList.getSelectionModel().getSelectedItem();
-            if (h == null) return;
-            if (!canEditPlayerNote(h)) {
-                showError("Essa anotação é de " + h.getAuthor() + ": só quem escreveu (ou o mestre) muda.");
-                return;
-            }
-            editPlayerNote(h);
-        });
-        Button remove = new Button("Apagar a escolhida", com.vttcaseiro.view.Icons.icon("trash", 14));
-        remove.setOnAction(e -> {
-            com.vttcaseiro.model.Handout h = playerNotesList.getSelectionModel().getSelectedItem();
-            if (h == null) return;
-            if (!canEditPlayerNote(h)) {
-                showError("Essa anotação é de " + h.getAuthor() + ": só quem escreveu (ou o mestre) apaga.");
-                return;
-            }
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + h.getTitle() + "\"?");
-            confirm.setHeaderText(null);
-            confirm.initOwner(stage);
-            confirm.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> deletePlayerNote(h));
-        });
-        Label hint = new Label("Suas anotações da campanha. \"Só eu\" fica neste computador; compartilhada aparece no Diário "
-                + "de todo mundo (e de quem entrar depois).");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        if (networkService.isGm() && !visiting && groupNotesStore != null) {
-            for (com.vttcaseiro.model.Handout h : groupNotesStore.load()) groupNotes.put(h.getId(), h);
-        }
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
-            // mestre que acabou de hospedar/conectar: manda de novo o que o grupo tinha compartilhado
-            if (networkService.isConnected() && networkService.getHostPort() > 0 && groupNotesStore != null) {
-                for (com.vttcaseiro.model.Handout h : groupNotesStore.load()) networkService.sendGroupNote(h);
-            }
-            refreshPlayerNotes();
-        }));
-        refreshPlayerNotes();
-        VBox box = new VBox(8, sectionHeader("Anotações dos jogadores", iconize(add), iconize(edit), iconize(remove)),
-                playerNotesList, playerNoteViewer, hint);
-        box.getStyleClass().add("panel-section");
-        return box;
-    }
-
-    boolean canEditPlayerNote(com.vttcaseiro.model.Handout h) {
-        if (!groupNotes.containsKey(h.getId())) return true; // so minha
-        return networkService.isGm() || java.util.Objects.equals(h.getAuthor(), networkService.getPlayerName());
-    }
-
-    void refreshPlayerNotes() {
-        if (playerNotesList == null) return;
-        String selected = playerNotesList.getSelectionModel().getSelectedItem() == null ? null
-                : playerNotesList.getSelectionModel().getSelectedItem().getId();
-        List<com.vttcaseiro.model.Handout> all = new ArrayList<>(myNotesStore == null ? List.of() : myNotesStore.load());
-        all.addAll(groupNotes.values());
-        playerNoteItems.setAll(all);
-        playerNotesList.refresh();
-        for (com.vttcaseiro.model.Handout h : playerNoteItems) {
-            if (h.getId().equals(selected)) {
-                playerNotesList.getSelectionModel().select(h);
-                playerNoteViewer.setText(h.getText());
-                return;
-            }
-        }
-        playerNoteViewer.setText("");
-    }
-
-    void editPlayerNote(com.vttcaseiro.model.Handout existing) {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle(existing == null ? "Nova anotação" : "Editar anotação");
-        dialog.setHeaderText(null);
-        dialog.initOwner(stage);
-        TextField title = new TextField(existing == null ? "" : existing.getTitle());
-        title.setPromptText("Pistas sobre o culto");
-        javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(existing == null ? "" : existing.getText());
-        text.setWrapText(true);
-        text.setPrefRowCount(10);
-        boolean wasShared = existing != null && groupNotes.containsKey(existing.getId());
-        CheckBox share = new CheckBox("Compartilhar com o grupo");
-        share.setSelected(wasShared);
-        share.setDisable(!networkService.isConnected() && !wasShared);
-        if (!networkService.isConnected()) share.setTooltip(new Tooltip("Conecte numa mesa pra compartilhar."));
-        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text, share);
-        content.setPrefWidth(440);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            if (title.getText().isBlank() && text.getText().isBlank()) return;
-            savePlayerNote(existing, title.getText(), text.getText(), share.isSelected());
-        });
-    }
-
-    /** Guarda (so minha) ou manda pro grupo; mudar de um pro outro tira do lugar antigo. */
-    void savePlayerNote(com.vttcaseiro.model.Handout existing, String title, String text, boolean shared) {
-        com.vttcaseiro.model.Handout h = existing == null ? new com.vttcaseiro.model.Handout() : existing;
-        h.setTitle(title);
-        h.setText(text);
-        boolean wasShared = existing != null && groupNotes.containsKey(existing.getId());
-        List<com.vttcaseiro.model.Handout> mine = myNotesStore.load();
-        if (shared && networkService.isConnected()) {
-            if (!wasShared) {
-                mine.removeIf(x -> x.getId().equals(h.getId()));
-                myNotesStore.save(mine);
-            }
-            networkService.sendGroupNote(h); // volta do servidor carimbada com o autor
-            logEntries.add(LogEntry.system("Anotação compartilhada com o grupo: " + h.getTitle()));
-        } else {
-            if (wasShared) {
-                groupNotes.remove(h.getId());
-                networkService.sendGroupNoteRemove(h.getId());
-                h.setAuthor(null);
-                if (networkService.isGm() && savesHere()) groupNotesStore.save(new ArrayList<>(groupNotes.values()));
-            }
-            mine.removeIf(x -> x.getId().equals(h.getId()));
-            mine.add(h);
-            myNotesStore.save(mine);
-        }
-        refreshPlayerNotes();
-    }
-
-    void deletePlayerNote(com.vttcaseiro.model.Handout h) {
-        if (groupNotes.remove(h.getId()) != null) {
-            networkService.sendGroupNoteRemove(h.getId());
-            if (networkService.isGm() && savesHere()) groupNotesStore.save(new ArrayList<>(groupNotes.values()));
-        } else {
-            List<com.vttcaseiro.model.Handout> mine = myNotesStore.load();
-            mine.removeIf(x -> x.getId().equals(h.getId()));
-            myNotesStore.save(mine);
-        }
-        refreshPlayerNotes();
-    }
-
-    /** Anotacao do grupo chegou (nova ou mudada). */
-    void onGroupNoteReceived(com.vttcaseiro.model.Handout h) {
-        boolean isNew = !groupNotes.containsKey(h.getId());
-        groupNotes.put(h.getId(), h);
-        if (networkService.isGm() && savesHere() && groupNotesStore != null) groupNotesStore.save(new ArrayList<>(groupNotes.values()));
-        if (isNew && h.getAuthor() != null && !h.getAuthor().equals(networkService.getPlayerName())) {
-            logEntries.add(LogEntry.system(h.getAuthor() + " compartilhou no Diário: " + h.getTitle()));
-        }
-        refreshPlayerNotes();
-    }
-
-    private void refreshJournal() {
-        if (journalList == null) return;
-        String selected = journalList.getSelectionModel().getSelectedItem() == null ? null
-                : journalList.getSelectionModel().getSelectedItem().getId();
-        if (networkService.isGm()) journalItems.setAll(handoutStore.load());
-        else journalItems.setAll(receivedHandouts.values());
-        journalList.refresh();
-        for (com.vttcaseiro.model.Handout h : journalItems) {
-            if (h.getId().equals(selected)) {
-                journalList.getSelectionModel().select(h);
-                showHandout(h);
-                return;
-            }
-        }
-        showHandout(null);
-    }
-
-    private javafx.scene.image.Image handoutImage(com.vttcaseiro.model.Handout h) {
-        if (h.getImageAssetId() == null || imageAssetService == null) return null;
-        try {
-            // imagem do diario: ate 4096 de lado (da pra ler um mapa de mao), sem estourar a placa de video
-            com.vttcaseiro.view.SafeImage.Loaded l = com.vttcaseiro.view.SafeImage.read(
-                    imageAssetService.readBytes(h.getImageAssetId()), 4096, 4096L * 4096L);
-            return l == null ? null : l.image();
-        } catch (IOException ex) {
-            return null; // ainda chegando pela rede
-        }
-    }
-
-    private void showHandout(com.vttcaseiro.model.Handout h) {
-        if (journalViewer == null) return;
-        journalViewer.getChildren().clear();
-        if (h == null) return;
-        Label title = new Label(h.getTitle());
-        title.getStyleClass().add("label-title");
-        title.setWrapText(true);
-        journalViewer.getChildren().add(title);
-        javafx.scene.image.Image img = handoutImage(h);
-        if (img != null) {
-            javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(img);
-            view.setPreserveRatio(true);
-            view.setFitWidth(Math.min(330, img.getWidth()));
-            journalViewer.getChildren().add(view);
-        } else if (h.getImageAssetId() != null) {
-            journalViewer.getChildren().add(new Label("(imagem chegando... selecione de novo em instantes)"));
-        }
-        Label text = new Label(h.getText());
-        text.setWrapText(true);
-        journalViewer.getChildren().add(text);
-    }
-
-    /** Janela grande (pra imagem de mapa/carta e leitura confortavel). */
-    private void openHandoutWindow(com.vttcaseiro.model.Handout h) {
-        VBox content = new VBox(10);
-        content.setPadding(new Insets(16));
-        content.setStyle("-fx-background-color: -c-bg;");
-        Label title = new Label(h.getTitle());
-        title.getStyleClass().add("label-title");
-        content.getChildren().add(title);
-        javafx.scene.image.ImageView view = new javafx.scene.image.ImageView();
-        view.setPreserveRatio(true);
-        java.util.function.Predicate<javafx.scene.image.Image> put = img -> {
-            if (img == null) return false;
-            view.setImage(img);
-            view.setFitWidth(Math.min(760, img.getWidth()));
-            return true;
-        };
-        if (h.getImageAssetId() != null) {
-            content.getChildren().add(view);
-            if (!put.test(handoutImage(h))) {
-                // a imagem ainda esta chegando pela rede: tenta de novo por uns segundos
-                Label wait = new Label("(imagem chegando...)");
-                wait.getStyleClass().add("label-muted");
-                content.getChildren().add(wait);
-                javafx.animation.Timeline retry = new javafx.animation.Timeline();
-                retry.getKeyFrames().add(new javafx.animation.KeyFrame(javafx.util.Duration.millis(500), e -> {
-                    if (put.test(handoutImage(h))) {
-                        content.getChildren().remove(wait);
-                        retry.stop();
-                    }
-                }));
-                retry.setCycleCount(40);
-                retry.setOnFinished(e -> wait.setText("(a imagem não chegou; abra de novo pelo Diário)"));
-                retry.play();
-            }
-        }
-        Label text = new Label(h.getText());
-        text.setWrapText(true);
-        text.setStyle("-fx-font-size: 14px;");
-        content.getChildren().add(text);
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        javafx.stage.Stage window = new javafx.stage.Stage();
-        window.initOwner(stage);
-        window.setTitle(h.getTitle());
-        Scene scene = new Scene(scroll, 820, 640);
-        scene.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
-        window.setScene(scene);
-        window.show();
-    }
-
-    private void editHandout(com.vttcaseiro.model.Handout existing) {
-        editHandout(existing, null, null, false);
-    }
-
-    /** Escolhe a imagem e abre o dialogo ja com ela, marcado pra abrir na tela de quem recebe. */
-    private void sendImageToPlayers() {
-        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-        chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
-        java.io.File f = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
-        if (f == null) return;
-        try {
-            String asset = imageAssetService.importFile(f.toPath());
-            String title = f.getName().replaceFirst("\\.[^.]+$", "");
-            editHandout(null, asset, title, true);
-        } catch (IOException ex) {
-            showError("Não foi possível usar a imagem: " + ex.getMessage());
-        }
-    }
-
-    /** Revela (se precisar) e abre na tela de quem recebe. */
-    private void showHandoutToPlayers(com.vttcaseiro.model.Handout handout) {
-        List<com.vttcaseiro.model.Handout> all = handoutStore.load();
-        for (com.vttcaseiro.model.Handout h : all) {
-            if (!h.getId().equals(handout.getId())) continue;
-            h.setRevealed(true);
-            handoutStore.save(all);
-            networkService.sendHandoutShow(h);
-            logEntries.add(LogEntry.system("Mostrando \"" + h.getTitle() + "\" pra "
-                    + (h.getRecipients().isEmpty() ? "todos os jogadores" : String.join(", ", h.getRecipients())) + "."));
-            break;
-        }
-        refreshJournal();
-    }
-
-    /** Nomes pra "pra quem": quem esta conectado (menos eu) e quem ja estava na lista. */
-    List<String> handoutRecipientChoices(com.vttcaseiro.model.Handout existing) {
-        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
-        String me = networkService.getPlayerName();
-        for (String n : networkService.getOnlinePlayers()) if (n != null && !n.equals(me)) names.add(n);
-        if (existing != null) names.addAll(existing.getRecipients());
-        return new ArrayList<>(names);
-    }
-
-    private void editHandout(com.vttcaseiro.model.Handout existing, String presetAsset, String presetTitle, boolean presetShow) {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle(existing == null ? (presetAsset != null ? "Mandar imagem" : "Nova anotação") : "Editar anotação");
-        dialog.setHeaderText(existing != null && existing.isRevealed() ? "Revelada: os jogadores recebem a mudança" : null);
-        dialog.initOwner(stage);
-        TextField title = new TextField(existing == null ? (presetTitle == null ? "" : presetTitle) : existing.getTitle());
-        title.setPromptText("Carta do Barao");
-        javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(existing == null ? "" : existing.getText());
-        text.setWrapText(true);
-        text.setPrefRowCount(10);
-        String[] assetId = {existing == null ? presetAsset : existing.getImageAssetId()};
-        Label imageInfo = new Label(assetId[0] == null ? "Sem imagem" : "Com imagem");
-        imageInfo.getStyleClass().add("label-muted");
-        Button chooseImage = new Button("Escolher imagem...");
-        chooseImage.setOnAction(e -> {
-            javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-            chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
-            java.io.File f = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
-            if (f == null) return;
-            try {
-                assetId[0] = imageAssetService.importFile(f.toPath());
-                imageInfo.setText("Com imagem: " + f.getName());
-            } catch (IOException ex) {
-                showError("Não foi possível usar a imagem: " + ex.getMessage());
-            }
-        });
-        Button noImage = new Button("Tirar imagem");
-        noImage.setOnAction(e -> {
-            assetId[0] = null;
-            imageInfo.setText("Sem imagem");
-        });
-        // pra quem vai: todos, ou so alguns (cada um ve so o que e dele)
-        List<String> names = handoutRecipientChoices(existing);
-        javafx.scene.control.ToggleGroup toWhom = new javafx.scene.control.ToggleGroup();
-        javafx.scene.control.RadioButton toAll = new javafx.scene.control.RadioButton("Todos os jogadores");
-        javafx.scene.control.RadioButton toSome = new javafx.scene.control.RadioButton("Só pra:");
-        toAll.setToggleGroup(toWhom);
-        toSome.setToggleGroup(toWhom);
-        javafx.scene.layout.FlowPane picks = new javafx.scene.layout.FlowPane(10, 6);
-        List<CheckBox> pickBoxes = new ArrayList<>();
-        for (String n : names) {
-            CheckBox cb = new CheckBox(n);
-            cb.setSelected(existing != null && existing.getRecipients().contains(n));
-            pickBoxes.add(cb);
-            picks.getChildren().add(cb);
-        }
-        if (names.isEmpty()) {
-            Label none = new Label("(ninguém conectado agora)");
-            none.getStyleClass().add("label-muted");
-            picks.getChildren().add(none);
-            toSome.setDisable(true);
-        }
-        boolean some = existing != null && !existing.getRecipients().isEmpty();
-        (some ? toSome : toAll).setSelected(true);
-        picks.disableProperty().bind(toSome.selectedProperty().not());
-        CheckBox showNow = new CheckBox("Revelar e abrir agora na tela de quem recebe");
-        showNow.setSelected(presetShow);
-        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text,
-                new HBox(8, chooseImage, noImage, imageInfo), new Label("Pra quem"), new HBox(12, toAll, toSome), picks, showNow);
-        content.setPrefWidth(460);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            if (title.getText().isBlank() && text.getText().isBlank()) return;
-            List<com.vttcaseiro.model.Handout> all = handoutStore.load();
-            com.vttcaseiro.model.Handout h = existing == null ? new com.vttcaseiro.model.Handout()
-                    : all.stream().filter(x -> x.getId().equals(existing.getId())).findFirst().orElse(existing);
-            h.setTitle(title.getText());
-            h.setText(text.getText());
-            h.setImageAssetId(assetId[0]);
-            List<String> chosen = new ArrayList<>();
-            if (toSome.isSelected()) for (CheckBox cb : pickBoxes) if (cb.isSelected()) chosen.add(cb.getText());
-            h.setRecipients(chosen);
-            if (showNow.isSelected()) h.setRevealed(true);
-            if (all.stream().noneMatch(x -> x.getId().equals(h.getId()))) all.add(h);
-            handoutStore.save(all);
-            if (showNow.isSelected()) {
-                networkService.sendHandoutShow(h);
-                logEntries.add(LogEntry.system("Mostrando \"" + h.getTitle() + "\" pra "
-                        + (chosen.isEmpty() ? "todos os jogadores" : String.join(", ", chosen)) + "."));
-            } else if (h.isRevealed()) {
-                networkService.sendHandout(h);
-            }
-            refreshJournal();
-            journalItems.stream().filter(x -> x.getId().equals(h.getId())).findFirst()
-                    .ifPresent(x -> journalList.getSelectionModel().select(x));
-        });
-    }
-
-    private void setHandoutRevealed(com.vttcaseiro.model.Handout handout, boolean revealed) {
-        List<com.vttcaseiro.model.Handout> all = handoutStore.load();
-        for (com.vttcaseiro.model.Handout h : all) {
-            if (!h.getId().equals(handout.getId())) continue;
-            h.setRevealed(revealed);
-            handoutStore.save(all);
-            networkService.sendHandout(h);
-            if (revealed) announce("O mestre revelou no diário: " + h.getTitle());
-            else logEntries.add(LogEntry.system("\"" + h.getTitle() + "\" voltou a ser só do mestre."));
-            break;
-        }
-        refreshJournal();
-    }
-
-    /** Dialogo da salvaguarda em grupo (CD, atributo, alvos, dano opcional). */
-    private void onGroupSave() {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle("Salvaguarda em grupo");
-        dialog.setHeaderText("Todos rolam; o resultado vai pro chat");
-        dialog.initOwner(stage);
-        ComboBox<com.vttcaseiro.character.Ability> ability = new ComboBox<>(
-                FXCollections.observableArrayList(com.vttcaseiro.character.Ability.values()));
-        ability.setValue(com.vttcaseiro.character.Ability.DEXTERITY);
-        ability.setConverter(new javafx.util.StringConverter<>() {
-            @Override public String toString(com.vttcaseiro.character.Ability a) { return a == null ? "" : a.abbreviationPt(); }
-            @Override public com.vttcaseiro.character.Ability fromString(String s) { return null; }
-        });
-        TextField dc = new TextField("15");
-        dc.setPrefColumnCount(4);
-        ComboBox<String> who = new ComboBox<>(FXCollections.observableArrayList(
-                "Alvos marcados", "Todos os tokens", "Só personagens (fichas)", "Só monstros e outros"));
-        who.setValue(mapView.getTargets().isEmpty() ? "Todos os tokens" : "Alvos marcados");
-        ComboBox<String> dmgType = new ComboBox<>(FXCollections.observableArrayList("(sem tipo)", "acido",
-                "contundente", "frio", "fogo", "energia", "eletrico", "necrotico", "perfurante", "veneno",
-                "psiquico", "radiante", "cortante", "trovejante"));
-        dmgType.setValue("(sem tipo)");
-        TextField damage = new TextField();
-        damage.setPromptText("ex.: 8d6 (vazio = sem dano)");
-        CheckBox half = new CheckBox("Quem passa leva metade");
-        half.setSelected(true);
-        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
-        grid.setHgap(10);
-        grid.setVgap(8);
-        grid.addRow(0, new Label("Atributo"), ability);
-        grid.addRow(1, new Label("CD"), dc);
-        grid.addRow(2, new Label("Quem rola"), who);
-        grid.addRow(3, new Label("Dano"), damage);
-        grid.addRow(4, new Label("Tipo"), dmgType);
-        grid.add(half, 1, 5);
-        dialog.getDialogPane().setContent(grid);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            int cd;
-            try {
-                cd = Integer.parseInt(dc.getText().trim());
-            } catch (NumberFormatException ex) {
-                showError("CD inválida: " + dc.getText());
-                return;
-            }
-            List<TokenModel> targets = new java.util.ArrayList<>();
-            if (who.getValue().startsWith("Alvos")) targets.addAll(mapView.getTargets());
-            else for (TokenModel t : sceneService.getScene().getTokens()) {
-                boolean pc = t.getCharacterSheetId() != null;
-                if (who.getValue().startsWith("Todos") || (pc == who.getValue().startsWith("Só personagens"))) {
-                    targets.add(t);
-                }
-            }
-            table.groupSave(ability.getValue(), cd, targets, damage.getText(), half.isSelected(),
-                    com.vttcaseiro.character.DamageTypes.find(dmgType.getValue()));
-        });
-    }
-
-    // ---------------- Macros ----------------
-
-    private void refreshMacroRow() {
-        if (macroRow == null) return;
-        macroRow.getChildren().clear();
-        List<com.vttcaseiro.library.MacroStore.Macro> macros = macroStore.load();
-        for (com.vttcaseiro.library.MacroStore.Macro m : macros) {
-            Button b = new Button(m.getName());
-            b.getStyleClass().addAll("chip", "chip-macro");
-            b.setMinWidth(Region.USE_PREF_SIZE);
-            b.setTooltip(new Tooltip(String.join("\n", m.lines()) + "\n\n(botão direito: editar/remover)"));
-            b.setOnAction(e -> runMacro(m));
-            javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
-            javafx.scene.control.MenuItem edit = new javafx.scene.control.MenuItem("Editar...");
-            edit.setOnAction(e -> editMacro(m));
-            javafx.scene.control.MenuItem remove = new javafx.scene.control.MenuItem("Remover");
-            remove.setOnAction(e -> {
-                List<com.vttcaseiro.library.MacroStore.Macro> all = macroStore.load();
-                all.removeIf(x -> x.getName().equals(m.getName()));
-                macroStore.save(all);
-                refreshMacroRow();
-            });
-            menu.getItems().addAll(edit, remove);
-            b.setContextMenu(menu);
-            macroRow.getChildren().add(b);
-        }
-        Button add = new Button("+ Macro");
-        add.getStyleClass().add("chip");
-        add.setMinWidth(Region.USE_PREF_SIZE);
-        add.setTooltip(new Tooltip("Cria um botão que roda uma ou mais linhas do chat (ex.: /r 1d20+7)"));
-        add.setOnAction(e -> editMacro(null));
-        macroRow.getChildren().add(add);
-    }
-
-    /** Roda cada linha da macro como se fosse digitada no chat. */
-    private void runMacro(com.vttcaseiro.library.MacroStore.Macro macro) {
-        for (String line : macro.lines()) onChatInput(line);
-    }
-
-    private void editMacro(com.vttcaseiro.library.MacroStore.Macro existing) {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle(existing == null ? "Nova macro" : "Editar macro");
-        dialog.setHeaderText("Uma linha por comando do chat");
-        dialog.initOwner(stage);
-        TextField name = new TextField(existing == null ? "" : existing.getName());
-        name.setPromptText("Ataque furtivo");
-        javafx.scene.control.TextArea commands = new javafx.scene.control.TextArea(
-                existing == null ? "" : existing.getCommands());
-        commands.setPromptText("/r 1d20+7\n/r 1d6+4+3d6\nAtaque furtivo!");
-        commands.setPrefRowCount(5);
-        Label hint = new Label("Vale tudo que o chat aceita: /r (rolar), /gr (escondida), /w Nome (sussurro), texto.");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        VBox content = new VBox(8, new Label("Nome do botão"), name, new Label("Comandos"), commands, hint);
-        content.setPrefWidth(380);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            if (name.getText().isBlank() || commands.getText().isBlank()) return;
-            List<com.vttcaseiro.library.MacroStore.Macro> all = macroStore.load();
-            if (existing != null) all.removeIf(x -> x.getName().equals(existing.getName()));
-            all.removeIf(x -> x.getName().equalsIgnoreCase(name.getText().trim()));
-            all.add(new com.vttcaseiro.library.MacroStore.Macro(name.getText(), commands.getText()));
-            macroStore.save(all);
-            refreshMacroRow();
-        });
     }
 
     private VBox buildChatPanel() {
@@ -8219,7 +6913,7 @@ public class Main extends Application {
 
         macroRow = new javafx.scene.layout.FlowPane(5, 4);
         macroRow.setAlignment(Pos.CENTER_LEFT);
-        refreshMacroRow();
+        journalUi.refreshMacroRow();
 
         // macros na mesma linha de Vantagem/Desvantagem: uma linha a menos embaixo do chat
         quickRow.getChildren().add(macroRow);
@@ -8442,11 +7136,11 @@ public class Main extends Application {
 
     /** "" (ou so espaco) vira null -- pros campos de senha opcionais da
      * aba Rede: campo vazio = sem senha nenhuma, igual sempre foi. */
-    private static String blankToNull(String text) {
+    static String blankToNull(String text) {
         return (text == null || text.isBlank()) ? null : text;
     }
 
-    private Label sectionLabel(String text) {
+    Label sectionLabel(String text) {
         Label label = new Label(text);
         label.getStyleClass().add("label-section");
         return label;
@@ -8517,8 +7211,8 @@ public class Main extends Application {
         Optional<String> choice = pick.showAndWait();
         if (choice.isEmpty()) return;
         try {
-            if (choice.get().equals(saved)) importAzgaarMap();
-            else if (choice.get().equals(create)) openAzgaarGenerator();
+            if (choice.get().equals(saved)) azgaarUi.importAzgaarMap();
+            else if (choice.get().equals(create)) azgaarUi.openAzgaarGenerator();
             else if (choice.get().equals(dungeon)) importWatabouDungeon();
             else if (choice.get().equals(uvtt)) importUniversalVtt();
             else importGeneratorImage(choice.get().equals(world));
@@ -8554,1044 +7248,6 @@ public class Main extends Application {
         logEntries.add(LogEntry.system("Mapa Universal VTT importado: " + m.widthCells() + " × " + m.heightCells()
                 + " casas, " + (m.walls().size() - m.doors()) + " paredes, " + m.doors() + " portas, "
                 + m.lights().size() + " luzes." + (m.walls().isEmpty() ? "" : " Visão ligada.")));
-    }
-
-    // ---------------- mundo salvo do Azgaar (.map)
-
-    private com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.SavedWorld> worldStore() {
-        return new com.vttcaseiro.library.JsonListStore<>(mesaRepository.getRoot(), "mundos.json",
-                new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.SavedWorld>>() { }.getType());
-    }
-
-    /**
-     * Mundo salvo do Azgaar: o .map traz os reinos, os povoados, os marcadores, as culturas e as religioes; a imagem
-     * vem do PNG exportado do mesmo mundo. Reinos viram faccoes, povoados e marcadores viram pins, o resto vai pro
-     * Diario. O mundo fica guardado na mesa pra abrir regioes dele depois.
-     */
-    private void importAzgaarMap() throws IOException {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Mundo do Azgaar (.map do Save, ou JSON do Export > JSON > Full)");
-        chooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Mundo do Azgaar (.map ou .json)", "*.map", "*.json", "*.gz"),
-                new FileChooser.ExtensionFilter("Todos", "*.*"));
-        File file = chooser.showOpenDialog(stage);
-        if (file != null) importAzgaarFile(file);
-    }
-
-    /** Fica de olho nos downloads enquanto o gerador do Azgaar esta em uso (null = parado). */
-    private javafx.animation.Timeline generatorWatch;
-
-    /** Abre o gerador do Azgaar numa janela propria e oferece importar o mundo quando ele for salvo. */
-    void openAzgaarGenerator() {
-        if (!com.vttcaseiro.importer.AzgaarGenerator.openWindow()) {
-            getHostServices().showDocument(com.vttcaseiro.importer.AzgaarGenerator.URL);
-        }
-        logEntries.add(LogEntry.system("Gerador do Azgaar aberto. Quando o mundo estiver pronto, salve no computador "
-                + "(Save > machine, ou Export > JSON > Full): o programa acha o arquivo nos Downloads e oferece importar."));
-        if (generatorWatch != null) generatorWatch.stop();
-        long start = System.currentTimeMillis();
-        MesaRepository mesa = mesaRepository;
-        java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
-        com.vttcaseiro.importer.AzgaarGenerator.Watch[] watch = {null};
-        generatorWatch = new javafx.animation.Timeline();
-        javafx.animation.Timeline mine = generatorWatch;
-        mine.getKeyFrames().add(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(2), e -> {
-            // trocou de mesa ou passou tempo demais: para de olhar
-            if (mesaRepository != mesa || System.currentTimeMillis() - start > 4 * 3600_000L) {
-                mine.stop();
-                return;
-            }
-            if (!busy.compareAndSet(false, true)) return; // ainda olhando, ou perguntando
-            Thread t = new Thread(() -> {
-                List<java.nio.file.Path> found = List.of();
-                try {
-                    if (watch[0] == null) {
-                        watch[0] = new com.vttcaseiro.importer.AzgaarGenerator.Watch(
-                                com.vttcaseiro.importer.AzgaarGenerator.downloads(), start - 2000);
-                    }
-                    found = watch[0].poll();
-                } finally {
-                    if (found.isEmpty()) busy.set(false);
-                }
-                if (found.isEmpty()) return;
-                java.nio.file.Path file = found.get(found.size() - 1);
-                Platform.runLater(() -> {
-                    try {
-                        if (mesaRepository == mesa) offerGeneratedWorld(file);
-                    } finally {
-                        busy.set(false);
-                    }
-                });
-            }, "azgaar-downloads");
-            t.setDaemon(true);
-            t.start();
-        }));
-        mine.setCycleCount(javafx.animation.Timeline.INDEFINITE);
-        mine.play();
-    }
-
-    private void offerGeneratedWorld(java.nio.file.Path file) {
-        javafx.scene.control.ButtonType yes = new javafx.scene.control.ButtonType("Importar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        javafx.scene.control.ButtonType no = new javafx.scene.control.ButtonType("Agora não", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
-        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "Chegou um mundo do Azgaar nos seus Downloads:\n"
-                + file.getFileName() + "\n\nImportar agora? Se disser que não, dá pra importar depois em Importar mapa.", yes, no);
-        a.initOwner(stage);
-        a.setTitle("Mundo do Azgaar");
-        a.setHeaderText("Importar o mundo que você salvou?");
-        stage.toFront();
-        if (a.showAndWait().filter(b -> b == yes).isEmpty()) return;
-        try {
-            importAzgaarFile(file.toFile());
-        } catch (IOException | RuntimeException ex) {
-            showError("Não foi possível importar o mapa: " + ex.getMessage());
-        }
-    }
-
-    private void importAzgaarFile(File file) throws IOException {
-        if (file.length() > 400L * 1024 * 1024) throw new IOException("Arquivo grande demais (mais de 400 MB).");
-        boolean json;
-        boolean gz;
-        try (java.io.InputStream in = new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(file.toPath()))) {
-            in.mark(4);
-            gz = in.read() == 0x1f && in.read() == 0x8b; // compactado (.gz): olha o que tem dentro
-            in.reset();
-            java.io.InputStream body = gz ? new java.util.zip.GZIPInputStream(in) : in;
-            byte[] head = body.readNBytes(64);
-            String h = new String(head, java.nio.charset.StandardCharsets.UTF_8).stripLeading();
-            json = h.startsWith("{") || h.startsWith("﻿{");
-        }
-        boolean isJson = json;
-        boolean isGz = gz;
-        inBackground("Lendo o mundo do Azgaar", () -> isJson
-                ? com.vttcaseiro.importer.AzgaarJson.read(new java.io.InputStreamReader(isGz
-                        ? new java.util.zip.GZIPInputStream(new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(file.toPath())))
-                        : new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(file.toPath())), java.nio.charset.StandardCharsets.UTF_8))
-                : com.vttcaseiro.importer.AzgaarMap.readFull(java.nio.file.Files.readAllBytes(file.toPath())),
-                r -> continueAzgaarImport(file, isJson, isGz, r));
-    }
-
-    /** Segunda parte da importacao (o mundo ja lido): o que trazer, de onde vem a imagem, e cria a cena. */
-    private void continueAzgaarImport(File file, boolean isJson, boolean isGz, com.vttcaseiro.importer.AzgaarJson.Result r) throws IOException {
-        com.vttcaseiro.importer.AzgaarMap.World world = r.world();
-        boolean canDraw = r.geometry() != null;
-        CheckBox factions = new CheckBox("Reinos viram facções na Campanha (" + world.states().size() + ")");
-        factions.setSelected(!world.states().isEmpty());
-        CheckBox burgs = new CheckBox("Cidades viram pins no mapa (as " + Math.min(60, world.burgs().size()) + " maiores)");
-        burgs.setSelected(true);
-        CheckBox markers = new CheckBox("Marcadores viram pins escondidos (" + world.markers().size() + ")");
-        markers.setSelected(!world.markers().isEmpty());
-        CheckBox journal = new CheckBox("Reinos, culturas, religiões e maiores cidades no Diário");
-        journal.setSelected(true);
-        TextField sceneName = new TextField(world.mapName());
-        // o ano do mundo vai pro calendario da Campanha (so marcado de saida se o calendario ainda esta no ano 1)
-        CheckBox useYear = new CheckBox("Calendário da Campanha no ano do mundo: " + world.year()
-                + (world.era() == null || world.era().isBlank() ? "" : " " + world.era()));
-        useYear.setTooltip(new Tooltip("Muda só o ano (e a era) do calendário da Campanha; o dia, o mês e a hora continuam."));
-        boolean hasYear = world.year() > 0 && editsCampaign();
-        useYear.setSelected(hasYear && campaign.getCalendar().date()[0] == 1);
-        useYear.setVisible(hasYear);
-        useYear.setManaged(hasYear);
-        javafx.scene.control.ToggleGroup imgGroup = new javafx.scene.control.ToggleGroup();
-        javafx.scene.control.RadioButton drawHere = new javafx.scene.control.RadioButton("Desenhar o mapa aqui:");
-        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> styleBox = new ComboBox<>(FXCollections.observableArrayList(
-                com.vttcaseiro.importer.AzgaarRender.Style.available(r.geometry())));
-        styleBox.getSelectionModel().select(0);
-        HBox drawRow = new HBox(8, drawHere, styleBox);
-        drawRow.setAlignment(Pos.CENTER_LEFT);
-        // clima da capital (ou da maior cidade) nas estacoes: so vem marcado se ninguem mexeu nas estacoes ainda
-        com.vttcaseiro.importer.AzgaarMap.Burg climateBurg = world.burgs().stream()
-                .max(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
-                        .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population)).orElse(null);
-        com.vttcaseiro.importer.AzgaarClimate.Place climate = climateBurg == null ? null
-                : com.vttcaseiro.importer.AzgaarClimate.ofBurg(world, r.geometry(), climateBurg);
-        boolean hasClimate = climate != null && editsCampaign();
-        CheckBox useClimate = new CheckBox(hasClimate ? "Estações do calendário com o clima de " + climateBurg.name()
-                + " (média de " + climate.temp() + " °C)" : "");
-        useClimate.setTooltip(new Tooltip("Troca a temperatura e a chance de chuva de cada estação da Campanha (os nomes e as "
-                + "datas continuam). Depois dá pra escolher outro lugar: Campanha > Calendário ou o botão Clima de um pin."));
-        useClimate.setSelected(hasClimate && defaultSeasons());
-        useClimate.setVisible(hasClimate);
-        useClimate.setManaged(hasClimate);
-        javafx.scene.control.RadioButton usePng = new javafx.scene.control.RadioButton("Usar o PNG exportado do mesmo mundo");
-        for (javafx.scene.control.RadioButton rb : List.of(drawHere, usePng)) rb.setToggleGroup(imgGroup);
-        (canDraw ? drawHere : usePng).setSelected(true);
-        drawHere.setDisable(!canDraw);
-        styleBox.disableProperty().bind(drawHere.selectedProperty().not());
-        CheckBox namesAsLabels = new CheckBox("Nomes de reinos e cidades como rótulos da mesa (arrastar, renomear, esconder)");
-        namesAsLabels.setTooltip(new Tooltip("O desenho sai sem os nomes; cada nome vira um rótulo que você move, edita ou "
-                + "esconde dos jogadores. Clicar no nome de uma cidade abre o cartão dela."));
-        namesAsLabels.disableProperty().bind(usePng.selectedProperty());
-        Label imgHint = new Label(canDraw ? "O desenho vem dos dados do arquivo: nítido até numa região de perto."
-                : "Não deu pra montar o desenho deste arquivo: escolha o PNG exportado do mesmo mundo (Export > PNG), "
-                + "ou use o JSON \"Full\" (Export > JSON > Full).");
-        imgHint.getStyleClass().add("label-muted");
-        imgHint.setWrapText(true);
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Mundo do Azgaar");
-        d.setHeaderText(world.mapName() + ": " + world.states().size() + " reinos, " + world.burgs().size() + " povoados, "
-                + world.markers().size() + " marcadores");
-        burgs.disableProperty().bind(namesAsLabels.selectedProperty().and(usePng.selectedProperty().not()));
-        VBox content = new VBox(8, new Label("Nome da cena"), sceneName, new Label("Imagem"), drawRow, usePng,
-                imgHint, namesAsLabels, new Label("O que trazer"), factions, burgs, markers, journal, useYear, useClimate);
-        content.setPrefWidth(480);
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        String name = sceneName.getText().strip().isEmpty() ? world.mapName() : sceneName.getText().strip();
-        if (mesaService.existingMap(name) != null) throw new IOException("Já existe uma cena chamada \"" + mesaService.existingMap(name) + "\".");
-
-        File png = null;
-        if (usePng.isSelected()) {
-            FileChooser ic = new FileChooser();
-            ic.setTitle("Imagem do mesmo mundo (no Azgaar: Export > PNG)");
-            ic.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
-            png = com.vttcaseiro.view.ImagePicker.open(ic, stage);
-            if (png == null) return;
-        }
-        File pngFile = png;
-        com.vttcaseiro.importer.AzgaarRender.Style style = styleBox.getValue();
-        boolean setClimate = useClimate.isVisible() && useClimate.isSelected();
-        boolean bringFactions = factions.isSelected(), bringBurgs = burgs.isSelected(), bringMarkers = markers.isSelected(),
-                bringJournal = journal.isSelected();
-        boolean labels = pngFile == null && canDraw && namesAsLabels.isSelected();
-        boolean setYear = useYear.isVisible() && useYear.isSelected();
-        int[] renderSize = com.vttcaseiro.importer.AzgaarRender.outSize(world.width(), world.height(), 4096);
-        inBackground(pngFile == null ? "Desenhando o mapa" : "Preparando a imagem", () -> {
-            byte[] bytes;
-            String fileName;
-            if (pngFile != null) {
-                bytes = java.nio.file.Files.readAllBytes(pngFile.toPath());
-                fileName = pngFile.getName();
-            } else {
-                bytes = com.vttcaseiro.importer.AzgaarRender.png(world, r.geometry(), 0, 0, world.width(), world.height(),
-                        renderSize[0], renderSize[1], style, !labels);
-                fileName = "mundo.png";
-            }
-            com.vttcaseiro.importer.MapImageFit.Fitted img = com.vttcaseiro.importer.MapImageFit.fit(bytes, fileName);
-            // guarda o mundo pra abrir regioes depois (o JSON compactado: ele e grande)
-            java.nio.file.Path dir = mesaRepository.getRoot().resolve("mundos");
-            java.nio.file.Files.createDirectories(dir);
-            String base = com.vttcaseiro.library.MesaBackup.safeName(name) + "-" + System.currentTimeMillis();
-            String stored = isJson ? base + ".json.gz" : base + ".map";
-            if (isJson && isGz) {
-                java.nio.file.Files.copy(file.toPath(), dir.resolve(stored)); // ja vem compactado
-            } else if (isJson) {
-                try (java.io.InputStream in = java.nio.file.Files.newInputStream(file.toPath());
-                     java.io.OutputStream out = new java.util.zip.GZIPOutputStream(java.nio.file.Files.newOutputStream(dir.resolve(stored)))) {
-                    in.transferTo(out);
-                }
-            } else {
-                java.nio.file.Files.copy(file.toPath(), dir.resolve(stored));
-            }
-            return new Object[]{img, "mundos/" + stored};
-        }, res -> {
-            com.vttcaseiro.importer.MapImageFit.Fitted img = (com.vttcaseiro.importer.MapImageFit.Fitted) res[0];
-            String storedFile = (String) res[1];
-            SceneModel scene = new SceneModel();
-            String assetId = mesaRepository.getImageAssetStore().store(img.bytes(), "mundo" + img.extension());
-            scene.setBackgroundImageAssetId(assetId);
-            scene.getGrid().setVisible(false);
-            double mapPxPerImagePx = world.width() > 0 ? world.width() / (double) img.width() : 1;
-            scene.getGrid().setFeetPerCell(Math.max(1, Math.round(scene.getGrid().getCellSize() * mapPxPerImagePx * world.feetPerPixel())));
-            List<com.vttcaseiro.model.MapPin> pins = new ArrayList<>();
-            if (labels) {
-                pins.addAll(com.vttcaseiro.importer.AzgaarEditor.labelPins(world, r.geometry(), 0, 0, world.width(), world.height(),
-                        renderSize[0], renderSize[1], img.width()));
-            }
-            if ((bringBurgs && !labels) || bringMarkers) {
-                pins.addAll(world.pins(img.width(), img.height(), bringBurgs && !labels ? 60 : 0, bringMarkers));
-            }
-            scene.setPins(pins);
-            createImportedScene(scene, name, bringJournal ? world.mapName() : null, bringJournal ? world.journalText() : null);
-
-            boolean yearSet = false;
-            if (setYear && editsCampaign()) {
-                campaign.getCalendar().setYear(world.year());
-                if (world.era() != null && !world.era().isBlank()) campaign.getCalendar().era = world.era().strip();
-                yearSet = true;
-            }
-            if (setClimate) useClimate(climateBurg.name(), climate);
-            int addedFactions = 0;
-            if (bringFactions && editsCampaign()) {
-                java.util.Set<String> have = new java.util.HashSet<>();
-                for (com.vttcaseiro.model.Campaign.Faction f : campaign.getFactions()) have.add(f.name);
-                for (com.vttcaseiro.model.Campaign.Faction f : world.factions()) {
-                    if (have.add(f.name)) {
-                        campaign.getFactions().add(f);
-                        addedFactions++;
-                    }
-                }
-            }
-            if (addedFactions > 0 || yearSet) {
-                pushCampaign();
-                if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
-            }
-            var store = worldStore();
-            List<com.vttcaseiro.model.SavedWorld> worlds = store.load();
-            com.vttcaseiro.model.SavedWorld saved = new com.vttcaseiro.model.SavedWorld(name, storedFile, assetId, name);
-            saved.setStyle(pngFile != null ? com.vttcaseiro.model.SavedWorld.STYLE_PNG : style.name());
-            saveWorldNames(saved, r.names());
-            saved.setLabelsAsPins(labels);
-            worlds.add(saved);
-            store.save(worlds);
-            logEntries.add(LogEntry.system("Mundo do Azgaar importado: " + world.states().size() + " reinos"
-                    + (addedFactions > 0 ? " (" + addedFactions + " facções novas na Campanha)" : "") + ", "
-                    + (yearSet ? "calendário no ano " + world.year() + ", " : "")
-                    + world.burgs().size() + " povoados, " + world.markers().size() + " marcadores. "
-                    + "Pra jogar de perto: Mundo > Cenas > \"Região de um mundo\"."
-                    + (img.changed() ? " Imagem reduzida pra caber na mesa (" + img.width() + "x" + img.height() + ")." : "")));
-        });
-    }
-
-    /** Trabalho pesado (ler/desenhar o mundo) fora da tela; o resto continua na tela quando acabar. */
-    private <T> void inBackground(String what, java.util.concurrent.Callable<T> work, IoConsumer<T> done) {
-        logEntries.add(LogEntry.system(what + "..."));
-        stage.getScene().setCursor(javafx.scene.Cursor.WAIT);
-        Thread t = new Thread(() -> {
-            try {
-                T value = work.call();
-                Platform.runLater(() -> {
-                    stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT);
-                    try {
-                        done.accept(value);
-                    } catch (IOException | RuntimeException ex) {
-                        showError("Não deu pra terminar: " + ex.getMessage());
-                    }
-                });
-            } catch (Exception | OutOfMemoryError ex) {
-                Platform.runLater(() -> {
-                    stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT);
-                    showError(what + " falhou: " + (ex instanceof OutOfMemoryError ? "memória insuficiente (arquivo grande demais)"
-                            : ex.getMessage()));
-                });
-            }
-        }, "azgaar");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    @FunctionalInterface
-    private interface IoConsumer<T> {
-        void accept(T value) throws IOException;
-    }
-
-    /** Guarda as bases de nomes do mundo ao lado dele (pra sugerir nome de NPC sem ler o mundo inteiro). */
-    private void saveWorldNames(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarNames.Book book) {
-        if (book == null || book.usableCultures().isEmpty() || sw.getMapFile() == null) return;
-        try {
-            String file = sw.getMapFile().replaceAll("\\.json\\.gz$|\\.map$", "") + ".nomes.json";
-            java.nio.file.Path p = mesaRepository.getRoot().resolve(file);
-            java.nio.file.Files.createDirectories(p.getParent());
-            com.vttcaseiro.library.AtomicFiles.writeString(p, new com.google.gson.Gson().toJson(book));
-            sw.setNamesFile(file);
-        } catch (IOException ex) {
-            // sem os nomes: o resto do mundo funciona igual
-        }
-    }
-
-    /** Bases de nomes guardadas de um mundo (null se nao tem). */
-    private com.vttcaseiro.importer.AzgaarNames.Book loadWorldNames(com.vttcaseiro.model.SavedWorld sw) {
-        if (sw.getNamesFile() == null) return null;
-        try {
-            return new com.google.gson.Gson().fromJson(java.nio.file.Files.readString(
-                    mesaRepository.getRoot().resolve(sw.getNamesFile()), java.nio.charset.StandardCharsets.UTF_8),
-                    com.vttcaseiro.importer.AzgaarNames.Book.class);
-        } catch (IOException | RuntimeException ex) {
-            return null;
-        }
-    }
-
-    /** Uma cultura de um mundo, na lista do NPC rapido. */
-    private record CultureChoice(com.vttcaseiro.importer.AzgaarNames.Book book, int culture, String label) {
-        @Override public String toString() { return label; }
-    }
-
-    /**
-     * Linha "Nome no estilo de" do NPC rapido: as culturas dos mundos do Azgaar desta mesa e um botao que sugere um
-     * nome no estilo dela. Mundo importado antes disso (JSON sem as bases guardadas): le uma vez, em segundo plano.
-     */
-    private javafx.scene.Node cultureNameRow(TextField name) {
-        ComboBox<CultureChoice> cultures = new ComboBox<>();
-        cultures.setPromptText("cultura de um mundo do Azgaar");
-        cultures.setMaxWidth(Double.MAX_VALUE);
-        Button suggest = new Button("Sugerir nome", com.vttcaseiro.view.Icons.icon("spark", 13));
-        suggest.disableProperty().bind(cultures.valueProperty().isNull());
-        java.util.Random rnd = new java.util.Random();
-        suggest.setOnAction(e -> {
-            CultureChoice c = cultures.getValue();
-            if (c == null) return;
-            String n = c.book().suggest(c.culture(), rnd);
-            if (n != null) name.setText(n);
-            AppSettings.setString("npc.cultura", c.label());
-        });
-        Runnable fill = () -> {
-            List<CultureChoice> items = new ArrayList<>();
-            List<com.vttcaseiro.model.SavedWorld> worlds = worldStore().load();
-            for (com.vttcaseiro.model.SavedWorld sw : worlds) {
-                com.vttcaseiro.importer.AzgaarNames.Book book = loadWorldNames(sw);
-                if (book == null) continue;
-                for (var cu : book.usableCultures()) {
-                    String base = book.bases().get(cu.base()).name();
-                    items.add(new CultureChoice(book, cu.id(), cu.name() + (worlds.size() > 1 ? " (" + sw.getName() + ")" : "")
-                            + (base == null || base.isBlank() ? "" : " · " + base)));
-                }
-            }
-            cultures.getItems().setAll(items);
-            String last = AppSettings.getString("npc.cultura", "");
-            items.stream().filter(i -> i.label().equals(last)).findFirst().ifPresent(cultures::setValue);
-        };
-        fill.run();
-        // mundos do JSON importados antes desta versao: le as bases uma vez e guarda
-        for (com.vttcaseiro.model.SavedWorld sw : worldStore().load()) {
-            if (sw.getNamesFile() != null || sw.getMapFile() == null || !sw.getMapFile().endsWith(".json.gz")) continue;
-            inBackground("Lendo as culturas do mundo " + sw.getName(), () -> readSavedWorldRaw(sw).names(), book -> {
-                saveWorldNames(sw, book);
-                if (sw.getNamesFile() != null) {
-                    saveWorld(sw);
-                    fill.run();
-                }
-            });
-        }
-        HBox row = new HBox(6, cultures, suggest);
-        HBox.setHgrow(cultures, Priority.ALWAYS);
-        row.setAlignment(Pos.CENTER_LEFT);
-        boolean any = !cultures.getItems().isEmpty() || worldStore().load().stream()
-                .anyMatch(sw -> sw.getMapFile() != null && sw.getMapFile().endsWith(".json.gz"));
-        row.setVisible(any);
-        row.setManaged(any);
-        return row;
-    }
-
-    /** Le o mundo guardado com as edicoes do mestre aplicadas. */
-    private com.vttcaseiro.importer.AzgaarJson.Result readSavedWorld(com.vttcaseiro.model.SavedWorld sw) throws IOException {
-        return com.vttcaseiro.importer.AzgaarEditor.apply(readSavedWorldRaw(sw), sw.getEdits());
-    }
-
-    /** O ultimo mundo lido (e grande: a memoria pode soltar quando precisar). O arquivo guardado nunca muda. */
-    private java.lang.ref.SoftReference<com.vttcaseiro.importer.AzgaarJson.Result> lastWorld = new java.lang.ref.SoftReference<>(null);
-    private java.nio.file.Path lastWorldFile;
-
-    /** Le o mundo guardado como veio do Azgaar (o JSON compactado ou o .map), com o desenho se der. */
-    private synchronized com.vttcaseiro.importer.AzgaarJson.Result readSavedWorldRaw(com.vttcaseiro.model.SavedWorld sw) throws IOException {
-        java.nio.file.Path p = mesaRepository.getRoot().resolve(sw.getMapFile()).toAbsolutePath();
-        com.vttcaseiro.importer.AzgaarJson.Result cached = lastWorld.get();
-        if (cached != null && p.equals(lastWorldFile)) return cached;
-        com.vttcaseiro.importer.AzgaarJson.Result r = parseWorld(sw, p);
-        lastWorldFile = p;
-        lastWorld = new java.lang.ref.SoftReference<>(r);
-        return r;
-    }
-
-    private static com.vttcaseiro.importer.AzgaarJson.Result parseWorld(com.vttcaseiro.model.SavedWorld sw, java.nio.file.Path p) throws IOException {
-        if (sw.getMapFile().endsWith(".json.gz")) {
-            try (java.io.Reader in = new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(
-                    new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(p))), java.nio.charset.StandardCharsets.UTF_8)) {
-                return com.vttcaseiro.importer.AzgaarJson.read(in);
-            }
-        }
-        return com.vttcaseiro.importer.AzgaarMap.readFull(java.nio.file.Files.readAllBytes(p));
-    }
-
-    /** Abre a regiao em volta de um povoado de um mundo guardado como cena nova (com os pins de la e a regua certa). */
-    void onAzgaarRegion() {
-        com.vttcaseiro.model.SavedWorld world = pickSavedWorld("Região de um mundo");
-        if (world == null) return;
-        inBackground("Lendo o mundo " + world.getName(), () -> readSavedWorld(world), r -> regionDialog(world, r));
-    }
-
-    /** Escolhe um mundo guardado (o ultimo, se so tem um). null = nenhum ou cancelou. */
-    private com.vttcaseiro.model.SavedWorld pickSavedWorld(String title) {
-        List<com.vttcaseiro.model.SavedWorld> worlds = worldStore().load();
-        if (worlds.isEmpty()) {
-            showError("Nenhum mundo do Azgaar nesta mesa ainda. Importe um: Importar mapa > \"Azgaar - mundo\".");
-            return null;
-        }
-        com.vttcaseiro.model.SavedWorld sw = worlds.get(worlds.size() - 1);
-        if (worlds.size() > 1) {
-            javafx.scene.control.ChoiceDialog<com.vttcaseiro.model.SavedWorld> pick =
-                    new javafx.scene.control.ChoiceDialog<>(sw, worlds);
-            pick.initOwner(stage);
-            pick.setTitle(title);
-            pick.setHeaderText(null);
-            pick.setContentText("Mundo:");
-            Optional<com.vttcaseiro.model.SavedWorld> chosen = pick.showAndWait();
-            if (chosen.isEmpty()) return null;
-            sw = chosen.get();
-        }
-        return sw;
-    }
-
-    /** Grava o mundo (achado pelo arquivo) com as mudancas. */
-    private void saveWorld(com.vttcaseiro.model.SavedWorld sw) {
-        var store = worldStore();
-        List<com.vttcaseiro.model.SavedWorld> worlds = store.load();
-        for (int i = 0; i < worlds.size(); i++) {
-            if (java.util.Objects.equals(worlds.get(i).getMapFile(), sw.getMapFile())) {
-                worlds.set(i, sw);
-                store.save(worlds);
-                return;
-            }
-        }
-        worlds.add(sw);
-        store.save(worlds);
-    }
-
-    // ---------------- editor do mundo do Azgaar
-
-    void onEditWorld() {
-        com.vttcaseiro.model.SavedWorld world = pickSavedWorld("Editar mundo");
-        if (world == null) return;
-        inBackground("Lendo o mundo " + world.getName(), () -> readSavedWorldRaw(world), raw -> worldEditorDialog(world, raw));
-    }
-
-    /** Janela do editor: reinos (nome, nome completo, cor) e cidades (nome, populacao). Salvar redesenha e atualiza. */
-    private void worldEditorDialog(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarJson.Result raw) {
-        com.google.gson.Gson gson = new com.google.gson.Gson();
-        com.vttcaseiro.model.WorldEdits edits = gson.fromJson(gson.toJson(sw.getEdits()), com.vttcaseiro.model.WorldEdits.class);
-        com.vttcaseiro.importer.AzgaarMap.World w = raw.world();
-        boolean canColor = raw.geometry() != null;
-        boolean[] loading = {false};
-
-        // ---- reinos
-        ListView<com.vttcaseiro.importer.AzgaarMap.State> stateList = new ListView<>(FXCollections.observableArrayList(w.states()));
-        stateList.setPrefWidth(240);
-        stateList.setCellFactory(lv -> new ListCell<>() {
-            @Override protected void updateItem(com.vttcaseiro.importer.AzgaarMap.State st, boolean empty) {
-                super.updateItem(st, empty);
-                if (empty || st == null) { setText(null); return; }
-                var se = edits.states().get(st.id());
-                setText((se != null && se.name != null ? se.name : st.name()) + (se != null ? "  •" : ""));
-            }
-        });
-        TextField sName = new TextField();
-        TextField sFull = new TextField();
-        javafx.scene.control.ColorPicker sColor = new javafx.scene.control.ColorPicker();
-        sColor.setDisable(!canColor);
-        Label sOrig = new Label();
-        sOrig.getStyleClass().add("label-muted");
-        sOrig.setWrapText(true);
-        Runnable saveState = () -> {
-            var st = stateList.getSelectionModel().getSelectedItem();
-            if (st == null || loading[0]) return;
-            var se = new com.vttcaseiro.model.WorldEdits.StateEdit();
-            String n = sName.getText().strip(), f = sFull.getText().strip();
-            se.name = n.isEmpty() || n.equals(st.name()) ? null : n;
-            String origFull = st.fullName() == null ? "" : st.fullName();
-            se.fullName = f.equals(origFull) ? null : f;
-            String origColor = canColor && st.id() < raw.geometry().stateColors().length ? raw.geometry().stateColors()[st.id()] : null;
-            String hex = String.format("#%02x%02x%02x", (int) Math.round(sColor.getValue().getRed() * 255),
-                    (int) Math.round(sColor.getValue().getGreen() * 255), (int) Math.round(sColor.getValue().getBlue() * 255));
-            se.color = !canColor || hex.equalsIgnoreCase(origColor == null ? "" : origColor) ? null : hex;
-            if (se.name == null && se.fullName == null && se.color == null) edits.states().remove(st.id());
-            else edits.states().put(st.id(), se);
-            stateList.refresh();
-        };
-        stateList.getSelectionModel().selectedItemProperty().addListener((o, a, st) -> {
-            if (st == null) return;
-            loading[0] = true;
-            var se = edits.states().get(st.id());
-            sName.setText(se != null && se.name != null ? se.name : st.name());
-            sFull.setText(se != null && se.fullName != null ? se.fullName : st.fullName() == null ? "" : st.fullName());
-            String c = se != null && se.color != null ? se.color
-                    : canColor && st.id() < raw.geometry().stateColors().length ? raw.geometry().stateColors()[st.id()] : null;
-            try {
-                sColor.setValue(c == null ? javafx.scene.paint.Color.GRAY : javafx.scene.paint.Color.web(c));
-            } catch (IllegalArgumentException ex) {
-                sColor.setValue(javafx.scene.paint.Color.GRAY);
-            }
-            sOrig.setText("No Azgaar: " + st.title() + (st.form() == null || st.form().isBlank() ? "" : " (" + st.form() + ")"));
-            loading[0] = false;
-        });
-        sName.textProperty().addListener((o, a, b) -> saveState.run());
-        sFull.textProperty().addListener((o, a, b) -> saveState.run());
-        sColor.valueProperty().addListener((o, a, b) -> saveState.run());
-        javafx.scene.layout.GridPane sForm = new javafx.scene.layout.GridPane();
-        sForm.setHgap(8);
-        sForm.setVgap(8);
-        sForm.addRow(0, new Label("Nome"), sName);
-        Label fullLabel = new Label("Nome completo");
-        fullLabel.setMinWidth(Region.USE_PREF_SIZE);
-        sForm.addRow(1, fullLabel, sFull);
-        sForm.addRow(2, new Label("Cor"), sColor);
-        sForm.add(sOrig, 1, 3);
-        if (!canColor) {
-            Label noColor = new Label("Cor: só em mundo importado do JSON \"Full\" (o desenho é feito aqui).");
-            noColor.getStyleClass().add("label-muted");
-            noColor.setWrapText(true);
-            sForm.add(noColor, 1, 4);
-        }
-        HBox.setHgrow(sForm, Priority.ALWAYS);
-        HBox statesPane = new HBox(12, stateList, sForm);
-        statesPane.setPadding(new Insets(10));
-
-        // ---- cidades
-        List<com.vttcaseiro.importer.AzgaarMap.Burg> allBurgs = new ArrayList<>(w.burgs());
-        allBurgs.sort(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
-                .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population).reversed());
-        javafx.collections.transformation.FilteredList<com.vttcaseiro.importer.AzgaarMap.Burg> shown =
-                new javafx.collections.transformation.FilteredList<>(FXCollections.observableArrayList(allBurgs));
-        TextField search = new TextField();
-        search.setPromptText("Procurar cidade...");
-        ListView<com.vttcaseiro.importer.AzgaarMap.Burg> burgList = new ListView<>(shown);
-        burgList.setPrefWidth(240);
-        burgList.setCellFactory(lv -> new ListCell<>() {
-            @Override protected void updateItem(com.vttcaseiro.importer.AzgaarMap.Burg b, boolean empty) {
-                super.updateItem(b, empty);
-                if (empty || b == null) { setText(null); return; }
-                var be = edits.burgs().get(b.id());
-                setText((be != null && be.name != null ? be.name : b.name()) + (b.capital() ? " (capital)" : "") + (be != null ? "  •" : ""));
-            }
-        });
-        search.textProperty().addListener((o, a, q) -> {
-            String t = q == null ? "" : q.strip().toLowerCase(java.util.Locale.ROOT);
-            shown.setPredicate(b -> {
-                if (t.isEmpty()) return true;
-                var be = edits.burgs().get(b.id());
-                String n = be != null && be.name != null ? be.name : b.name();
-                return n.toLowerCase(java.util.Locale.ROOT).contains(t) || b.name().toLowerCase(java.util.Locale.ROOT).contains(t);
-            });
-        });
-        TextField bName = new TextField();
-        TextField bPop = new TextField();
-        bPop.setPromptText("habitantes");
-        Label bOrig = new Label();
-        bOrig.getStyleClass().add("label-muted");
-        bOrig.setWrapText(true);
-        Runnable saveBurg = () -> {
-            var b = burgList.getSelectionModel().getSelectedItem();
-            if (b == null || loading[0]) return;
-            var be = new com.vttcaseiro.model.WorldEdits.BurgEdit();
-            String n = bName.getText().strip();
-            be.name = n.isEmpty() || n.equals(b.name()) ? null : n;
-            try {
-                double pop = Double.parseDouble(bPop.getText().strip().replace(".", "").replace(",", "."));
-                be.population = Math.round(pop) == Math.round(b.population()) ? null : Math.max(0, pop);
-            } catch (NumberFormatException ex) {
-                be.population = null;
-            }
-            if (be.name == null && be.population == null) edits.burgs().remove(b.id());
-            else edits.burgs().put(b.id(), be);
-            burgList.refresh();
-        };
-        burgList.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> {
-            if (b == null) return;
-            loading[0] = true;
-            var be = edits.burgs().get(b.id());
-            bName.setText(be != null && be.name != null ? be.name : b.name());
-            bPop.setText(String.valueOf(Math.round(be != null && be.population != null ? be.population : b.population())));
-            String st = w.stateName(b.state());
-            bOrig.setText("No Azgaar: " + b.name() + (st != null ? ", " + st : "") + " (~" + Math.round(b.population()) + " hab.)");
-            loading[0] = false;
-        });
-        bName.textProperty().addListener((o, a, b) -> saveBurg.run());
-        bPop.textProperty().addListener((o, a, b) -> saveBurg.run());
-        javafx.scene.layout.GridPane bForm = new javafx.scene.layout.GridPane();
-        bForm.setHgap(8);
-        bForm.setVgap(8);
-        bForm.addRow(0, new Label("Nome"), bName);
-        bForm.addRow(1, new Label("População"), bPop);
-        bForm.add(bOrig, 1, 2);
-        HBox.setHgrow(bForm, Priority.ALWAYS);
-        VBox burgLeft = new VBox(6, search, burgList);
-        VBox.setVgrow(burgList, Priority.ALWAYS);
-        HBox burgsPane = new HBox(12, burgLeft, bForm);
-        burgsPane.setPadding(new Insets(10));
-
-        javafx.scene.control.TabPane tabs = new javafx.scene.control.TabPane(
-                new javafx.scene.control.Tab("Reinos (" + w.states().size() + ")", statesPane),
-                new javafx.scene.control.Tab("Cidades (" + w.burgs().size() + ")", burgsPane));
-        tabs.setTabClosingPolicy(javafx.scene.control.TabPane.TabClosingPolicy.UNAVAILABLE);
-        tabs.setPrefSize(640, 420);
-        if (!w.states().isEmpty()) stateList.getSelectionModel().select(0);
-        if (!allBurgs.isEmpty()) burgList.getSelectionModel().select(0);
-
-        String redraw = sw.isDrawn() && raw.geometry() != null
-                ? "Ao salvar, " + (sw.getRegions().isEmpty() ? "o mapa é redesenhado"
-                : "o mapa e " + (sw.getRegions().size() == 1 ? "a região aberta dele são redesenhados" : "as " + sw.getRegions().size() + " regiões abertas dele são redesenhados"))
-                + "; pins, rótulos e facções com o nome antigo passam pro novo."
-                : "Ao salvar, pins, rótulos e facções com o nome antigo passam pro novo. A imagem deste mundo veio de um PNG"
-                + " (ou foi importada antes desta versão): ela não é redesenhada.";
-        Label hint = new Label(redraw);
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        Button resetAll = new Button("Voltar tudo ao original do Azgaar");
-        resetAll.setOnAction(e -> {
-            edits.states().clear();
-            edits.burgs().clear();
-            var st = stateList.getSelectionModel().getSelectedItem();
-            var b = burgList.getSelectionModel().getSelectedItem();
-            stateList.getSelectionModel().clearSelection();
-            burgList.getSelectionModel().clearSelection();
-            if (st != null) stateList.getSelectionModel().select(st);
-            if (b != null) burgList.getSelectionModel().select(b);
-            stateList.refresh();
-            burgList.refresh();
-        });
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Editar mundo: " + sw.getName());
-        d.setHeaderText("Mudanças ficam guardadas na mesa; o arquivo do Azgaar continua igual.");
-        VBox content = new VBox(8, tabs, hint, resetAll);
-        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> drawStyle = new ComboBox<>(FXCollections.observableArrayList(
-                com.vttcaseiro.importer.AzgaarRender.Style.available(raw.geometry())));
-        drawStyle.setValue(com.vttcaseiro.importer.AzgaarRender.Style.of(sw.getStyle()));
-        if (sw.isDrawn() && raw.geometry() != null) {
-            HBox styleRow = new HBox(8, new Label("Desenho do mapa"), drawStyle);
-            styleRow.setAlignment(Pos.CENTER_LEFT);
-            styleRow.setPadding(new Insets(0, 0, 0, 10));
-            content.getChildren().add(0, styleRow);
-        }
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        ((Button) d.getDialogPane().lookupButton(javafx.scene.control.ButtonType.OK)).setText("Salvar");
-        if (d.showAndWait().filter(bt -> bt == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        if (sw.isDrawn() && raw.geometry() != null) sw.setStyle(drawStyle.getValue().name());
-        applyWorldEdits(sw, raw, edits);
-    }
-
-    // ---------------- clima dos mundos do Azgaar
-
-    /** As estacoes ainda sao as que vem prontas? (entao da pra trocar sem perder nada que alguem escreveu) */
-    private boolean defaultSeasons() {
-        com.google.gson.Gson gson = new com.google.gson.Gson();
-        return gson.toJson(campaign.getCalendar().seasons)
-                .equals(gson.toJson(new com.vttcaseiro.model.Campaign.Calendar().seasons));
-    }
-
-    /** Estacoes do calendario com a temperatura e a chuva de um lugar (da pra desfazer). */
-    private void useClimate(String placeName, com.vttcaseiro.importer.AzgaarClimate.Place place) {
-        if (!editsCampaign()) return;
-        var cal = campaign.getCalendar();
-        List<com.vttcaseiro.model.Campaign.Season> before = new ArrayList<>(cal.seasons);
-        String beforePlace = cal.climatePlace;
-        setSeasons(place.seasons(before), placeName);
-        logEntries.add(LogEntry.system("Calendário com o clima de " + placeName + ". Hoje: " + cal.weather()));
-        pushUndo(new UndoAction("Clima do calendário", () -> setSeasons(before, beforePlace)));
-    }
-
-    private void setSeasons(List<com.vttcaseiro.model.Campaign.Season> seasons, String placeName) {
-        var cal = campaign.getCalendar();
-        cal.seasons.clear();
-        cal.seasons.addAll(seasons);
-        cal.climatePlace = placeName == null ? "" : placeName;
-        pushCampaign();
-        if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
-    }
-
-    /** Onde um pin da cena aberta fica num mundo guardado: o mundo e o ponto (em pixels do mapa do Azgaar). */
-    private record WorldSpot(com.vttcaseiro.model.SavedWorld world, double fx, double fy,
-                             com.vttcaseiro.model.SavedWorld.Region region) {
-    }
-
-    /** O pin esta na cena de um mundo do Azgaar (ou numa regiao dele)? null se nao. */
-    private WorldSpot worldSpot(com.vttcaseiro.model.MapPin pin) {
-        if (currentMapName == null || mesaRepository == null || mapView.mapWidth() <= 0 || mapView.mapHeight() <= 0) return null;
-        double fx = pin.getX() / mapView.mapWidth(), fy = pin.getY() / mapView.mapHeight();
-        for (com.vttcaseiro.model.SavedWorld sw : worldStore().load()) {
-            if (sw.getMapFile() == null) continue;
-            if (currentMapName.equals(sw.getSceneName())) return new WorldSpot(sw, fx, fy, null);
-            for (var reg : sw.getRegions()) {
-                if (currentMapName.equals(reg.sceneName)) return new WorldSpot(sw, fx, fy, reg);
-            }
-        }
-        return null;
-    }
-
-    /** Clima do lugar de um pin. */
-    private void showPinClimate(com.vttcaseiro.model.MapPin pin, WorldSpot spot) {
-        inBackground("Vendo o clima de " + pin.getTitle(), () -> readSavedWorld(spot.world()), r -> {
-            var w = r.world();
-            com.vttcaseiro.importer.AzgaarClimate.Place place = null;
-            String ref = pin.getRef();
-            if (ref != null && ref.startsWith(com.vttcaseiro.importer.AzgaarMap.REF_BURG)) {
-                for (var b : w.burgs()) {
-                    if (ref.equals(com.vttcaseiro.importer.AzgaarMap.REF_BURG + b.id())) {
-                        place = com.vttcaseiro.importer.AzgaarClimate.ofBurg(w, r.geometry(), b);
-                    }
-                }
-            }
-            if (place == null) {
-                var reg = spot.region();
-                place = com.vttcaseiro.importer.AzgaarClimate.at(w, r.geometry(),
-                        reg == null ? spot.fx() * w.width() : reg.x + spot.fx() * reg.w,
-                        reg == null ? spot.fy() * w.height() : reg.y + spot.fy() * reg.h);
-            }
-            climateDialog(spot.world(), r, pin.getTitle(), place);
-        });
-    }
-
-    /** Escolhe um mundo e mostra o clima dos lugares dele. */
-    void onWorldClimate() {
-        com.vttcaseiro.model.SavedWorld world = pickSavedWorld("Clima de um lugar");
-        if (world == null) return;
-        inBackground("Lendo o mundo " + world.getName(), () -> readSavedWorld(world), r -> climateDialog(world, r, null, null));
-    }
-
-    /** O clima de um lugar: como e, cada estacao la e o tempo de hoje; usar no calendario, no mapa ou contar pra mesa. */
-    private void climateDialog(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarJson.Result r,
-                               String firstName, com.vttcaseiro.importer.AzgaarClimate.Place first) {
-        if (r.geometry() == null || r.geometry().climate() == null) {
-            showError("O arquivo deste mundo não trouxe o clima. Use o .map (Save) ou o JSON \"Full\" do Azgaar.");
-            return;
-        }
-        var w = r.world();
-        record Choice(String name, com.vttcaseiro.importer.AzgaarClimate.Place fixed, com.vttcaseiro.importer.AzgaarMap.Burg burg) {
-            @Override public String toString() { return name; }
-        }
-        ComboBox<Choice> places = new ComboBox<>();
-        if (first != null) places.getItems().add(new Choice(firstName, first, null));
-        List<com.vttcaseiro.importer.AzgaarMap.Burg> burgs = new ArrayList<>(w.burgs());
-        burgs.sort(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
-                .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population).reversed());
-        for (var b : burgs) places.getItems().add(new Choice(b.name(), null, b));
-        for (var m : w.markers()) {
-            var p = com.vttcaseiro.importer.AzgaarClimate.at(w, r.geometry(), m.x(), m.y());
-            if (p != null) places.getItems().add(new Choice(com.vttcaseiro.importer.AzgaarMap.markerTitle(m) + " (marcador)", p, null));
-        }
-        if (places.getItems().isEmpty()) {
-            showError("Este mundo não tem cidades nem marcadores.");
-            return;
-        }
-        places.setMaxWidth(Double.MAX_VALUE);
-        Label summary = new Label();
-        summary.setWrapText(true);
-        Label seasons = new Label();
-        Label today = new Label();
-        today.setWrapText(true);
-        var cal = campaign.getCalendar();
-        com.vttcaseiro.importer.AzgaarClimate.Place[] now = {null};
-        com.vttcaseiro.model.Campaign.Calendar.DayWeather[] weather = {null};
-        Runnable refresh = () -> {
-            Choice c = places.getValue();
-            if (c == null) return;
-            now[0] = c.burg() != null ? com.vttcaseiro.importer.AzgaarClimate.ofBurg(w, r.geometry(), c.burg()) : c.fixed();
-            if (now[0] == null) return;
-            summary.setText(now[0].summary());
-            List<com.vttcaseiro.model.Campaign.Season> there = now[0].seasons(cal.seasons);
-            StringBuilder sb = new StringBuilder();
-            for (var s : there) {
-                sb.append(sb.isEmpty() ? "" : "\n").append(s.name).append(": ").append(s.tempMin).append(" a ")
-                        .append(s.tempMax).append(" °C, ").append(s.rainChance).append("% de chance de chuva no dia");
-            }
-            seasons.setText(sb.toString());
-            int idx = cal.seasons.indexOf(cal.season());
-            weather[0] = cal.weatherIn(idx >= 0 ? there.get(idx) : null);
-            today.setText("Hoje (" + cal.dateText() + "): " + weather[0].text() + ".");
-        };
-        places.valueProperty().addListener((o, a, b) -> refresh.run());
-        places.getSelectionModel().select(0);
-        Button toCalendar = new Button("Usar no calendário");
-        toCalendar.getStyleClass().add("button-primary");
-        toCalendar.setTooltip(new Tooltip("As estações da Campanha ficam com a temperatura e a chuva daqui (dá pra desfazer com Ctrl+Z)."));
-        toCalendar.setDisable(!editsCampaign());
-        Button toMap = new Button("Pôr o tempo de hoje no mapa");
-        toMap.setTooltip(new Tooltip("Chuva, neve, tempestade ou neblina no mapa aberto, pra todos (céu limpo desliga)."));
-        Button tell = new Button("Contar pra mesa");
-        toCalendar.setOnAction(e -> {
-            useClimate(places.getValue().name(), now[0]);
-            refresh.run();
-        });
-        toMap.setOnAction(e -> setSceneWeather(weather[0].mapEffect()));
-        tell.setOnAction(e -> announce("Tempo em " + places.getValue().name() + ": " + weather[0].text() + "."));
-        javafx.scene.layout.FlowPane buttons = new javafx.scene.layout.FlowPane(6, 6, toCalendar, toMap, tell);
-        Label note = new Label("Bioma, altitude, temperatura média e chuva vêm do Azgaar. As estações são estimadas pela latitude.");
-        note.getStyleClass().add("label-muted");
-        note.setWrapText(true);
-        Label seasonsTitle = new Label("Estações de lá");
-        seasonsTitle.setStyle("-fx-font-weight: bold;");
-        VBox content = new VBox(10, places, summary, seasonsTitle, seasons, today, buttons, note);
-        content.setPrefWidth(460);
-        for (Label l : List.of(summary, today, note)) l.setMinHeight(Region.USE_PREF_SIZE);
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(campaignView != null && campaignView.isShowing() ? campaignView.getStage() : stage);
-        d.setTitle("Clima: " + sw.getName());
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
-        d.showAndWait();
-    }
-
-    /** Uma cena do mundo redesenhada (a imagem nova) ou so com os pins atualizados (img null). */
-    private record WorldRedraw(String sceneName, com.vttcaseiro.importer.MapImageFit.Fitted img, boolean main) {
-    }
-
-    /** Salva as edicoes, redesenha o mundo e as regioes (se foram desenhados aqui) e passa os nomes novos pra mesa. */
-    private void applyWorldEdits(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarJson.Result raw,
-                                 com.vttcaseiro.model.WorldEdits edits) {
-        var before = com.vttcaseiro.importer.AzgaarEditor.apply(raw, sw.getEdits());
-        var after = com.vttcaseiro.importer.AzgaarEditor.apply(raw, edits);
-        sw.setEdits(edits);
-        saveWorld(sw);
-        boolean redraw = sw.isDrawn() && after.geometry() != null;
-        inBackground(redraw ? "Redesenhando o mundo " + sw.getName() : "Atualizando o mundo " + sw.getName(), () -> {
-            List<WorldRedraw> out = new ArrayList<>();
-            var aw = after.world();
-            if (redraw) {
-                int[] rs = com.vttcaseiro.importer.AzgaarRender.outSize(aw.width(), aw.height(), 4096);
-                byte[] png = com.vttcaseiro.importer.AzgaarRender.png(aw, after.geometry(), 0, 0, aw.width(), aw.height(), rs[0], rs[1],
-                        com.vttcaseiro.importer.AzgaarRender.Style.of(sw.getStyle()), !sw.isLabelsAsPins());
-                out.add(new WorldRedraw(sw.getSceneName(), com.vttcaseiro.importer.MapImageFit.fit(png, "mundo.png"), true));
-                for (var reg : sw.getRegions()) {
-                    int[] size = com.vttcaseiro.importer.AzgaarRender.outSize(reg.w, reg.h, com.vttcaseiro.importer.AzgaarRegion.OUT_SIDE);
-                    byte[] rp = com.vttcaseiro.importer.AzgaarRender.png(aw, after.geometry(), reg.x, reg.y, reg.w, reg.h, size[0], size[1],
-                            com.vttcaseiro.importer.AzgaarRender.Style.of(reg.style), !reg.labelsAsPins);
-                    out.add(new WorldRedraw(reg.sceneName, com.vttcaseiro.importer.MapImageFit.fit(rp, "regiao.png"), false));
-                }
-            } else {
-                out.add(new WorldRedraw(sw.getSceneName(), null, true));
-            }
-            return out;
-        }, list -> {
-            int pins = 0, scenes = 0;
-            for (WorldRedraw wr : list) {
-                int[] changed = {0};
-                boolean ok = updateSavedScene(wr.sceneName(), scene -> {
-                    if (wr.img() != null) {
-                        String asset = mesaRepository.getImageAssetStore().store(wr.img().bytes(), (wr.main() ? "mundo" : "regiao") + wr.img().extension());
-                        scene.setBackgroundImageAssetId(asset);
-                        if (wr.main()) sw.setImageAssetId(asset);
-                    }
-                    changed[0] = com.vttcaseiro.importer.AzgaarEditor.renamePins(scene.getPins(), before.world(), after.world());
-                });
-                if (ok) {
-                    scenes++;
-                    pins += changed[0];
-                }
-            }
-            if (redraw) saveWorld(sw);
-            int factionsChanged = 0;
-            if (editsCampaign()) {
-                factionsChanged = com.vttcaseiro.importer.AzgaarEditor.renameFactions(campaign.getFactions(), before.world(), after.world());
-                if (factionsChanged > 0) {
-                    pushCampaign();
-                    if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
-                }
-            }
-            logEntries.add(LogEntry.system("Mundo " + sw.getName() + " atualizado: " + scenes + (scenes == 1 ? " cena" : " cenas")
-                    + (redraw ? " redesenhada" + (scenes == 1 ? "" : "s") : "") + ", " + pins + " pins/rótulos renomeados"
-                    + (factionsChanged > 0 ? ", " + factionsChanged + " facções" : "") + "."));
-        });
-    }
-
-    /**
-     * Mexe numa cena guardada pelo nome: se for a aberta agora, muda ao vivo (e manda pra todos); senao abre o
-     * arquivo, muda e grava. false = a cena nao existe mais (apagada ou renomeada).
-     */
-    private boolean updateSavedScene(String name, IoConsumer<SceneModel> change) throws IOException {
-        if (name == null || !mesaService.listMaps().contains(name)) return false;
-        if (name.equals(currentMapName)) {
-            SceneModel scene = sceneService.getScene();
-            change.accept(scene);
-            if (savesHere()) mesaService.saveMap(scene, name);
-            sceneService.replaceScene(scene);
-            networkService.sendSceneOpen(scene, name);
-            return true;
-        }
-        SceneModel scene = mesaService.loadMap(name);
-        change.accept(scene);
-        mesaService.saveMap(scene, name);
-        return true;
-    }
-
-    private void regionDialog(com.vttcaseiro.model.SavedWorld sw, com.vttcaseiro.importer.AzgaarJson.Result r) {
-        com.vttcaseiro.importer.AzgaarMap.World w = r.world();
-        ComboBox<String> placeBox = new ComboBox<>();
-        placeBox.setEditable(true);
-        placeBox.setPrefWidth(280);
-        List<com.vttcaseiro.importer.AzgaarMap.Burg> list = new ArrayList<>(w.burgs());
-        list.sort(java.util.Comparator.comparing(com.vttcaseiro.importer.AzgaarMap.Burg::capital)
-                .thenComparingDouble(com.vttcaseiro.importer.AzgaarMap.Burg::population).reversed());
-        for (var b : list) placeBox.getItems().add(b.name());
-        for (var m : w.markers()) {
-            String t = com.vttcaseiro.importer.AzgaarMap.markerTitle(m) + " (marcador)";
-            if (!placeBox.getItems().contains(t)) placeBox.getItems().add(t);
-        }
-        if (!placeBox.getItems().isEmpty()) placeBox.getSelectionModel().select(0);
-        javafx.scene.control.Spinner<Integer> radius = new javafx.scene.control.Spinner<>(1, 5000, 25, 5);
-        radius.setEditable(true);
-        Label unit = new Label("de raio (" + w.distanceUnit() + ")");
-        ComboBox<com.vttcaseiro.importer.AzgaarRender.Style> styleBox = new ComboBox<>(FXCollections.observableArrayList(
-                com.vttcaseiro.importer.AzgaarRender.Style.available(r.geometry())));
-        styleBox.getSelectionModel().select(0);
-        boolean canDraw = r.geometry() != null;
-        CheckBox regionLabels = new CheckBox("Nomes como rótulos da mesa");
-        regionLabels.setSelected(sw.isLabelsAsPins());
-        regionLabels.setTooltip(new Tooltip("O desenho sai sem nomes; cada nome vira um rótulo que dá pra mover, editar ou esconder."));
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Região de " + sw.getName());
-        d.setHeaderText(canDraw ? "A região em volta de um lugar vira cena nova, desenhada de perto, com os pins de lá."
-                : "A região em volta de um lugar vira cena nova, recortada da imagem do mundo, com os pins de lá.");
-        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
-        g.setHgap(8);
-        g.setVgap(8);
-        g.addRow(0, new Label("Em volta de"), placeBox);
-        g.addRow(1, new Label("Tamanho"), new HBox(6, radius, unit));
-        if (canDraw) {
-            g.addRow(2, new Label("Desenho"), styleBox);
-            g.add(regionLabels, 1, 3);
-        }
-        d.getDialogPane().setContent(g);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        String place = placeBox.getEditor().getText() == null ? "" : placeBox.getEditor().getText().strip();
-        double cx = 0, cy = 0;
-        boolean found = false;
-        for (var b : w.burgs()) if (b.name().equals(place)) { cx = b.x(); cy = b.y(); found = true; break; }
-        if (!found) {
-            for (var m : w.markers()) {
-                if ((com.vttcaseiro.importer.AzgaarMap.markerTitle(m) + " (marcador)").equals(place)) { cx = m.x(); cy = m.y(); found = true; break; }
-            }
-        }
-        if (!found) {
-            showError("Não achei \"" + place + "\" nesse mundo. Escolha um lugar da lista.");
-            return;
-        }
-        Optional<String> name = askSceneName(place.replace(" (marcador)", "") + " (região)");
-        if (name.isEmpty()) return;
-        double perPixel = w.distanceScale() > 0 ? w.distanceScale() : 3;
-        double[] rect = com.vttcaseiro.importer.AzgaarRegion.square(cx, cy, radius.getValue() / perPixel, w.width(), w.height());
-        com.vttcaseiro.importer.AzgaarRender.Style style = styleBox.getValue();
-        int r2 = radius.getValue();
-        boolean labels = canDraw && regionLabels.isSelected();
-        int[] size = com.vttcaseiro.importer.AzgaarRender.outSize(rect[2], rect[3], com.vttcaseiro.importer.AzgaarRegion.OUT_SIDE);
-        inBackground(canDraw ? "Desenhando a região" : "Recortando a região", () -> {
-            byte[] png;
-            if (canDraw) {
-                png = com.vttcaseiro.importer.AzgaarRender.png(w, r.geometry(), rect[0], rect[1], rect[2], rect[3], size[0], size[1], style, !labels);
-            } else {
-                png = com.vttcaseiro.importer.AzgaarRegion.crop(imageAssetService.readBytes(sw.getImageAssetId()),
-                        w.width(), w.height(), rect).png();
-            }
-            return com.vttcaseiro.importer.MapImageFit.fit(png, "regiao.png");
-        }, img -> {
-            SceneModel scene = new SceneModel();
-            scene.setBackgroundImageAssetId(mesaRepository.getImageAssetStore().store(img.bytes(), "regiao" + img.extension()));
-            scene.getGrid().setVisible(false);
-            double mapPxPerImagePx = rect[2] / img.width();
-            scene.getGrid().setFeetPerCell(Math.max(1, Math.round(scene.getGrid().getCellSize() * mapPxPerImagePx * w.feetPerPixel())));
-            List<com.vttcaseiro.model.MapPin> pins = new ArrayList<>();
-            if (labels) {
-                pins.addAll(com.vttcaseiro.importer.AzgaarEditor.labelPins(w, r.geometry(), rect[0], rect[1], rect[2], rect[3],
-                        size[0], size[1], img.width()));
-            }
-            pins.addAll(w.pinsIn(rect[0], rect[1], rect[2], rect[3], img.width(), img.height(), labels ? 0 : 80, true));
-            scene.setPins(pins);
-            createImportedScene(scene, name.get(), null, null);
-            if (canDraw) {
-                com.vttcaseiro.model.SavedWorld.Region reg = new com.vttcaseiro.model.SavedWorld.Region();
-                reg.sceneName = name.get();
-                reg.x = rect[0];
-                reg.y = rect[1];
-                reg.w = rect[2];
-                reg.h = rect[3];
-                reg.style = style.name();
-                reg.labelsAsPins = labels;
-                sw.getRegions().add(reg);
-                saveWorld(sw);
-            }
-            logEntries.add(LogEntry.system("Região de " + sw.getName() + " aberta: " + (2 * r2) + " " + w.distanceUnit()
-                    + " de lado, " + scene.getPins().size() + " pins."));
-        });
     }
 
     private void importWatabouDungeon() throws IOException {
@@ -9666,7 +7322,7 @@ public class Main extends Application {
         }
     }
 
-    private Optional<String> askSceneName(String suggested) {
+    Optional<String> askSceneName(String suggested) {
         TextInputDialog nameDialog = new TextInputDialog(suggested);
         nameDialog.initOwner(stage);
         nameDialog.setTitle("Nome da cena");
@@ -9675,7 +7331,7 @@ public class Main extends Application {
         return nameDialog.showAndWait().map(String::strip).filter(s -> !s.isEmpty());
     }
 
-    private void createImportedScene(SceneModel scene, String name, String journalTitle, String journalText)
+    void createImportedScene(SceneModel scene, String name, String journalTitle, String journalText)
             throws IOException {
         String file = mesaService.createMap(scene, name);
         sceneService.replaceScene(scene);
@@ -9689,7 +7345,7 @@ public class Main extends Application {
             List<com.vttcaseiro.model.Handout> all = handoutStore.load();
             all.add(new com.vttcaseiro.model.Handout(journalTitle == null ? name : journalTitle, journalText));
             handoutStore.save(all);
-            refreshJournal();
+            journalUi.refreshJournal();
         }
     }
 
@@ -9780,152 +7436,6 @@ public class Main extends Application {
         }
         VBox box = new VBox(6, sectionLabel("Fila de cenas da sessão"), queue, new HBox(4, next, open, enqueue, up, down, removeQ));
         return box;
-    }
-
-    // ---------------- Som da mesa ----------------
-
-    /** Toca/para conforme a ordem: arquivo local (quem hospeda) ou o link de quem hospeda. */
-    private void playAudio(com.vttcaseiro.model.AudioCommand cmd) {
-        if (cmd.isStop()) {
-            soundPlayer.apply(cmd, null);
-            return;
-        }
-        resolveAudioUri(cmd.getAssetId(), cmd.getName(), uri -> { if (uri != null) soundPlayer.apply(cmd, uri); });
-    }
-
-    /**
-     * Endereco do arquivo de um som desta mesa: o local, ou baixa uma vez de quem hospeda (fica de cache) e entrega
-     * depois, na thread da tela. null (com aviso no registro) = nao tem.
-     */
-    private void resolveAudioUri(String assetId, String name, java.util.function.Consumer<String> then) {
-        String uri = null;
-        try {
-            if (audioStore != null && audioStore.exists(assetId)) {
-                uri = audioStore.path(assetId).toUri().toString();
-            } else if (networkService.remoteAudioBase() != null && audioStore != null
-                    && com.vttcaseiro.library.AudioAssetStore.isValidId(assetId)) {
-                java.nio.file.Path target = audioStore.path(assetId);
-                Thread t = new Thread(() -> {
-                    try {
-                        networkService.downloadAudio(assetId, target);
-                        Platform.runLater(() -> then.accept(target.toUri().toString()));
-                    } catch (IOException ex) {
-                        Platform.runLater(() -> {
-                            logEntries.add(LogEntry.system("Som \"" + name
-                                    + "\" não baixou de quem hospeda (porta do jogo + 1 liberada?): " + ex.getMessage()));
-                            then.accept(null);
-                        });
-                    }
-                }, "baixar-som");
-                t.setDaemon(true);
-                t.start();
-                return;
-            }
-        } catch (IOException ignored) {
-            uri = null;
-        }
-        if (uri == null) logEntries.add(LogEntry.system("Som \"" + name + "\" não disponível nesta maquina."));
-        then.accept(uri);
-    }
-
-    // ---------------- sons presos no mapa (fogueira, cachoeira...)
-
-    private final MapSoundMixer mapSounds = new MapSoundMixer(this::resolveAudioUri);
-    private javafx.animation.Timeline mapSoundTimer;
-
-    /** De 4 em 4 vezes por segundo: o volume de cada som do mapa segue o token (ou a tela) desta pessoa. */
-    private void startMapSounds() {
-        if (mapSoundTimer != null) return;
-        mapSoundTimer = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(250), e -> {
-            try {
-                if (mapView == null || audioStore == null) {
-                    mapSounds.stopAll();
-                    return;
-                }
-                List<com.vttcaseiro.model.MapSound> here = mapView.soundsHere();
-                if (here.isEmpty()) {
-                    mapSounds.update(here, s -> 0, 0);
-                    return;
-                }
-                List<double[]> ears = mapView.listenerPoints();
-                List<com.vttcaseiro.model.Wall> walls = mapView.wallsHere();
-                double ppf = mapView.pxPerFoot();
-                double master = soundPlayer.isMuted() ? 0 : soundPlayer.volume(com.vttcaseiro.model.AudioCommand.AMBIENT);
-                mapSounds.update(here, s -> com.vttcaseiro.service.SoundReach.gain(s, ears, walls, ppf), master);
-            } catch (RuntimeException ex) {
-                ErrorLog.problem("Sons do mapa", ex);
-            }
-        }));
-        mapSoundTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
-        mapSoundTimer.play();
-    }
-
-    /** Novo (ou editar) som no mapa: nome, som da biblioteca, raio, volume e se a parede abafa. */
-    private boolean soundDialog(com.vttcaseiro.model.MapSound snd, boolean isNew) {
-        List<com.vttcaseiro.model.SoundEntry> sounds = new ArrayList<>();
-        try {
-            if (soundIndex != null) sounds.addAll(soundIndex.load());
-        } catch (RuntimeException ignored) {
-            // biblioteca estragada: fica sem lista
-        }
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle(isNew ? "Novo som no mapa" : "Som: " + snd.getName());
-        dialog.setHeaderText("Toca em loop pra quem chegar perto: cheio em cima, sumindo no fim do raio.");
-        TextField name = new TextField(isNew ? "" : snd.getName());
-        name.setPromptText("ex.: Fogueira, Cachoeira, Forja");
-        ComboBox<String> sound = new ComboBox<>();
-        int sel = -1;
-        for (int i = 0; i < sounds.size(); i++) {
-            sound.getItems().add(sounds.get(i).getName());
-            if (sounds.get(i).getId().equals(snd.getSoundId())) sel = i;
-        }
-        if (snd.getSoundId() != null && sel < 0) {
-            sound.getItems().add(snd.getSoundName().isBlank() ? "(som que saiu da biblioteca)" : snd.getSoundName());
-            sel = sound.getItems().size() - 1;
-        }
-        if (sel >= 0) sound.getSelectionModel().select(sel);
-        sound.setPromptText(sounds.isEmpty() ? "(a biblioteca de sons está vazia)" : "(escolher)");
-        sound.setOnAction(e -> {
-            int i = sound.getSelectionModel().getSelectedIndex();
-            if (i >= 0 && i < sounds.size() && name.getText().isBlank()) name.setText(sounds.get(i).getName());
-        });
-        javafx.scene.control.Spinner<Integer> radius = new javafx.scene.control.Spinner<>(5,
-                com.vttcaseiro.model.MapSound.MAX_FEET, snd.getRadiusFeet(), 5);
-        radius.setEditable(true);
-        javafx.scene.control.Slider volume = new javafx.scene.control.Slider(0, 100, snd.getVolume() * 100);
-        volume.setShowTickLabels(true);
-        volume.setMajorTickUnit(25);
-        CheckBox muffled = new CheckBox("Parede no meio abafa (desligue pra sino, trovão)");
-        muffled.setSelected(snd.isMuffled());
-        Label hint = new Label("Os sons vêm da biblioteca (aba Som, \"Adicionar\"). Cada um ouve pela distância do próprio "
-                + "token; o mestre, pelo token selecionado ou pelo meio da tela. O volume de \"Ambiente\" de cada um vale aqui.");
-        hint.setWrapText(true);
-        hint.setMaxWidth(380);
-        hint.getStyleClass().add("label-muted");
-        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
-        grid.setHgap(10);
-        grid.setVgap(8);
-        grid.addRow(0, new Label("Som"), sound);
-        grid.addRow(1, new Label("Nome"), name);
-        grid.addRow(2, new Label("Raio (pés)"), radius);
-        grid.addRow(3, new Label("Volume"), volume);
-        grid.add(muffled, 0, 4, 2, 1);
-        grid.add(hint, 0, 5, 2, 1);
-        dialog.getDialogPane().setContent(grid);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return false;
-        int i = sound.getSelectionModel().getSelectedIndex();
-        if (i >= 0 && i < sounds.size()) snd.setSound(sounds.get(i).getId(), sounds.get(i).getName());
-        if (snd.getSoundId() == null) {
-            showError("Escolha um som da biblioteca (aba Som > Adicionar).");
-            return false;
-        }
-        radius.increment(0);
-        snd.setName(name.getText().isBlank() ? snd.getSoundName() : name.getText());
-        snd.setRadiusFeet(radius.getValue());
-        snd.setVolume(volume.getValue() / 100);
-        snd.setMuffled(muffled.isSelected());
-        return true;
     }
 
     // ---------------- alinhar a grade com o desenho do mapa
@@ -10024,48 +7534,6 @@ public class Main extends Application {
         if (networkService.isConnected() && networkService.isGm()) networkService.sendSceneUpdate(scene);
     }
 
-    // ---------------- lista de musicas (uma atras da outra)
-
-    private final List<com.vttcaseiro.model.SoundEntry> playlist = new ArrayList<>();
-    private int playlistIndex;
-    private boolean playlistWired;
-
-    private HBox playlistRow(Button play, CheckBox shuffle) {
-        play.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(play, Priority.ALWAYS);
-        shuffle.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(8, play, shuffle);
-        row.setAlignment(Pos.CENTER_LEFT);
-        return row;
-    }
-
-    /** Comeca a lista: toca a primeira; quando cada uma acaba (no programa do mestre), manda a proxima pra todos. */
-    void startPlaylist(List<com.vttcaseiro.model.SoundEntry> tracks, boolean shuffle) {
-        if (tracks.isEmpty()) {
-            showError("Nenhum som na biblioteca ainda.");
-            return;
-        }
-        if (!playlistWired) {
-            playlistWired = true;
-            soundPlayer.setOnTrackEnd(ch -> Platform.runLater(() -> {
-                if (com.vttcaseiro.model.AudioCommand.MUSIC.equals(ch) && !playlist.isEmpty()) playNextInPlaylist();
-            }));
-        }
-        playlist.clear();
-        playlist.addAll(tracks);
-        if (shuffle) java.util.Collections.shuffle(playlist);
-        playlistIndex = -1;
-        playNextInPlaylist();
-        logEntries.add(LogEntry.system("Lista de músicas: " + playlist.size() + " faixa(s)" + (shuffle ? ", em ordem aleatória" : "") + "."));
-    }
-
-    private void playNextInPlaylist() {
-        if (playlist.isEmpty()) return;
-        playlistIndex = (playlistIndex + 1) % playlist.size(); // acabou a lista: volta pra primeira
-        com.vttcaseiro.model.SoundEntry se = playlist.get(playlistIndex);
-        gmAudio(com.vttcaseiro.model.AudioCommand.playOnce(com.vttcaseiro.model.AudioCommand.MUSIC, se.getId(), se.getName()));
-    }
-
     // ---------------- estatisticas dos dados
 
     /** Tabela por pessoa (desta sessao e de todo o historico do chat da mesa), com botao de mandar pro chat. */
@@ -10159,134 +7627,14 @@ public class Main extends Application {
         });
     }
 
-    private void gmAudio(com.vttcaseiro.model.AudioCommand cmd) {
+    void gmAudio(com.vttcaseiro.model.AudioCommand cmd) {
         if (com.vttcaseiro.model.AudioCommand.MUSIC.equals(cmd.getChannel())) musicNow = cmd.isStop() || !cmd.loops() ? null : cmd;
-        playAudio(cmd);
+        soundUi.playAudio(cmd);
         networkService.sendAudio(cmd);
     }
 
-    private Tab buildSoundTab() {
-        VBox box = new VBox(8);
-        box.setPadding(new Insets(12));
-        // --- mestre: biblioteca e controles ---
-        ListView<com.vttcaseiro.model.SoundEntry> library = new ListView<>();
-        library.setPrefHeight(170);
-        library.setPlaceholder(emptyHint("Nenhum som ainda.\nUse + pra trazer mp3, ogg ou wav."));
-        Runnable reload = () -> library.getItems().setAll(soundIndex.load());
-        reload.run();
-        Button add = new Button("Adicionar sons...", com.vttcaseiro.view.Icons.icon("add", 14));
-        add.setOnAction(e -> {
-            javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-            chooser.setTitle("Escolher músicas/sons");
-            chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(
-                    "Áudio", "*.mp3", "*.ogg", "*.wav", "*.m4a", "*.aac", "*.webm"));
-            List<java.io.File> files = chooser.showOpenMultipleDialog(stage);
-            if (files == null || audioStore == null) return;
-            List<com.vttcaseiro.model.SoundEntry> all = soundIndex.load();
-            for (java.io.File f : files) {
-                try {
-                    String id = audioStore.importFile(f.toPath());
-                    all.removeIf(x -> id.equals(x.getId()));
-                    all.add(new com.vttcaseiro.model.SoundEntry(id, f.getName().replaceAll("\\.[^.]+$", "")));
-                } catch (IOException ex) {
-                    showError(f.getName() + ": " + ex.getMessage());
-                }
-            }
-            soundIndex.save(all);
-            reload.run();
-        });
-        library.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
-        Button playlistButton = new Button("Tocar em sequência", com.vttcaseiro.view.Icons.icon("next", 14));
-        playlistButton.setTooltip(new Tooltip("Toca as músicas escolhidas (Ctrl+clique pra escolher várias; nenhuma ou "
-                + "uma = a lista toda) uma atrás da outra, como música, pra todos. Parar música encerra a lista."));
-        CheckBox shuffleBox = new CheckBox("Aleatório");
-        playlistButton.setOnAction(e -> {
-            List<com.vttcaseiro.model.SoundEntry> chosen = new ArrayList<>(library.getSelectionModel().getSelectedItems());
-            if (chosen.size() < 2) chosen = new ArrayList<>(library.getItems());
-            startPlaylist(chosen, shuffleBox.isSelected());
-        });
-        Button music = new Button("Música", com.vttcaseiro.view.Icons.icon("sound", 14));
-        music.setTooltip(new Tooltip("Toca o escolhido como música (em loop, pra todos)"));
-        Button ambient = new Button("Ambiente");
-        ambient.setTooltip(new Tooltip("Toca o escolhido como som ambiente (em loop, junto com a música)"));
-        Button sfx = new Button("Efeito");
-        sfx.setTooltip(new Tooltip("Toca o escolhido uma vez (porta, trovão, grito)"));
-        for (Button b : List.of(music, ambient, sfx)) {
-            b.setOnAction(e -> {
-                com.vttcaseiro.model.SoundEntry se = library.getSelectionModel().getSelectedItem();
-                if (se == null) return;
-                String ch = b == music ? com.vttcaseiro.model.AudioCommand.MUSIC
-                        : b == ambient ? com.vttcaseiro.model.AudioCommand.AMBIENT : com.vttcaseiro.model.AudioCommand.SFX;
-                gmAudio(com.vttcaseiro.model.AudioCommand.play(ch, se.getId(), se.getName()));
-            });
-        }
-        Button stopMusic = new Button("Parar música");
-        stopMusic.setOnAction(e -> {
-            playlist.clear(); // parar a musica encerra a lista
-            gmAudio(com.vttcaseiro.model.AudioCommand.stop(com.vttcaseiro.model.AudioCommand.MUSIC));
-        });
-        Button stopAmbient = new Button("Parar ambiente");
-        stopAmbient.setOnAction(e -> gmAudio(com.vttcaseiro.model.AudioCommand.stop(com.vttcaseiro.model.AudioCommand.AMBIENT)));
-        Button remove = new Button("Tirar o escolhido da lista", com.vttcaseiro.view.Icons.icon("trash", 14));
-        remove.setOnAction(e -> {
-            com.vttcaseiro.model.SoundEntry se = library.getSelectionModel().getSelectedItem();
-            if (se == null) return;
-            List<com.vttcaseiro.model.SoundEntry> all = soundIndex.load();
-            all.removeIf(x -> se.getId().equals(x.getId()));
-            soundIndex.save(all);
-            reload.run();
-        });
-        Label hint = new Label("Música e ambiente ficam em loop e tocam pra todos (quem entra depois também ouve). "
-                + "Quem joga pelo programa ou pelo navegador baixa o som do seu computador.");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        Label playAs = new Label("Tocar o escolhido como");
-        playAs.getStyleClass().add("label-muted");
-        VBox gmBox = new VBox(8, sectionHeader("Sons da mesa", iconize(add), iconize(remove)), library, playAs,
-                buttonGrid(3, music, ambient, sfx), buttonGrid(stopMusic, stopAmbient), playlistRow(playlistButton, shuffleBox), hint);
-        gmBox.getStyleClass().add("panel-section");
-        Runnable gmOnly = () -> {
-            boolean gm = networkService.isGm();
-            gmBox.setVisible(gm);
-            gmBox.setManaged(gm);
-        };
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(gmOnly));
-        gmOnly.run();
-        // --- todos: tocando agora, volume, dados animados ---
-        Label playing = new Label();
-        playing.setWrapText(true);
-        playing.setStyle("-fx-text-fill: -c-accent-text;");
-        Runnable refreshPlaying = () -> {
-            String m = soundPlayer.nowPlaying(com.vttcaseiro.model.AudioCommand.MUSIC);
-            String a = soundPlayer.nowPlaying(com.vttcaseiro.model.AudioCommand.AMBIENT);
-            playing.setText("Música: " + (m == null ? "--" : m) + "\nAmbiente: " + (a == null ? "--" : a));
-        };
-        soundPlayer.setOnChange(() -> Platform.runLater(refreshPlaying));
-        refreshPlaying.run();
-        VBox volumes = new VBox(4);
-        for (String[] ch : new String[][]{{com.vttcaseiro.model.AudioCommand.MUSIC, "Música"},
-                {com.vttcaseiro.model.AudioCommand.AMBIENT, "Ambiente"}, {com.vttcaseiro.model.AudioCommand.SFX, "Efeitos"}}) {
-            javafx.scene.control.Slider slider = new javafx.scene.control.Slider(0, 1, soundPlayer.volume(ch[0]));
-            slider.setPrefWidth(200);
-            slider.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(slider, Priority.ALWAYS);
-            slider.valueProperty().addListener((o, a, v) -> soundPlayer.setVolume(ch[0], v.doubleValue()));
-            Label l = new Label(ch[1]);
-            l.setMinWidth(70);
-            volumes.getChildren().add(new HBox(8, l, slider));
-        }
-        CheckBox mute = new CheckBox("Silenciar tudo");
-        mute.setOnAction(e -> soundPlayer.setMuted(mute.isSelected()));
-        CheckBox dice = new CheckBox("Dados animados");
-        dice.setSelected(AppSettings.getBool("dice.animated", true));
-        dice.setOnAction(e -> AppSettings.setBool("dice.animated", dice.isSelected()));
-        box.getChildren().addAll(gmBox, sectionLabel("Tocando agora"), playing, sectionLabel("Volume (só nesta máquina)"),
-                volumes, mute, sectionLabel("Dados (só nesta máquina)"), dice, buildDiceOptions());
-        return new Tab("Som", wrapInScroll(box));
-    }
-
     /** Aba Som > Dados: estilo, cor, tamanho, onde aparecem, os dos outros e um botao de testar. */
-    private javafx.scene.Node buildDiceOptions() {
+    javafx.scene.Node buildDiceOptions() {
         ComboBox<String> style = new ComboBox<>(FXCollections.observableArrayList("3D", "Chapado"));
         style.setValue("plano".equals(AppSettings.getString("dice.style", "3d")) ? "Chapado" : "3D");
         if (!com.vttcaseiro.view.DiceAnimator.supports3d()) {
@@ -10345,127 +7693,6 @@ public class Main extends Application {
         hint.getStyleClass().add("label-muted");
         hint.setWrapText(true);
         return new VBox(6, grid, others, test, hint);
-    }
-
-    // ---------------- NPC rapido ----------------
-
-    private void onQuickNpc() {
-        if (!masterOnly("cria NPCs")) return;
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle("NPC rápido");
-        dialog.setHeaderText("Vira uma ficha de monstro simples + token no mapa");
-        dialog.initOwner(stage);
-        TextField name = new TextField();
-        name.setPromptText("Taverneiro Bram");
-        TextField ac = new TextField("12");
-        TextField hp = new TextField("11");
-        TextField dex = new TextField("10");
-        TextField atkName = new TextField("Porrete");
-        TextField atkBonus = new TextField("+3");
-        TextField atkDamage = new TextField("1d6+1 contundente");
-        TextField notes = new TextField();
-        notes.setPromptText("Gentil, deve dinheiro ao Barao");
-        String[] portrait = {null};
-        Label portraitInfo = new Label("Sem retrato");
-        portraitInfo.getStyleClass().add("label-muted");
-        Button choose = new Button("Retrato...");
-        choose.setOnAction(e -> {
-            javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-            chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
-            java.io.File f = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
-            if (f == null) return;
-            try {
-                portrait[0] = imageAssetService.importFile(f.toPath());
-                portraitInfo.setText(f.getName());
-            } catch (IOException ex) {
-                showError("Retrato: " + ex.getMessage());
-            }
-        });
-        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
-        g.setHgap(8);
-        g.setVgap(6);
-        g.addRow(0, new Label("Nome"), name);
-        javafx.scene.Node cultureRow = cultureNameRow(name);
-        g.add(cultureRow, 1, 6, 5, 1);
-        if (cultureRow.isManaged()) g.add(new Label("Estilo"), 0, 6);
-        g.addRow(1, new Label("CA"), ac, new Label("PV"), hp, new Label("DES"), dex);
-        g.addRow(2, new Label("Ataque"), atkName, new Label("bonus"), atkBonus);
-        g.addRow(3, new Label("Dano"), atkDamage);
-        g.addRow(4, new Label("Notas"), notes);
-        g.addRow(5, choose, portraitInfo);
-        // pericias que ele treinou (atributo + proficiencia); as outras aparecem na ficha so com o atributo
-        javafx.scene.control.MenuButton skillPick = new javafx.scene.control.MenuButton("Nenhuma treinada");
-        java.util.Map<com.vttcaseiro.character.Skill, javafx.scene.control.CheckBox> skillChecks =
-                new java.util.EnumMap<>(com.vttcaseiro.character.Skill.class);
-        for (com.vttcaseiro.character.Skill sk : com.vttcaseiro.character.Skill.values()) {
-            CheckBox cb = new CheckBox(sk.getDisplayNamePt() + " (" + sk.getAbility().abbreviationPt() + ")");
-            cb.getStyleClass().add("menu-check");
-            skillChecks.put(sk, cb);
-            skillPick.getItems().add(new javafx.scene.control.CustomMenuItem(cb, false));
-            cb.setOnAction(e -> {
-                String chosen = skillChecks.entrySet().stream().filter(x -> x.getValue().isSelected())
-                        .map(x -> x.getKey().getDisplayNamePt()).collect(java.util.stream.Collectors.joining(", "));
-                skillPick.setText(chosen.isEmpty() ? "Nenhuma treinada" : chosen);
-            });
-        }
-        skillPick.setMaxWidth(Double.MAX_VALUE);
-        g.add(new Label("Perícias"), 0, 7);
-        g.add(skillPick, 1, 7, 5, 1);
-        dialog.getDialogPane().setContent(g);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            try {
-                MobSheet npc = buildQuickNpc(name.getText(), ac.getText(), hp.getText(), dex.getText(),
-                        atkName.getText(), atkBonus.getText(), atkDamage.getText(), notes.getText(), portrait[0]);
-                skillChecks.forEach((sk, cb) -> {
-                    if (cb.isSelected()) com.vttcaseiro.mob.MobBonuses.set(npc, sk,
-                            com.vttcaseiro.mob.MobBonuses.bonus(npc, sk)
-                                    + com.vttcaseiro.mob.MobBonuses.proficiency(npc.getChallengeRating()));
-                });
-                mobService.save(npc);
-                refreshMobList();
-                TokenModel token = com.vttcaseiro.service.TokenLink.tokenFromMob(npc, npc.getName());
-                placeAtViewCenter(token);
-                addTokenToScene(token);
-                logEntries.add(LogEntry.system("NPC criado: " + npc.getName() + " (ficha na lista de monstros)."));
-            } catch (IOException | RuntimeException ex) {
-                showError("Não foi possível criar o NPC: " + ex.getMessage());
-            }
-        });
-    }
-
-    /** Monta a ficha de monstro do NPC rapido (o ataque no formato que o MobAttack le). */
-    static MobSheet buildQuickNpc(String name, String ac, String hp, String dex, String atkName, String atkBonus,
-                                  String atkDamage, String notes, String portraitAssetId) {
-        MobSheet npc = new MobSheet(name == null || name.isBlank() ? "NPC" : name.strip());
-        npc.setArmorClass(parseIntOr(ac, 10));
-        npc.setHitPointsAverage(parseIntOr(hp, 4));
-        npc.setHitPointsFormula("");
-        npc.setDexterity(parseIntOr(dex, 10));
-        npc.setCreatureType("NPC");
-        String dmg = atkDamage == null ? "" : atkDamage.strip();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d*d\\d+(?:\\s*[+-]\\s*\\d+)?)\\s*(.*)$").matcher(dmg);
-        if (atkName != null && !atkName.isBlank()) {
-            String bonus = atkBonus == null || atkBonus.isBlank() ? "+0" : atkBonus.strip();
-            if (!bonus.startsWith("+") && !bonus.startsWith("-")) bonus = "+" + bonus;
-            String hit = m.matches() ? "Hit: (" + m.group(1).replace(" ", "") + ") " + m.group(2) + " damage." : "Hit: " + dmg;
-            npc.getActions().add(new com.vttcaseiro.character.CharacterTrait(atkName.strip(),
-                    "Attack Roll: " + bonus + ". " + hit, "action"));
-        }
-        if (notes != null && !notes.isBlank()) {
-            npc.getTraits().add(new com.vttcaseiro.character.CharacterTrait("Notas", notes.strip(), "trait"));
-        }
-        npc.setPortraitImageAssetId(portraitAssetId);
-        return npc;
-    }
-
-    private static int parseIntOr(String text, int def) {
-        try {
-            return Integer.parseInt(text == null ? "" : text.strip().replace("+", ""));
-        } catch (NumberFormatException ex) {
-            return def;
-        }
     }
 
     /** Esconde/mostra a cena atual dos jogadores (mestre preparando). Manda pra mesa e grava. */
@@ -10600,7 +7827,7 @@ public class Main extends Application {
     }
 
     /** Arvore: pastas primeiro (alfabetica), depois as cenas; lembra quais pastas estavam abertas. */
-    private void refreshMapList() {
+    void refreshMapList() {
         java.util.Set<String> open = new java.util.HashSet<>();
         if (mapListView.getRoot() != null) collectExpanded(mapListView.getRoot(), open);
         boolean firstTime = mapListView.getRoot() == null;
@@ -10633,7 +7860,7 @@ public class Main extends Application {
         }
     }
 
-    private void saveSceneFolders() {
+    void saveSceneFolders() {
         try {
             sceneFolders.save(mesaRepository.getRoot());
         } catch (IOException ex) {
@@ -10678,9 +7905,9 @@ public class Main extends Application {
                 add.accept(hiddenNow ? "Mostrar aos jogadores" : "Esconder dos jogadores", () -> setSceneHidden(!hiddenNow));
             }
             add.accept("Mostrar rapidinho e voltar", () -> onPeekScene(entry.name()));
-            add.accept("Renomear...", () -> onRenameScene(entry.name()));
-            add.accept("Duplicar...", () -> onDuplicateScene(entry.name()));
-            add.accept("Apagar...", () -> onDeleteScene(entry.name()));
+            add.accept("Renomear...", () -> sheetFiles.onRenameScene(entry.name()));
+            add.accept("Duplicar...", () -> sheetFiles.onDuplicateScene(entry.name()));
+            add.accept("Apagar...", () -> sheetFiles.onDeleteScene(entry.name()));
             javafx.scene.control.Menu move = new javafx.scene.control.Menu("Mover para");
             List<String> targets = new ArrayList<>();
             targets.add("");
@@ -10735,7 +7962,7 @@ public class Main extends Application {
         }
     }
 
-    private void refreshReturnButton() {
+    void refreshReturnButton() {
         if (returnSceneButton == null) return;
         boolean show = sceneToReturnTo != null && networkService.isGm();
         returnSceneButton.setVisible(show);
@@ -10836,7 +8063,7 @@ public class Main extends Application {
     }
 
     /** Centro da area visivel do mapa, pulando casas ja ocupadas. */
-    private void placeAtViewCenter(TokenModel token) {
+    void placeAtViewCenter(TokenModel token) {
         for (int i = 0; i < 60; i++) {
             javafx.geometry.Point2D p = mapView.suggestTokenPosition(i);
             boolean occupied = sceneService.getScene().getTokens().stream()
@@ -11049,7 +8276,7 @@ public class Main extends Application {
     // ---------------- escudo do mestre
 
     /** Fichas do grupo: as ligadas a tokens na cena e as da party. */
-    private List<CharacterSheet> partySheets() {
+    List<CharacterSheet> partySheets() {
         java.util.LinkedHashMap<String, CharacterSheet> out = new java.util.LinkedHashMap<>();
         java.util.List<String> ids = new ArrayList<>();
         for (TokenModel t : sceneService.getScene().getTokens()) if (t.getCharacterSheetId() != null) ids.add(t.getCharacterSheetId());
@@ -11180,7 +8407,7 @@ public class Main extends Application {
         return base + " " + n;
     }
 
-    private void addTokenToScene(TokenModel token) {
+    void addTokenToScene(TokenModel token) {
         if (preparing() && !undoing) token.setHiddenFromPlayers(true);
         if (!undoing) token.setFloor(sceneService.getViewFloor());
         if (!undoing) undo.record("Adicionar " + token.getName(), null, token);
@@ -11228,10 +8455,10 @@ public class Main extends Application {
         }
         // Modelo da ficha: D&D 5e, Tormenta20, Ordem Paranormal ou um modelo de PDF editavel da mesa.
         List<com.vttcaseiro.character.GameSystem> systems = com.vttcaseiro.character.GameSystem.all();
-        Object model = chooseModel(com.vttcaseiro.character.SheetTemplate.CHARACTER, new ArrayList<>(systems), "Nova ficha");
+        Object model = templatesUi.chooseModel(com.vttcaseiro.character.SheetTemplate.CHARACTER, new ArrayList<>(systems), "Nova ficha");
         if (model == null) return;
         if (model instanceof com.vttcaseiro.character.SheetTemplate t) {
-            createTemplateCharacter(name.get(), t);
+            templatesUi.createTemplateCharacter(name.get(), t);
             return;
         }
         Optional<com.vttcaseiro.character.GameSystem> system = Optional.of((com.vttcaseiro.character.GameSystem) model);
@@ -11341,690 +8568,17 @@ public class Main extends Application {
         }
     }
 
-    // ---------------- cofre de personagens (fichas do jogador, fora das mesas)
-
-    private final com.vttcaseiro.library.CharacterVault vault = com.vttcaseiro.library.CharacterVault.mine();
-
-    /** Guarda a ficha no cofre deste computador (com retrato e imagens do modelo). */
-    void saveToVault(CharacterSheet sheet) {
-        try {
-            boolean had = vault.contains(sheet.getId());
-            vault.save(sheet, imageAssetService::readBytes);
-            logEntries.add(LogEntry.system(sheet.getName() + (had ? " atualizada" : " guardada") + " no seu cofre. "
-                    + "Em outra mesa: Fichas > Mais > Trazer do meu cofre."));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra guardar no cofre: " + ex.getMessage());
-        }
-    }
-
-    /** A ficha que ja esta no cofre acompanha cada salvamento (o personagem evolui junto em todas as mesas). */
-    private void updateVaultCopy(CharacterSheet sheet) {
-        try {
-            if (vault.contains(sheet.getId())) vault.save(sheet, imageAssetService::readBytes);
-        } catch (IOException | RuntimeException ignored) {
-            // cofre e um extra: falhar aqui nao atrapalha salvar na mesa
-        }
-    }
-
-    /** Lista do cofre: trazer uma ficha pra esta mesa (online, como ficha sua) ou apagar do cofre. */
-    void onBringFromVault() {
-        List<com.vttcaseiro.library.CharacterVault.Entry> entries = vault.list();
-        if (entries.isEmpty()) {
-            Alert a = new Alert(Alert.AlertType.INFORMATION, "Seu cofre está vazio.\n\nAbra uma ficha e use Fichas > Mais > "
-                    + "\"Guardar ficha aberta no meu cofre\" (ou botão direito na ficha > Guardar no meu cofre).");
-            a.initOwner(stage);
-            a.setHeaderText(null);
-            a.showAndWait();
-            return;
-        }
-        ListView<com.vttcaseiro.library.CharacterVault.Entry> list = new ListView<>(
-                javafx.collections.FXCollections.observableArrayList(entries));
-        list.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.library.CharacterVault.Entry e, boolean empty) {
-                super.updateItem(e, empty);
-                setText(empty || e == null ? null : e.name() + "  ·  " + e.summary());
-            }
-        });
-        list.setPrefSize(380, 260);
-        list.getSelectionModel().selectFirst();
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Meu cofre de personagens");
-        d.setHeaderText("Suas fichas guardadas neste computador. Trazer copia a ficha pra esta mesa.");
-        javafx.scene.control.ButtonType bring = new javafx.scene.control.ButtonType("Trazer pra esta mesa",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        javafx.scene.control.ButtonType remove = new javafx.scene.control.ButtonType("Apagar do cofre",
-                javafx.scene.control.ButtonBar.ButtonData.LEFT);
-        d.getDialogPane().getButtonTypes().addAll(bring, remove, javafx.scene.control.ButtonType.CANCEL);
-        d.getDialogPane().setContent(list);
-        Optional<javafx.scene.control.ButtonType> r = d.showAndWait();
-        com.vttcaseiro.library.CharacterVault.Entry chosen = list.getSelectionModel().getSelectedItem();
-        if (r.isEmpty() || chosen == null) return;
-        if (r.get() == remove) {
-            Alert c = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + chosen.name() + "\" do seu cofre? As mesas "
-                    + "onde ela já está continuam com a ficha.");
-            c.initOwner(stage);
-            c.setHeaderText(null);
-            if (c.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-            try {
-                vault.delete(chosen);
-            } catch (IOException ex) {
-                showError("Não deu pra apagar: " + ex.getMessage());
-            }
-            return;
-        }
-        if (r.get() == bring) bringFromVault(chosen);
-    }
-
-    void bringFromVault(com.vttcaseiro.library.CharacterVault.Entry chosen) {
-        try {
-            java.util.Map<String, byte[]> images = new java.util.LinkedHashMap<>();
-            CharacterSheet sheet = vault.load(chosen, images);
-            for (var img : images.entrySet()) imageAssetService.storeBytes(img.getValue(), img.getKey());
-            if (characterService.findById(sheet.getId()).isPresent()) {
-                Alert c = new Alert(Alert.AlertType.CONFIRMATION, sheet.getName() + " já está nesta mesa. Trocar pela "
-                        + "versão do cofre?");
-                c.initOwner(stage);
-                c.setHeaderText(null);
-                if (c.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-            }
-            if (networkService.isConnected() && !networkService.isGm()) {
-                sheet.setOwnerPlayerId(networkService.getPlayerId()); // na mesa dos outros, a ficha e sua
-                if (sheet.getPlayerName() == null || sheet.getPlayerName().isBlank()) sheet.setPlayerName(networkService.getPlayerName());
-            }
-            characterService.save(sheet);
-            if (networkService.isConnected()) networkService.sendCharacterSync(sheet);
-            refreshCharacterList();
-            CharacterSheetView open = openSheetViews.get(sheet.getId());
-            if (open != null) open.reload(sheet);
-            else openSheetView(sheet);
-            logEntries.add(LogEntry.system(sheet.getName() + " chegou do seu cofre."));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra trazer do cofre: " + ex.getMessage());
-        }
-    }
-
-    private void onExportCharacter() {
-        if (lastOpenedCharacter == null) {
-            showError("Abra uma ficha primeiro (clique duplo na lista).");
-            return;
-        }
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Exportar ficha");
-        chooser.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(lastOpenedCharacter.getName()) + ".json");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
-        File file = chooser.showSaveDialog(stage);
-        if (file == null) return;
-        try {
-            java.nio.file.Files.writeString(file.toPath(),
-                    com.vttcaseiro.library.LibraryStorage.characterToJson(lastOpenedCharacter));
-            logEntries.add(LogEntry.system("Ficha exportada: " + file.getName()));
-        } catch (IOException ex) {
-            showError("Não foi possível exportar: " + ex.getMessage());
-        }
-    }
-
-    private void onOpenCharacterFromMesa(String name) {
-        try {
-            // Se ja estiver carregada (ex.: ligada a um token), usa a MESMA
-            // instancia -- duas copias da mesma ficha em memoria divergiriam.
-            CharacterSheet loaded = characterService.open(name);
-            CharacterSheet sheet = openSheetViews.containsKey(loaded.getId())
-                    ? openSheetViews.get(loaded.getId()).getSheet() : loaded;
-            openSheetView(sheet);
-            logEntries.add(LogEntry.system("Ficha aberta: " + sheet.getName()));
-        } catch (IOException ex) {
-            showError("Não foi possível abrir: " + ex.getMessage());
-        } catch (RuntimeException ex) {
-            showError("Esse arquivo não é uma ficha válida: " + ex.getMessage());
-        }
-    }
-
-    private void onSaveLastCharacter() {
-        if (lastOpenedCharacter == null) {
-            showError("Nenhuma ficha aberta nesta sessão ainda.");
-            return;
-        }
-        try {
-            characterService.save(lastOpenedCharacter);
-            refreshCharacterList();
-            logEntries.add(LogEntry.system("Ficha salva: " + lastOpenedCharacter.getName()));
-            // Se estiver numa mesa em rede, a ficha salva localmente tambem
-            // precisa chegar pros outros conectados -- senao "salvar" so
-            // valeria na propria maquina, e ninguem mais veria a mudanca.
-            networkService.sendCharacterSync(lastOpenedCharacter);
-        } catch (IOException ex) {
-            showError("Não foi possível salvar: " + ex.getMessage());
-        }
-    }
-
-    // ---------------- apagar / renomear / duplicar (fichas, monstros, cenas)
-
-    private Optional<String> askNewName(String title, String current) {
-        TextInputDialog d = new TextInputDialog(current);
-        d.initOwner(stage);
-        d.setTitle(title);
-        d.setHeaderText(null);
-        d.setContentText("Nome:");
-        return d.showAndWait().map(String::strip).filter(x -> !x.isEmpty());
-    }
-
-    /** "Nome 2", "Nome 3"... o primeiro que nao esta na lista (parenteses e acentos viram "_" no arquivo). */
-    private static String freeName(String name, List<String> taken) {
-        int n = 2;
-        while (taken.contains(com.vttcaseiro.repository.MesaRepository.fileNameOf(name + " " + n))) n++;
-        return name + " " + n;
-    }
-
-    private boolean confirmDelete(String text) {
-        Alert a = new Alert(Alert.AlertType.CONFIRMATION, text, javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        a.initOwner(stage);
-        a.setTitle("Apagar");
-        a.setHeaderText(null);
-        return a.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isPresent();
-    }
-
-    private javafx.scene.control.ContextMenu characterMenu(String name) {
-        javafx.scene.control.ContextMenu m = new javafx.scene.control.ContextMenu();
-        javafx.scene.control.MenuItem open = new javafx.scene.control.MenuItem("Abrir");
-        open.setOnAction(e -> onOpenCharacterFromMesa(name));
-        javafx.scene.control.MenuItem ren = new javafx.scene.control.MenuItem("Renomear... (F2)");
-        ren.setOnAction(e -> onRenameCharacter(name));
-        javafx.scene.control.MenuItem dup = new javafx.scene.control.MenuItem("Duplicar...");
-        dup.setOnAction(e -> onDuplicateCharacter(name));
-        javafx.scene.control.MenuItem del = new javafx.scene.control.MenuItem("Apagar... (Delete)");
-        del.setOnAction(e -> onDeleteCharacter(name));
-        javafx.scene.control.MenuItem vaultItem = new javafx.scene.control.MenuItem("Guardar no meu cofre");
-        vaultItem.setOnAction(e -> {
-            try {
-                CharacterSheet loaded = characterService.open(name);
-                saveToVault(openSheetViews.containsKey(loaded.getId()) ? openSheetViews.get(loaded.getId()).getSheet() : loaded);
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra abrir a ficha: " + ex.getMessage());
-            }
-        });
-        javafx.scene.control.MenuItem history = new javafx.scene.control.MenuItem("Versões anteriores...");
-        history.setOnAction(e -> onSheetHistory(name));
-        m.getItems().addAll(open, ren, dup, vaultItem, history);
-        if (networkService.isGm() || !networkService.isConnected()) {
-            boolean hidden = false;
-            try {
-                CharacterSheetView v = openViewFor(name);
-                hidden = (v != null ? v.getSheet() : characterService.open(name)).isHiddenFromPlayers();
-            } catch (IOException | RuntimeException ignored) {
-                // ficha ilegivel: o item so aparece como "esconder"
-            }
-            boolean now = hidden;
-            javafx.scene.control.MenuItem vis = new javafx.scene.control.MenuItem(
-                    now ? "Mostrar aos jogadores" : "Esconder dos jogadores (só o mestre vê)");
-            vis.setOnAction(e -> onSetCharacterHidden(name, !now));
-            m.getItems().add(vis);
-        }
-        m.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), del);
-        return m;
-    }
-
-    private void onSetCharacterHidden(String name, boolean hidden) {
-        try {
-            CharacterSheetView v = openViewFor(name);
-            CharacterSheet sheet = v != null ? v.getSheet() : characterService.open(name);
-            sheet.setHiddenFromPlayers(hidden);
-            characterService.save(sheet);
-            networkService.sendCharacterSync(sheet);
-            logEntries.add(LogEntry.system(hidden
-                    ? "Ficha escondida: \"" + sheet.getName() + "\" não vai mais pros jogadores (só pro dono, se tiver)."
-                    : "Ficha visível aos jogadores: " + sheet.getName()));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra mudar: " + ex.getMessage());
-        }
-    }
-
-    /** A ficha aberta numa janela com esse nome de arquivo (ou null). */
-    private CharacterSheetView openViewFor(String fileName) {
-        for (CharacterSheetView v : openSheetViews.values()) {
-            if (fileName.equals(com.vttcaseiro.repository.MesaRepository.fileNameOf(v.getSheet().getName()))) return v;
-        }
-        return null;
-    }
-
-    private void onRenameCharacter(String name) {
-        CharacterSheetView view = openViewFor(name);
-        String current = view != null ? view.getSheet().getName() : sheetLabel(name);
-        askNewName("Renomear ficha", current).ifPresent(n -> {
-            try {
-                CharacterSheet sheet = characterService.rename(name, n, view != null ? view.getSheet() : null);
-                if (view != null) view.reload(sheet);
-                refreshCharacterList();
-                networkService.sendCharacterSync(sheet);
-                logEntries.add(LogEntry.system("Ficha renomeada: " + current + " → " + sheet.getName()));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra renomear: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onDuplicateCharacter(String name) {
-        askNewName("Duplicar ficha", freeName(sheetLabel(name), characterService.list())).ifPresent(n -> {
-            try {
-                CharacterSheet copy = characterService.duplicate(name, n);
-                if (networkService.isConnected() && !networkService.isGm()) {
-                    copy.setOwnerPlayerId(networkService.getPlayerId()); // na mesa dos outros, a copia e sua
-                    copy.setPlayerName(networkService.getPlayerName());
-                    characterService.save(copy);
-                }
-                shareNewSheet(copy);
-                refreshCharacterList();
-                logEntries.add(LogEntry.system("Ficha duplicada: " + copy.getName()));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra duplicar: " + ex.getMessage());
-            }
-        });
-    }
-
-    /** Versoes antigas da ficha: mostra o que mudaria e volta pra escolhida. */
-    void onSheetHistory(String name) {
-        CharacterSheet current;
-        try {
-            CharacterSheetView view = openViewFor(name);
-            if (view != null) view.reload(null); // grava o que ainda nao foi salvo
-            current = view != null ? view.getSheet() : characterService.open(name);
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra abrir a ficha: " + ex.getMessage());
-            return;
-        }
-        if (!table.canEditSheet(current)) {
-            showError("Só o dono da ficha e o mestre podem voltar pra uma versão anterior.");
-            return;
-        }
-        com.vttcaseiro.view.SheetHistoryDialog.choose(stage, current, characterService).ifPresent(version -> {
-            try {
-                // outra pessoa pode ter mudado a ficha enquanto a janela estava aberta: vale a de agora
-                CharacterSheet now = characterService.findById(current.getId())
-                        .orElseThrow(() -> new IOException("A ficha não está mais nesta mesa."));
-                if (!table.canEditSheet(now)) throw new IOException("Essa ficha não é mais sua.");
-                CharacterSheet restored = characterService.restore(now, version);
-                showRestoredSheet(restored);
-                logEntries.add(LogEntry.system("Ficha de " + restored.getName() + " voltou pra versão de "
-                        + com.vttcaseiro.view.SheetHistoryDialog.when(version) + ". A de antes também ficou guardada."));
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra voltar pra essa versão: " + ex.getMessage());
-            }
-        });
-    }
-
-    /** A ficha trocou por uma do historico: atualiza janelas, lista, mesa online e tokens. */
-    private void showRestoredSheet(CharacterSheet sheet) {
-        CharacterSheetView view = openSheetViews.get(sheet.getId());
-        if (view != null) view.reload(sheet);
-        var template = templateViews.get(sheet.getId());
-        if (template != null && sheet.usesTemplate()) template.reload(sheet.getTemplate(), sheet.getTemplateValues());
-        if (lastOpenedCharacter != null && sheet.getId().equals(lastOpenedCharacter.getId())) lastOpenedCharacter = sheet;
-        refreshCharacterList();
-        shareNewSheet(sheet);
-        updateVaultCopy(sheet);
-        table.pushSheetToTokens(sheet);
-    }
-
-    void onRecoverDeletedSheet() {
-        List<com.vttcaseiro.library.SheetHistory.Deleted> deleted = characterService.deleted().stream()
-                .filter(d -> table.canEditSheet(d.sheet())).toList();
-        com.vttcaseiro.view.SheetHistoryDialog.chooseDeleted(stage, deleted).ifPresent(d -> {
-            try {
-                CharacterSheet sheet = characterService.recover(d);
-                showRestoredSheet(sheet);
-                logEntries.add(LogEntry.system("Ficha recuperada: " + sheet.getName()));
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra recuperar a ficha: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onDeleteCharacter(String name) {
-        if (!confirmDelete("Apagar a ficha \"" + sheetLabel(name) + "\" desta mesa?\n\nDá pra trazer de volta em "
-                + "Fichas > Mais > \"Recuperar ficha apagada...\". Tokens dela continuam no mapa.")) return;
-        try {
-            CharacterSheetView view = openViewFor(name);
-            if (view != null) {
-                openSheetViews.values().remove(view);
-                view.close();
-            }
-            characterService.delete(name);
-            if (lastOpenedCharacter != null
-                    && name.equals(com.vttcaseiro.repository.MesaRepository.fileNameOf(lastOpenedCharacter.getName()))) {
-                lastOpenedCharacter = null;
-            }
-            refreshCharacterList();
-            logEntries.add(LogEntry.system("Ficha apagada: " + name));
-        } catch (IOException ex) {
-            showError("Não deu pra apagar: " + ex.getMessage());
-        }
-    }
-
-    /** Endereco das imagens do 5etools (preferencia desta maquina, se o site mudar de lugar). */
-    private static String fiveToolsImageBase() {
-        return AppSettings.getString("5etools.imagens", com.vttcaseiro.importer.MonsterImages.DEFAULT_BASE);
-    }
-
-    /**
-     * Baixa a imagem de um monstro do 5etools por link (so neste computador) e poe como retrato dele; os tokens dele
-     * nesta cena trocam junto. Monstro sem o livro guardado (importado antes): pergunta o codigo do livro.
-     */
-    private void onMonsterImage(String fileName) {
-        MobSheet mob;
-        try {
-            mob = mobService.open(fileName);
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra abrir o monstro: " + ex.getMessage());
-            return;
-        }
-        TextField source = new TextField(mob.getSourceCode() == null ? "XMM" : mob.getSourceCode());
-        source.setPrefColumnCount(8);
-        TextField lookupName = new TextField(mob.getName());
-        ComboBox<String> kind = new ComboBox<>(FXCollections.observableArrayList("Token (redondo, pro mapa)", "Ilustração inteira"));
-        kind.getSelectionModel().select(0);
-        Label hint = new Label("A imagem é baixada do 5etools só neste computador e vira o retrato do monstro. "
-                + "Livro: o código do 5etools (XMM = Monster Manual 2024, MM = 2014...). O nome tem que ser o de lá, em inglês.");
-        hint.setWrapText(true);
-        hint.getStyleClass().add("label-muted");
-        javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
-        g.setHgap(8);
-        g.setVgap(8);
-        g.addRow(0, new Label("Nome no 5etools"), lookupName);
-        g.addRow(1, new Label("Livro"), source);
-        g.addRow(2, new Label("Tipo"), kind);
-        g.add(hint, 0, 3, 2, 1);
-        g.setPrefWidth(440);
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Imagem do 5etools: " + mob.getName());
-        d.getDialogPane().setContent(g);
-        javafx.scene.control.ButtonType get = new javafx.scene.control.ButtonType("Baixar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(get, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == get).isEmpty()) return;
-        String src = source.getText().strip(), nm = lookupName.getText().strip();
-        if (src.isEmpty() || nm.isEmpty()) return;
-        com.vttcaseiro.importer.MonsterImages.Kind k = kind.getSelectionModel().getSelectedIndex() == 1
-                ? com.vttcaseiro.importer.MonsterImages.Kind.ART : com.vttcaseiro.importer.MonsterImages.Kind.TOKEN;
-        String url = com.vttcaseiro.importer.MonsterImages.url(fiveToolsImageBase(), k, src, nm);
-        inBackground("Baixando a imagem de " + nm, () -> com.vttcaseiro.importer.MonsterImages.downloadPng(url), png -> {
-            applyMonsterImage(mob, png, src);
-            logEntries.add(LogEntry.system("Imagem do 5etools posta em " + mob.getName() + "."));
-        });
-    }
-
-    /** Guarda o PNG como retrato do monstro (e o livro, pra proxima) e troca a imagem dos tokens dele na cena. */
-    private void applyMonsterImage(MobSheet mob, byte[] png, String source) throws IOException {
-        String asset = mesaRepository.getImageAssetStore().store(png, "monstro.png");
-        mob.setPortraitImageAssetId(asset);
-        mob.setSourceCode(source);
-        mobService.save(mob);
-        refreshMobList();
-        for (TokenModel t : sceneService.getScene().getTokens()) {
-            if (mob.getId() != null && mob.getId().equals(t.getMobSheetId())) {
-                t.setImageAssetId(asset);
-                table.publishTokenUpdate(t);
-            }
-        }
-    }
-
-    /** Todos os monstros sem retrato que sabem de que livro vieram: baixa o token de cada um, um por vez. */
-    private void onAllMonsterImages() {
-        List<String> files = new ArrayList<>();
-        int noSource = 0;
-        for (String f : mobService.list()) {
-            try {
-                MobSheet m = mobService.open(f);
-                if (m.getPortraitImageAssetId() != null) continue;
-                if (m.getSourceCode() == null) noSource++;
-                else files.add(f);
-            } catch (IOException | RuntimeException ignored) {
-                // ilegivel: pula
-            }
-        }
-        if (files.isEmpty()) {
-            showError(noSource > 0 ? "Os monstros sem imagem não sabem de que livro vieram (foram importados antes). "
-                    + "Use \"Imagem do 5etools (por link)...\" num por um, ou importe o bestiário de novo."
-                    : "Todos os monstros já têm imagem.");
-            return;
-        }
-        Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "Baixar o token do 5etools pra " + files.size()
-                + " monstro(s) sem imagem? As imagens ficam só neste computador. Pode levar alguns minutos.",
-                javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        ask.initOwner(stage);
-        ask.setHeaderText(null);
-        if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        String base = fiveToolsImageBase();
-        inBackground("Baixando " + files.size() + " imagens do 5etools", () -> {
-            java.util.Map<String, byte[]> got = new java.util.LinkedHashMap<>();
-            int failed = 0;
-            for (String f : files) {
-                try {
-                    MobSheet m = mobService.open(f);
-                    got.put(f, com.vttcaseiro.importer.MonsterImages.downloadPng(com.vttcaseiro.importer.MonsterImages.url(
-                            base, com.vttcaseiro.importer.MonsterImages.Kind.TOKEN, m.getSourceCode(), m.getName())));
-                    Thread.sleep(150); // educado com o site
-                } catch (IOException | RuntimeException ex) {
-                    failed++;
-                }
-            }
-            return new Object[]{got, failed};
-        }, res -> {
-            @SuppressWarnings("unchecked")
-            java.util.Map<String, byte[]> got = (java.util.Map<String, byte[]>) res[0];
-            for (var en : got.entrySet()) {
-                MobSheet m = mobService.open(en.getKey());
-                applyMonsterImage(m, en.getValue(), m.getSourceCode());
-            }
-            logEntries.add(LogEntry.system("Imagens do 5etools: " + got.size() + " baixada(s)"
-                    + ((int) res[1] > 0 ? ", " + res[1] + " sem imagem lá" : "") + "."));
-        });
-    }
-
-    private javafx.scene.control.ContextMenu mobMenu(String name) {
-        javafx.scene.control.ContextMenu m = new javafx.scene.control.ContextMenu();
-        javafx.scene.control.MenuItem open = new javafx.scene.control.MenuItem("Abrir ficha");
-        open.setOnAction(e -> onOpenMobFromMesa(name));
-        javafx.scene.control.MenuItem edit = new javafx.scene.control.MenuItem("Editar...");
-        edit.setOnAction(e -> onEditMob(name));
-        javafx.scene.control.MenuItem dup = new javafx.scene.control.MenuItem("Duplicar (clonar)...");
-        dup.setOnAction(e -> onDuplicateMob(name));
-        javafx.scene.control.MenuItem ren = new javafx.scene.control.MenuItem("Renomear... (F2)");
-        ren.setOnAction(e -> onRenameMob(name));
-        javafx.scene.control.MenuItem place = new javafx.scene.control.MenuItem("Colocar no mapa");
-        place.setOnAction(e -> onPlaceSelectedMob());
-        javafx.scene.control.MenuItem del = new javafx.scene.control.MenuItem("Apagar... (Delete)");
-        del.setOnAction(e -> onDeleteMob(name));
-        javafx.scene.control.MenuItem img = new javafx.scene.control.MenuItem("Imagem do 5etools (por link)...");
-        img.setOnAction(e -> onMonsterImage(name));
-        javafx.scene.control.MenuItem allImg = new javafx.scene.control.MenuItem("Imagens do 5etools pra todos sem imagem...");
-        allImg.setOnAction(e -> onAllMonsterImages());
-        m.getItems().addAll(open, edit, dup, ren, place, new javafx.scene.control.SeparatorMenuItem(), img, allImg,
-                new javafx.scene.control.SeparatorMenuItem());
-        boolean hidden = false;
-        try {
-            hidden = mobService.open(name).isHiddenFromPlayers();
-        } catch (IOException | RuntimeException ignored) {
-            // arquivo ilegivel
-        }
-        boolean now = hidden;
-        javafx.scene.control.MenuItem vis = new javafx.scene.control.MenuItem(
-                now ? "Mostrar a ficha aos jogadores" : "Esconder a ficha dos jogadores (só o mestre vê)");
-        vis.setOnAction(e -> {
-            try {
-                MobSheet mob = mobService.open(name);
-                mob.setHiddenFromPlayers(!now);
-                mobService.save(mob);
-                networkService.sendMobSync(mob);
-                logEntries.add(LogEntry.system((!now ? "Ficha do monstro escondida dos jogadores: "
-                        : "Ficha do monstro visível aos jogadores: ") + mob.getName()));
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra mudar: " + ex.getMessage());
-            }
-        });
-        m.getItems().addAll(vis, new javafx.scene.control.SeparatorMenuItem(), del);
-        return m;
-    }
-
-    private void refreshMobCount() {
-        if (mobCountLabel != null) mobCountLabel.setText(mobService.list().size() + " monstro(s) nesta mesa.");
-    }
-
-    private void onNewMob() {
-        if (!masterOnly("cria monstros")) return;
-        Object model = chooseModel(com.vttcaseiro.character.SheetTemplate.MOB, List.of(MOB_EDITOR), "Novo monstro / PdM");
-        if (model == null) return;
-        if (model instanceof com.vttcaseiro.character.SheetTemplate t) {
-            createTemplateMob(t);
-            return;
-        }
-        MobSheet mob = new MobSheet("Novo monstro");
-        if (!com.vttcaseiro.view.MobEditor.edit(stage, mob, "Novo monstro / NPC")) return;
-        if (mobService.nameTaken(mob.getName())) {
-            mob.setName(mobService.freeCopyName(mob.getName()));
-        }
-        try {
-            mobService.save(mob);
-            refreshMobList();
-            refreshMobCount();
-            mobListView.getSelectionModel().select(com.vttcaseiro.repository.MesaRepository.fileNameOf(mob.getName()));
-            logEntries.add(LogEntry.system("Monstro criado: " + mob.getName()));
-            openMobView(mob, null);
-        } catch (IOException ex) {
-            showError("Não deu pra salvar: " + ex.getMessage());
-        }
-    }
-
-    private void onEditMob(String name) {
-        if (!masterOnly("edita monstros")) return;
-        try {
-            MobSheet mob = mobService.open(name);
-            String before = mob.getName();
-            if (!com.vttcaseiro.view.MobEditor.edit(stage, mob, "Editar " + before)) return;
-            String target = com.vttcaseiro.repository.MesaRepository.fileNameOf(mob.getName());
-            if (!target.equalsIgnoreCase(name) && !mob.getName().equals(before) && mobService.nameTaken(target)) {
-                mobService.open(name); // volta pra como estava gravado (a edicao nao foi aceita)
-                showError("Já existe um monstro chamado \"" + target + "\". Escolha outro nome.");
-                return;
-            }
-            mobService.save(mob);
-            refreshMobList();
-            refreshMobCount();
-            logEntries.add(LogEntry.system("Monstro editado: " + mob.getName()));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não deu pra editar: " + ex.getMessage());
-        }
-    }
-
-    private void onDuplicateMob(String name) {
-        if (!masterOnly("duplica monstros")) return;
-        askNewName("Duplicar monstro", mobService.freeCopyName(mobLabel(name))).ifPresent(n -> {
-            try {
-                MobSheet copy = mobService.duplicate(name, n);
-                refreshMobList();
-                refreshMobCount();
-                mobListView.getSelectionModel().select(com.vttcaseiro.repository.MesaRepository.fileNameOf(copy.getName()));
-                logEntries.add(LogEntry.system("Monstro duplicado: " + copy.getName() + " (botão direito > Editar pra mudar)"));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra duplicar: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onRenameMob(String name) {
-        if (!masterOnly("renomeia monstros")) return;
-        String current = mobLabel(name);
-        askNewName("Renomear monstro", current).ifPresent(n -> {
-            try {
-                MobSheet mob = mobService.rename(name, n);
-                refreshMobList();
-                logEntries.add(LogEntry.system("Monstro renomeado: " + current + " → " + mob.getName()));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra renomear: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onDeleteMob(String name) {
-        if (!confirmDelete("Apagar o monstro \"" + mobLabel(name) + "\" desta mesa?\n\nNão dá pra desfazer. Tokens dele que já "
-                + "estão no mapa continuam.")) return;
-        try {
-            mobService.delete(name);
-            refreshMobList();
-            refreshMobCount();
-            logEntries.add(LogEntry.system("Monstro apagado: " + name));
-        } catch (IOException ex) {
-            showError("Não deu pra apagar: " + ex.getMessage());
-        }
-    }
-
-    private void onRenameScene(String name) {
-        askNewName("Renomear cena", name).ifPresent(n -> {
-            try {
-                String target = mesaService.renameMap(name, n);
-                sceneFolders.renameScene(name, target);
-                if (name.equals(currentMapName)) {
-                    currentMapName = target;
-                    sceneService.getScene().setName(n);
-                    if (currentSceneLabel != null) currentSceneLabel.setText("Cena atual: " + target);
-                }
-                if (name.equals(sceneToReturnTo)) sceneToReturnTo = target;
-                saveSceneFolders();
-                logEntries.add(LogEntry.system("Cena renomeada: " + name + " → " + target));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra renomear: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onDuplicateScene(String name) {
-        askNewName("Duplicar cena", freeName(name, mesaService.listMaps())).ifPresent(n -> {
-            try {
-                String target = mesaService.duplicateMap(name, n);
-                String folder = sceneFolders.folderOf(name);
-                if (!folder.isEmpty()) sceneFolders.moveScene(target, folder);
-                saveSceneFolders();
-                logEntries.add(LogEntry.system("Cena duplicada: " + target));
-            } catch (IllegalArgumentException | IOException ex) {
-                showError("Não deu pra duplicar: " + ex.getMessage());
-            }
-        });
-    }
-
-    private void onDeleteScene(String name) {
-        boolean current = name.equals(currentMapName);
-        if (!confirmDelete("Apagar a cena \"" + name + "\"?\n\nNão dá pra desfazer (os backups automáticos da mesa "
-                + "ainda têm ela)." + (current ? "\nEla é a cena aberta agora: continua na tela até você trocar, "
-                + "mas não fica mais salva." : ""))) return;
-        try {
-            mesaService.deleteMap(name);
-            sceneFolders.moveScene(name, ""); // tira da pasta
-            if (current) {
-                currentMapName = null;
-                if (currentSceneLabel != null) currentSceneLabel.setText("Cena atual: (não salva)");
-            }
-            if (name.equals(sceneToReturnTo)) {
-                sceneToReturnTo = null;
-                refreshReturnButton();
-            }
-            saveSceneFolders();
-            logEntries.add(LogEntry.system("Cena apagada: " + name));
-        } catch (IOException ex) {
-            showError("Não deu pra apagar: " + ex.getMessage());
-        }
-    }
-
-    private void refreshCharacterList() {
+    void refreshCharacterList() {
         searchNames.keySet().removeIf(k -> k.startsWith("F:")); // renomeou/salvou: le os nomes de novo
         characterListView.getItems().setAll(characterService.list());
     }
 
-    private void refreshMobList() {
+    void refreshMobList() {
         searchNames.keySet().removeIf(k -> k.startsWith("M:"));
         mobListView.getItems().setAll(mobService.list());
     }
 
-    private void onOpenMobFromMesa(String name) {
+    void onOpenMobFromMesa(String name) {
         try {
             MobSheet mob = mobService.open(name);
             openMobView(mob, null);
@@ -12044,413 +8598,6 @@ public class Main extends Application {
         } else {
             logEntries.add(LogEntry.chat(networkService.getPlayerName(), text));
         }
-    }
-
-    // ==================================================================
-    // Acoes - party
-    // ==================================================================
-
-    private void refreshPartyMemberList() {
-        partyMemberListView.getItems().setAll(partyService.getParty().getCharacterIds());
-    }
-
-    private void refreshPartyInventoryList() {
-        partyInventoryListView.getItems().setAll(partyService.getParty().getSharedInventory().getItems());
-        if (partyCoinsLabel != null) {
-            partyCoinsLabel.setText("Moedas no baú: " + com.vttcaseiro.service.CoinSplit.describe(
-                    partyService.getParty().getSharedInventory().getMoney()));
-        }
-    }
-
-    private Label partyCoinsLabel;
-    private List<javafx.scene.Node> partyXpControls = List.of();
-
-    /** Fichas dos membros do grupo (as abertas primeiro, que sao as vivas). */
-    List<CharacterSheet> partySheetsForXp() {
-        List<CharacterSheet> out = new ArrayList<>();
-        for (String id : partyService.getParty().getCharacterIds()) {
-            Optional<CharacterSheet> s = characterService.findOpen(id);
-            if (s.isEmpty()) s = characterService.findById(id);
-            s.ifPresent(out::add);
-        }
-        if (out.isEmpty()) {
-            // sem grupo montado: as fichas dos tokens de jogador no mapa
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            for (TokenModel t : sceneService.getScene().getTokens()) {
-                if (t.getOwnerId() == null || t.getOwnerId().isBlank()) continue;
-                table.linkedSheet(t).ifPresent(s -> {
-                    if (seen.add(s.getId())) out.add(s);
-                });
-            }
-        }
-        return out;
-    }
-
-    /** Dividir o tesouro: moedas entre quem for marcado (a sobra no bau ou pra alguem) e cada item pra quem o mestre escolher. */
-    void onSplitPartyCoins() {
-        if (!networkService.isGm()) {
-            showError("Só o mestre divide o tesouro do baú.");
-            return;
-        }
-        List<CharacterSheet> members = new ArrayList<>();
-        for (String id : partyService.getParty().getCharacterIds()) {
-            Optional<CharacterSheet> s = characterService.findOpen(id);
-            if (s.isEmpty()) s = characterService.findById(id);
-            s.ifPresent(members::add);
-        }
-        if (members.isEmpty()) {
-            showError("Ninguém no grupo ainda (Membros, acima).");
-            return;
-        }
-        com.vttcaseiro.inventory.Inventory chest = partyService.getParty().getSharedInventory();
-        String keep = "(fica no baú)";
-        List<String> names = new ArrayList<>();
-        names.add(keep);
-        for (CharacterSheet m : members) names.add(m.getName());
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Dividir o tesouro");
-        d.setHeaderText("Moedas no baú: " + com.vttcaseiro.service.CoinSplit.describe(chest.getMoney()));
-        VBox content = new VBox(8);
-        content.getChildren().add(sectionLabel("Quem entra na divisão das moedas"));
-        List<CheckBox> who = new ArrayList<>();
-        javafx.scene.layout.FlowPane whoRow = new javafx.scene.layout.FlowPane(10, 4);
-        for (CharacterSheet m : members) {
-            CheckBox c = new CheckBox(m.getName());
-            c.setMnemonicParsing(false);
-            c.setSelected(true);
-            who.add(c);
-            whoRow.getChildren().add(c);
-        }
-        ComboBox<String> rest = new ComboBox<>(FXCollections.observableArrayList(names));
-        rest.setValue(keep);
-        content.getChildren().addAll(whoRow, new HBox(6, new Label("A sobra que não divide vai pra:"), rest));
-        List<com.vttcaseiro.inventory.InventoryItem> items = new ArrayList<>(chest.getItems());
-        List<ComboBox<String>> itemTo = new ArrayList<>();
-        if (!items.isEmpty()) {
-            content.getChildren().add(sectionLabel("Itens do baú (a pilha inteira vai pra quem você escolher)"));
-            javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
-            grid.setHgap(8);
-            grid.setVgap(4);
-            int row = 0;
-            for (com.vttcaseiro.inventory.InventoryItem it : items) {
-                ComboBox<String> to = new ComboBox<>(FXCollections.observableArrayList(names));
-                to.setValue(keep);
-                itemTo.add(to);
-                Label l = new Label(it.getName() + " x" + it.getQuantity());
-                l.setMnemonicParsing(false);
-                grid.addRow(row++, l, to);
-            }
-            ScrollPane sp = new ScrollPane(grid);
-            sp.setFitToWidth(true);
-            sp.setPrefViewportHeight(Math.min(260, 30.0 * items.size()));
-            content.getChildren().add(sp);
-        }
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-
-        java.util.Set<CharacterSheet> touched = new java.util.LinkedHashSet<>();
-        List<String> said = new ArrayList<>();
-        List<CharacterSheet> sharing = new ArrayList<>();
-        for (int i = 0; i < members.size(); i++) if (who.get(i).isSelected()) sharing.add(members.get(i));
-        int restIndex = names.indexOf(rest.getValue()) - 1;
-        CharacterSheet restTo = restIndex >= 0 ? members.get(restIndex) : null;
-        if (!sharing.isEmpty()) {
-            String r = com.vttcaseiro.service.CoinSplit.split(chest.getMoney(), sharing.stream().map(m -> m.getInventory().getMoney()).toList(),
-                    restTo == null ? null : restTo.getInventory().getMoney(), restTo == null ? null : restTo.getName());
-            if (!r.isEmpty()) {
-                touched.addAll(sharing);
-                if (restTo != null) touched.add(restTo);
-                said.add("moedas entre " + sharing.size() + ": " + r);
-            }
-        }
-        for (int i = 0; i < items.size(); i++) {
-            int to = names.indexOf(itemTo.get(i).getValue()) - 1;
-            if (to < 0) continue;
-            com.vttcaseiro.inventory.InventoryItem it = items.get(i);
-            CharacterSheet m = members.get(to);
-            if (chest.transferItemTo(m.getInventory(), it.getName(), it.getQuantity())) {
-                touched.add(m);
-                said.add(it.getQuantity() + "x " + it.getName() + " pra " + m.getName());
-            }
-        }
-        if (said.isEmpty()) {
-            showError("Nada foi dividido (sem moedas que deem pra cada um e nenhum item escolhido).");
-            return;
-        }
-        for (CharacterSheet m : touched) sheetEdited(m);
-        refreshPartyInventoryList();
-        String text = "Tesouro do baú dividido: " + String.join("; ", said) + ".";
-        savePartyAndSync(text);
-        announce(text);
-    }
-
-    /** XP pro grupo: valor pra cada um ou dividido; avisa quem pode subir de nivel e anota na Campanha. */
-    void onGiveXp() {
-        List<CharacterSheet> sheets = partySheetsForXp();
-        if (sheets.isEmpty()) {
-            showError("Ninguém pra receber XP: monte o grupo (Party > Membros) ou ponha os tokens dos jogadores no mapa.");
-            return;
-        }
-        int monsterXp = 0;
-        for (TokenModel t : sceneService.getScene().getTokens()) {
-            if (t.getMobSheetId() == null) continue;
-            monsterXp += mobService.findById(t.getMobSheetId()).map(MobSheet::getExperiencePoints).orElse(0);
-        }
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Dar XP");
-        d.setHeaderText(null);
-        javafx.scene.control.Spinner<Integer> amount = new javafx.scene.control.Spinner<>(0, 1_000_000, Math.max(0, monsterXp), 50);
-        amount.setEditable(true);
-        amount.setPrefWidth(120);
-        javafx.scene.control.ToggleGroup how = new javafx.scene.control.ToggleGroup();
-        javafx.scene.control.RadioButton split = new javafx.scene.control.RadioButton("Dividir entre os escolhidos");
-        javafx.scene.control.RadioButton each = new javafx.scene.control.RadioButton("Cada um recebe esse valor");
-        split.setToggleGroup(how);
-        each.setToggleGroup(how);
-        split.setSelected(true);
-        List<CheckBox> boxes = new ArrayList<>();
-        javafx.scene.layout.FlowPane who = new javafx.scene.layout.FlowPane(10, 6);
-        for (CharacterSheet s : sheets) {
-            CheckBox cb = new CheckBox(s.getName() + " (" + s.getExperiencePoints() + " XP)");
-            cb.setSelected(true);
-            boxes.add(cb);
-            who.getChildren().add(cb);
-        }
-        TextField reason = new TextField();
-        reason.setPromptText("Motivo (ex.: Covil dos goblins)");
-        CheckBox record = new CheckBox("Anotar também na Campanha > Jogadores (pelo nome do personagem)");
-        record.setSelected(true);
-        Label monsters = new Label(monsterXp > 0 ? "Começa com a XP dos monstros no mapa: " + monsterXp + "." : "");
-        monsters.getStyleClass().add("label-muted");
-        VBox content = new VBox(8, new HBox(8, new Label("XP"), amount), monsters, new HBox(12, split, each),
-                new Label("Pra quem"), who, reason, record);
-        content.setPrefWidth(480);
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        List<CharacterSheet> chosen = new ArrayList<>();
-        for (int i = 0; i < sheets.size(); i++) if (boxes.get(i).isSelected()) chosen.add(sheets.get(i));
-        int value = amount.getValue() == null ? 0 : amount.getValue();
-        giveXp(chosen, value, split.isSelected(), reason.getText(), record.isSelected());
-    }
-
-    /** Aplica a XP (fichas, chat e, se pedido, a Campanha). */
-    void giveXp(List<CharacterSheet> chosen, int value, boolean split, String reason, boolean record) {
-        List<com.vttcaseiro.service.XpService.Award> awards = com.vttcaseiro.service.XpService.award(chosen, value, split);
-        if (awards.isEmpty()) return;
-        for (CharacterSheet s : chosen) sheetEdited(s);
-        if (record && campaign != null) {
-            boolean any = false;
-            for (com.vttcaseiro.service.XpService.Award a : awards) {
-                for (com.vttcaseiro.model.Campaign.PlayerRecord p : campaign.getPlayers()) {
-                    if (p.character != null && p.character.strip().equalsIgnoreCase(a.name().strip())) {
-                        p.xp.add(new com.vttcaseiro.model.Campaign.Entry(com.vttcaseiro.view.CampaignView.todayText(),
-                                a.gained(), reason == null || reason.isBlank() ? "XP" : reason.strip()));
-                        any = true;
-                    }
-                }
-            }
-            if (any) {
-                pushCampaign();
-                if (campaignView != null && campaignView.isShowing()) campaignView.reload(campaign);
-            }
-        }
-        announce(com.vttcaseiro.service.XpService.summary(awards, reason));
-    }
-
-    /** Quem descansa: as fichas do mapa e do grupo, todas marcadas (vazio = cancelou). */
-    Optional<List<CharacterSheet>> chooseRestSheets(boolean longRest) {
-        java.util.LinkedHashMap<String, CharacterSheet> all = new java.util.LinkedHashMap<>();
-        for (CharacterSheet s : table.sheetsOnScene()) all.putIfAbsent(s.getId(), s);
-        for (CharacterSheet s : partySheets()) all.putIfAbsent(s.getId(), s);
-        if (all.isEmpty()) {
-            showError("Ninguém pra descansar: ponha os tokens no mapa ou monte o grupo (Party > Membros).");
-            return Optional.empty();
-        }
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle(longRest ? "Descanso longo" : "Descanso curto");
-        d.setHeaderText(longRest ? "Quem faz o descanso longo?" : "Quem faz o descanso curto?");
-        List<CheckBox> boxes = new ArrayList<>();
-        VBox list = new VBox(6);
-        for (CharacterSheet s : all.values()) {
-            String hp = s.getHpCurrent() == null || s.getHpMax() == null ? "" : "  (" + s.getHpCurrent() + "/" + s.getHpMax() + " PV, "
-                    + s.hitDiceRemaining() + " dados de vida)";
-            CheckBox cb = new CheckBox(s.getName() + hp);
-            cb.setSelected(true);
-            boxes.add(cb);
-            list.getChildren().add(cb);
-        }
-        Label hint = new Label(longRest ? "PV, dados de vida, espaços de magia, recursos e -1 de exaustão. O chat mostra o que cada um recuperou."
-                : "Gasta dados de vida enquanto faltar PV e recupera os recursos de descanso curto.");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        VBox content = new VBox(10, list, hint);
-        content.setPrefWidth(420);
-        d.getDialogPane().setContent(content);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return Optional.empty();
-        List<CharacterSheet> chosen = new ArrayList<>();
-        int i = 0;
-        for (CharacterSheet s : all.values()) if (boxes.get(i++).isSelected()) chosen.add(s);
-        return chosen.isEmpty() ? Optional.empty() : Optional.of(chosen);
-    }
-
-    /** Marco: o grupo sobe de nivel (sem XP). */
-    void onMilestone() {
-        List<CharacterSheet> sheets = partySheetsForXp();
-        int next = sheets.stream().mapToInt(CharacterSheet::getLevel).max().orElse(0) + 1;
-        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog("");
-        d.initOwner(stage);
-        d.setTitle("Subir por marco");
-        d.setHeaderText(sheets.isEmpty() ? "O grupo sobe de nível." : "O grupo sobe pro nível " + Math.min(20, next) + ".");
-        d.setContentText("Motivo (opcional):");
-        d.showAndWait().ifPresent(r -> announce("Marco! " + (sheets.isEmpty() ? "O grupo sobe de nível" : "O grupo sobe pro nível "
-                + Math.min(20, next)) + (r.isBlank() ? "." : ": " + r.strip() + ".")
-                + " Subam o nível nas fichas."));
-    }
-
-    private void onRenameParty(String newName) {
-        if (newName == null || newName.isBlank()) {
-            showError("O nome da party não pode ser vazio.");
-            return;
-        }
-        partyService.getParty().setName(newName.trim());
-        savePartyAndSync("Party renomeada para: " + newName.trim());
-    }
-
-    /** Lista de todas as fichas da mesa (com o jogador de cada uma) pra marcar quem esta no grupo. */
-    private void onChoosePartyMembers() {
-        if (!masterOnly("escolhe quem está no grupo")) return;
-        List<CharacterSheet> sheets = new ArrayList<>(characterService.all());
-        if (sheets.isEmpty()) {
-            showError("Esta mesa ainda não tem fichas. As dos jogadores aparecem aqui quando eles entram ou criam uma.");
-            return;
-        }
-        sheets.sort(java.util.Comparator.comparing(s -> s.getName().toLowerCase()));
-        List<String> members = partyService.getParty().getCharacterIds();
-        VBox list = new VBox(6);
-        java.util.Map<CharacterSheet, CheckBox> boxes = new java.util.LinkedHashMap<>();
-        for (CharacterSheet s : sheets) {
-            CheckBox box = new CheckBox(s.getName() + (s.getPlayerName() == null || s.getPlayerName().isBlank() ? ""
-                    : "  (" + s.getPlayerName() + ")"));
-            box.setSelected(members.contains(s.getId()));
-            boxes.put(s, box);
-            list.getChildren().add(box);
-        }
-        ScrollPane scroll = new ScrollPane(list);
-        scroll.setFitToWidth(true);
-        scroll.setPrefSize(380, Math.min(360, 60 + 30 * sheets.size()));
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(stage);
-        d.setTitle("Grupo");
-        d.setHeaderText("Quem está no grupo?");
-        d.getDialogPane().setContent(scroll);
-        d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        java.util.Set<String> chosen = new java.util.LinkedHashSet<>();
-        boxes.forEach((s, box) -> { if (box.isSelected()) chosen.add(s.getId()); });
-        setPartyMembers(chosen);
-    }
-
-    void setPartyMembers(java.util.Set<String> chosen) {
-        // quem ja estava e nao apareceu na lista (a ficha nao esta neste computador) continua no grupo
-        java.util.Set<String> here = new java.util.HashSet<>();
-        for (CharacterSheet s : characterService.all()) {
-            here.add(s.getId());
-            boolean in = partyService.getParty().getCharacterIds().contains(s.getId());
-            if (chosen.contains(s.getId()) && !in) {
-                partyService.addMember(s.getId());
-                networkService.sendCharacterSync(s); // os outros precisam da ficha pra ver o nome
-            } else if (!chosen.contains(s.getId()) && in) {
-                partyService.removeMember(s.getId());
-            }
-        }
-        refreshPartyMemberList();
-        savePartyAndSync("Grupo atualizado: " + partyService.getParty().getCharacterIds().size() + " no grupo.");
-    }
-
-    private void onRemovePartyMember() {
-        String selected = partyMemberListView.getSelectionModel().getSelectedItem();
-        if (selected == null) {
-            showError("Selecione um membro da lista primeiro.");
-            return;
-        }
-        partyService.removeMember(selected);
-        refreshPartyMemberList();
-        savePartyAndSync("Um membro saiu da party.");
-    }
-
-    private void onAddPartyItem() {
-        TextInputDialog nameDialog = new TextInputDialog();
-        nameDialog.setTitle("Adicionar item ao inventário da party");
-        nameDialog.setHeaderText(null);
-        nameDialog.setContentText("Nome do item:");
-        Optional<String> name = nameDialog.showAndWait();
-        if (name.isEmpty() || name.get().isBlank()) {
-            return;
-        }
-        TextInputDialog qtyDialog = new TextInputDialog("1");
-        qtyDialog.setTitle("Quantidade");
-        qtyDialog.setHeaderText(null);
-        qtyDialog.setContentText("Quantidade de \"" + name.get() + "\":");
-        Optional<String> qtyText = qtyDialog.showAndWait();
-        if (qtyText.isEmpty()) {
-            return;
-        }
-        int quantity;
-        try {
-            quantity = Integer.parseInt(qtyText.get().trim());
-        } catch (NumberFormatException ex) {
-            showError("Quantidade inválida: " + qtyText.get());
-            return;
-        }
-        try {
-            partyService.getParty().getSharedInventory().addItem(name.get().trim(), quantity, 0, 0);
-            refreshPartyInventoryList();
-            savePartyAndSync(quantity + "x " + name.get().trim() + " adicionado(s) ao loot da party.");
-        } catch (IllegalArgumentException ex) {
-            showError(ex.getMessage());
-        }
-    }
-
-    private void onTransferPartyItemToLastOpenedCharacter() {
-        InventoryItem selected = partyInventoryListView.getSelectionModel().getSelectedItem();
-        if (selected == null) {
-            showError("Selecione um item da lista primeiro.");
-            return;
-        }
-        if (lastOpenedCharacter == null) {
-            showError("Abra a ficha de quem vai receber o item primeiro.");
-            return;
-        }
-        boolean moved = partyService.getParty().getSharedInventory()
-                .transferItemTo(lastOpenedCharacter.getInventory(), selected.getName(), 1);
-        if (!moved) {
-            showError("Não foi possível transferir (item sem quantidade suficiente?).");
-            return;
-        }
-        refreshPartyInventoryList();
-        try {
-            characterService.save(lastOpenedCharacter);
-            networkService.sendCharacterSync(lastOpenedCharacter);
-        } catch (IOException ex) {
-            logEntries.add(LogEntry.error("Item transferido, mas não foi possível salvar a ficha: " + ex.getMessage()));
-        }
-        savePartyAndSync("1x " + selected.getName() + " transferido pra " + lastOpenedCharacter.getName() + ".");
-    }
-
-    private void savePartyAndSync(String logMessage) {
-        try {
-            savePartyFile();
-        } catch (IOException ex) {
-            logEntries.add(LogEntry.error("Não foi possível salvar a party: " + ex.getMessage()));
-        }
-        networkService.sendPartySync(partyService.getParty());
-        logEntries.add(LogEntry.system(logMessage));
     }
 
     // ==================================================================
@@ -12906,7 +9053,7 @@ public class Main extends Application {
     }
 
     /** A ficha mudou fora da janela dela (magia pela barra): salva, sincroniza e atualiza a janela aberta. */
-    private void sheetEdited(CharacterSheet sheet) {
+    void sheetEdited(CharacterSheet sheet) {
         sheetActions.sheetChanged(sheet);
         try {
             sheetActions.save(sheet);
@@ -12991,7 +9138,7 @@ public class Main extends Application {
             case com.vttcaseiro.model.MapZone.SOUND -> {
                 com.vttcaseiro.model.AudioCommand cmd = zoneSound(zone);
                 if (cmd != null) {
-                    if (com.vttcaseiro.model.AudioCommand.MUSIC.equals(cmd.getChannel())) playlist.clear(); // a zona manda na musica agora
+                    if (com.vttcaseiro.model.AudioCommand.MUSIC.equals(cmd.getChannel())) soundUi.playlist.clear(); // a zona manda na musica agora
                     gmAudio(cmd);
                 }
                 logEntries.add(LogEntry.system("Som \"" + zone.label() + "\"" + where + ": " + who + " entrou"
@@ -13327,523 +9474,6 @@ public class Main extends Application {
         return PLAYER_COLORS[Math.floorMod(name == null ? 0 : name.toLowerCase().hashCode(), PLAYER_COLORS.length)];
     }
 
-    // ---------------- fila de turnos (cartoes sobre o mapa)
-
-    private final HBox turnQueue = new HBox(6);
-    /** Quantos cartoes mostrar no maximo (o resto vira "+N"). */
-    static final int TURN_QUEUE_MAX = 10;
-
-    /**
-     * A ordem do combate como fila de cartoes no alto do mapa: retrato, nome, PV (se pode ver) e condicoes; o da
-     * vez maior. Clicar centraliza o token. "Proximo turno" fica no fim (mestre ou dono de quem esta na vez).
-     */
-    void refreshTurnQueue() {
-        if (sceneService == null) return;
-        updateTurnClock();
-        refreshTabBadges();
-        SceneModel sc = sceneService.getScene();
-        com.vttcaseiro.model.Encounter enc = sc.getEncounter();
-        turnQueue.getChildren().clear();
-        // um cartao por grupo (agrupar monstros iguais): o primeiro do grupo representa os outros
-        List<TokenModel> order = EncounterService.groupedOrder(sc).stream().map(g -> g.get(0))
-                .filter(t -> t.getInitiative() != null).toList();
-        boolean show = enc.isActive() && !order.isEmpty();
-        turnQueue.setVisible(show);
-        turnQueue.setManaged(show);
-        if (!show) return;
-        Label round = new Label("Rodada " + enc.getRound());
-        round.getStyleClass().add("turn-round");
-        turnQueue.getChildren().add(round);
-        if (turnTimer.running()) turnQueue.getChildren().add(turnClock);
-        // comeca em quem esta na vez, e da a volta
-        int cur = 0;
-        for (int i = 0; i < order.size(); i++) if (order.get(i).getId().equals(enc.getCurrentTokenId())) cur = i;
-        int shown = Math.min(order.size(), TURN_QUEUE_MAX);
-        for (int k = 0; k < shown; k++) {
-            TokenModel t = order.get((cur + k) % order.size());
-            turnQueue.getChildren().add(turnCard(t, k == 0));
-        }
-        if (order.size() > shown) {
-            Label more = new Label("+" + (order.size() - shown));
-            more.getStyleClass().add("turn-more");
-            turnQueue.getChildren().add(more);
-        }
-        TokenModel current = order.get(cur);
-        if (networkService.isGm() || table.canControl(current)) {
-            Button next = new Button(null, com.vttcaseiro.view.Icons.icon("next", 16));
-            next.getStyleClass().addAll("button-primary", "turn-next");
-            next.setTooltip(new Tooltip("Próximo turno"));
-            next.setOnAction(e -> table.nextTurn());
-            turnQueue.getChildren().add(next);
-        }
-    }
-
-    // ---------------- relogio do turno
-
-    private final com.vttcaseiro.service.TurnTimer turnTimer = new com.vttcaseiro.service.TurnTimer();
-    /** Relogio na fila de turnos (sobre o mapa) e no painel de combate. */
-    private final Label turnClock = new Label();
-    private Label turnClockPanel;
-    private Button turnTimerButton;
-    private javafx.animation.Timeline turnClockTick;
-
-    /** Combate mudou: recomeca o relogio se a vez mudou e liga/desliga o tique. */
-    void updateTurnClock() {
-        com.vttcaseiro.model.Encounter enc = sceneService.getScene().getEncounter();
-        turnTimer.update(enc, System.currentTimeMillis());
-        if (turnClock.getStyleClass().isEmpty() || !turnClock.getStyleClass().contains("turn-clock")) {
-            turnClock.getStyleClass().add("turn-clock");
-            turnClock.setOnMouseClicked(e -> {
-                if (networkService.isGm()) table.setTurnTimerPaused(!sceneService.getScene().getEncounter().isTimerPaused());
-            });
-        }
-        turnClock.setTooltip(new Tooltip(networkService.isGm() ? "Tempo do turno. Clique pausa/continua." : "Tempo do turno"));
-        if (turnTimer.running() && turnClockTick == null) {
-            turnClockTick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                    javafx.util.Duration.millis(250), e -> tickTurnClock()));
-            turnClockTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
-            turnClockTick.play();
-        } else if (!turnTimer.running() && turnClockTick != null) {
-            turnClockTick.stop();
-            turnClockTick = null;
-        }
-        tickTurnClock();
-    }
-
-    void tickTurnClock() {
-        long now = System.currentTimeMillis();
-        boolean on = turnTimer.running();
-        String text = on ? com.vttcaseiro.service.TurnTimer.format(turnTimer.leftMs(now)) + (turnTimer.paused() ? " (pausado)" : "") : "";
-        String state = on ? turnTimer.state(now) : "ok";
-        for (Label l : new Label[]{turnClock, turnClockPanel}) {
-            if (l == null) continue;
-            l.setText(text);
-            l.getStyleClass().removeAll("turn-clock-warn", "turn-clock-over");
-            if (!"ok".equals(state)) l.getStyleClass().add("turn-clock-" + state);
-        }
-        if (turnClockPanel != null) showNode(turnClockPanel, on);
-        if (turnTimer.checkExpired(now)) {
-            com.vttcaseiro.model.Encounter enc = sceneService.getScene().getEncounter();
-            TokenModel cur = sceneService.getScene().findToken(enc.getCurrentTokenId()).orElse(null);
-            if (cur != null && (networkService.isGm() || table.canControl(cur))) {
-                logEntries.add(LogEntry.system("Acabou o tempo do turno de " + cur.getName() + "."));
-            }
-        }
-    }
-
-    /** Menu do mestre: tempo por turno, pausar e reiniciar. */
-    javafx.scene.control.ContextMenu turnTimerMenu() {
-        javafx.scene.control.ContextMenu m = new javafx.scene.control.ContextMenu();
-        com.vttcaseiro.model.Encounter enc = sceneService.getScene().getEncounter();
-        javafx.scene.control.ToggleGroup group = new javafx.scene.control.ToggleGroup();
-        boolean known = false;
-        for (int s : new int[]{0, 30, 60, 90, 120, 180, 300}) {
-            javafx.scene.control.RadioMenuItem it = new javafx.scene.control.RadioMenuItem(com.vttcaseiro.service.TurnTimer.label(s));
-            it.setToggleGroup(group);
-            it.setSelected(enc.getTurnSeconds() == s);
-            known |= enc.getTurnSeconds() == s;
-            it.setOnAction(e -> table.setTurnTimer(s));
-            m.getItems().add(it);
-        }
-        javafx.scene.control.RadioMenuItem custom = new javafx.scene.control.RadioMenuItem(known ? "Outro tempo..."
-                : "Outro tempo (" + com.vttcaseiro.service.TurnTimer.label(enc.getTurnSeconds()) + ")...");
-        custom.setToggleGroup(group);
-        custom.setSelected(!known);
-        custom.setOnAction(e -> {
-            javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(String.valueOf(Math.max(10, enc.getTurnSeconds())));
-            d.initOwner(stage);
-            d.setTitle("Relógio do turno");
-            d.setHeaderText(null);
-            d.setContentText("Segundos por turno:");
-            d.showAndWait().ifPresent(v -> {
-                try {
-                    table.setTurnTimer(Integer.parseInt(v.strip()));
-                } catch (NumberFormatException ex) {
-                    showError("Use um número de segundos (ex.: 45).");
-                }
-            });
-        });
-        m.getItems().addAll(custom, new javafx.scene.control.SeparatorMenuItem());
-        javafx.scene.control.MenuItem pause = new javafx.scene.control.MenuItem(enc.isTimerPaused() ? "Continuar o relógio" : "Pausar o relógio");
-        pause.setDisable(enc.getTurnSeconds() <= 0);
-        pause.setOnAction(e -> table.setTurnTimerPaused(!enc.isTimerPaused()));
-        javafx.scene.control.MenuItem restart = new javafx.scene.control.MenuItem("Reiniciar o tempo deste turno");
-        restart.setDisable(enc.getTurnSeconds() <= 0 || !enc.isActive());
-        restart.setOnAction(e -> table.restartTurnTimer());
-        m.getItems().addAll(pause, restart);
-        return m;
-    }
-
-    /** "Goblin 3" -> "Goblin" (nome do grupo na iniciativa). */
-    static String groupName(TokenModel t) {
-        String n = t.getName() == null ? "" : t.getName();
-        return n.replaceAll("\\s*#?\\d+$", "").strip();
-    }
-
-    /** "Reação livre/usada" no cartao do turno (grupo de monstros: quantas sobram). Quem controla o token clica e muda. */
-    private Label reactionLabel(TokenModel first) {
-        com.vttcaseiro.model.Encounter enc = sceneService.getScene().getEncounter();
-        List<TokenModel> group = EncounterService.turnGroup(sceneService.getScene(), first);
-        long free = group.stream().filter(t -> !enc.isReactionUsed(t.getId())).count();
-        Label label = new Label(group.size() > 1 ? "Reações: " + free + "/" + group.size()
-                : free > 0 ? "Reação livre" : "Reação usada");
-        label.getStyleClass().addAll("turn-reaction", free > 0 ? "turn-reaction-free" : "turn-reaction-used");
-        label.setMinWidth(Region.USE_PREF_SIZE);
-        List<TokenModel> mine = group.stream().filter(table::canControl).toList();
-        if (mine.isEmpty()) return label;
-        label.setTooltip(new Tooltip(group.size() > 1 ? "Clique pra marcar a reação de cada um."
-                : "Clique pra marcar ou devolver. Volta sozinha no começo do turno."));
-        label.setCursor(javafx.scene.Cursor.HAND);
-        label.setOnMouseClicked(e -> {
-            e.consume(); // o clique no cartao centraliza o token
-            if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
-            if (group.size() == 1) table.setReactionUsed(first, !enc.isReactionUsed(first.getId()));
-            else reactionMenu(mine).show(label, e.getScreenX(), e.getScreenY());
-        });
-        return label;
-    }
-
-    private javafx.scene.control.ContextMenu reactionMenu(List<TokenModel> tokens) {
-        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
-        for (TokenModel t : tokens) menu.getItems().add(reactionItem(t, t.getName() + ": reação usada"));
-        return menu;
-    }
-
-    private javafx.scene.control.CheckMenuItem reactionItem(TokenModel t, String text) {
-        javafx.scene.control.CheckMenuItem item = new javafx.scene.control.CheckMenuItem(text);
-        item.setSelected(sceneService.getScene().getEncounter().isReactionUsed(t.getId()));
-        item.setOnAction(e -> table.setReactionUsed(t, item.isSelected()));
-        return item;
-    }
-
-    private javafx.scene.Node turnCard(TokenModel t, boolean current) {
-        double size = current ? 46 : 34;
-        StackPane face = new StackPane();
-        face.setMinSize(size, size);
-        face.setMaxSize(size, size);
-        javafx.scene.shape.Circle bg = new javafx.scene.shape.Circle(size / 2);
-        bg.getStyleClass().add("turn-face");
-        face.getChildren().add(bg);
-        javafx.scene.image.Image img = turnFaceImage(t);
-        if (img != null) {
-            javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
-            iv.setFitWidth(size);
-            iv.setFitHeight(size);
-            iv.setClip(new javafx.scene.shape.Circle(size / 2, size / 2, size / 2));
-            face.getChildren().add(iv);
-        } else {
-            String n = t.getName() == null || t.getName().isBlank() ? "?" : t.getName().trim();
-            Label initial = new Label(n.substring(0, 1).toUpperCase());
-            initial.getStyleClass().add("turn-initial");
-            face.getChildren().add(initial);
-        }
-        Label name = new Label(t.getName() + "  " + t.getInitiative());
-        name.getStyleClass().add("turn-name");
-        name.setMaxWidth(current ? 130 : 96);
-        VBox info = new VBox(3, name);
-        if (table.canSeeHp(t) && t.getMaxHp() != null && t.getMaxHp() > 0) {
-            int hp = t.getCurrentHp() == null ? t.getMaxHp() : t.getCurrentHp();
-            double frac = Math.max(0, Math.min(1, hp / (double) t.getMaxHp()));
-            javafx.scene.layout.StackPane bar = new javafx.scene.layout.StackPane();
-            bar.getStyleClass().add("turn-hp");
-            bar.setMinSize(current ? 110 : 80, 5);
-            bar.setMaxSize(current ? 110 : 80, 5);
-            Region fill = new Region();
-            fill.getStyleClass().add(frac > 0.5 ? "turn-hp-ok" : frac > 0.25 ? "turn-hp-mid" : "turn-hp-low");
-            fill.setMaxWidth((current ? 110 : 80) * frac);
-            StackPane.setAlignment(fill, Pos.CENTER_LEFT);
-            bar.getChildren().add(fill);
-            info.getChildren().add(bar);
-        }
-        if (!t.getConditions().isEmpty() || !t.getEffects().isEmpty()) {
-            Label cond = new Label(String.join(", ", conditionNames(t)));
-            cond.getStyleClass().add("turn-cond");
-            cond.setMaxWidth(current ? 130 : 96);
-            info.getChildren().add(cond);
-        }
-        info.getChildren().add(reactionLabel(t));
-        if (t.isHiddenFromPlayers()) face.setOpacity(0.55); // escondido: so o mestre ve, meio apagado
-        HBox card = new HBox(6, face, info);
-        card.setAlignment(Pos.CENTER_LEFT);
-        card.getStyleClass().add(current ? "turn-card-current" : "turn-card");
-        card.setUserData(t.getId());
-        card.setCursor(javafx.scene.Cursor.HAND);
-        Tooltip.install(card, new Tooltip(t.getName() + (current ? " — na vez" : "") + "\nClique pra ver no mapa"));
-        card.setOnMouseClicked(e -> mapView.centerOnToken(t));
-        return card;
-    }
-
-    private List<String> conditionNames(TokenModel t) {
-        List<String> out = new ArrayList<>();
-        for (String c : t.getConditions()) {
-            try {
-                out.add(com.vttcaseiro.model.Condition.valueOf(c).label());
-            } catch (IllegalArgumentException ex) {
-                out.add(c);
-            }
-        }
-        for (String e : t.getEffects()) out.add(com.vttcaseiro.character.EffectModifiers.nameOf(e));
-        return out;
-    }
-
-    private final java.util.Map<String, javafx.scene.image.Image> turnFaces = new java.util.HashMap<>();
-
-    private javafx.scene.image.Image turnFaceImage(TokenModel t) {
-        String id = t.getImageAssetId();
-        if (id == null || imageAssetService == null || !imageAssetService.exists(id)) return null;
-        return turnFaces.computeIfAbsent(id, k -> {
-            try {
-                var l = com.vttcaseiro.view.SafeImage.read(imageAssetService.readBytes(k), 128, 128L * 128L);
-                return l == null ? null : l.image();
-            } catch (IOException ex) {
-                return null;
-            }
-        });
-    }
-
-    private Button startCombatButton;
-    private Button nextTurnPanelButton;
-    private CheckBox groupMonstersBox;
-    /** Linha da iniciativa -> quantos jogam junto (so os grupos com mais de 1). */
-    private final java.util.Map<String, Integer> initiativeGroupSize = new java.util.HashMap<>();
-    private List<Button> combatIdleButtons = List.of();
-    private List<Button> combatActiveButtons = List.of();
-    private List<Button> combatToolButtons = List.of();
-    private Button gmCombatCard;
-
-    private static void showNode(javafx.scene.Node n, boolean show) {
-        n.setVisible(show);
-        n.setManaged(show);
-    }
-
-    private void refreshInitiativeList() {
-        refreshTurnQueue();
-        if (initiativeListView == null) {
-            return; // ainda construindo a aba na primeira chamada
-        }
-        // com "agrupar monstros", cada grupo vira uma linha (o primeiro do grupo, com "x4")
-        initiativeGroupSize.clear();
-        List<TokenModel> rows = new ArrayList<>();
-        for (List<TokenModel> g : EncounterService.groupedOrder(sceneService.getScene())) {
-            rows.add(g.get(0));
-            if (g.size() > 1) initiativeGroupSize.put(g.get(0).getId(), g.size());
-        }
-        initiativeListView.getItems().setAll(rows);
-        if (groupMonstersBox != null) groupMonstersBox.setSelected(sceneService.getScene().getEncounter().isGroupMonsters());
-        initiativeListView.refresh();
-        if (roundLabel != null) {
-            var e = sceneService.getScene().getEncounter();
-            roundLabel.setText(e.isActive() ? "Rodada " + e.getRound() : "Sem combate");
-            roundLabel.getStyleClass().remove("combat-status-active");
-            if (e.isActive()) roundLabel.getStyleClass().add("combat-status-active");
-            // um destaque por vez: sem combate, "comecar"; em combate, "proximo turno"
-            if (startCombatButton != null && nextTurnPanelButton != null) {
-                startCombatButton.getStyleClass().remove("button-primary");
-                nextTurnPanelButton.getStyleClass().remove("button-primary");
-                (e.isActive() ? nextTurnPanelButton : startCombatButton).getStyleClass().add("button-primary");
-            }
-        }
-        boolean gm = networkService.isGm();
-        boolean active = sceneService.getScene().getEncounter().isActive();
-        // jogador nao ve os botoes do mestre (em vez de ve-los apagados); e o mestre so ve os da hora
-        for (Button b : combatIdleButtons) showNode(b, gm && !active);
-        for (Button b : combatActiveButtons) showNode(b, gm && active);
-        for (Button b : combatToolButtons) showNode(b, gm);
-        if (gmCombatCard != null) {
-            javafx.scene.Node card = gmCombatCard.getParent();
-            while (card != null && !card.getStyleClass().contains("panel-card")) card = card.getParent();
-            if (card != null) showNode(card, gm); // cartao "Mestre: grupo inteiro" some todo pro jogador
-        }
-    }
-
-    private void onEditInitiative() {
-        TokenModel selected = initiativeListView.getSelectionModel().getSelectedItem();
-        if (selected == null) {
-            showError("Selecione um token da lista primeiro.");
-            return;
-        }
-        editTrackerEntry(selected);
-    }
-
-    static final String[] TRACKER_COLOR_NAMES = {"Cinza", "Verde", "Amarelo", "Vermelho"};
-    static final String[] TRACKER_COLOR_KEYS = {null, "green", "yellow", "red"};
-
-    static String trackerColorHex(String key) {
-        if (key == null) return "#8A8A8A";
-        return switch (key) {
-            case "green" -> "#3FBE6E";
-            case "yellow" -> "#E8C33E";
-            case "red" -> "#D9544C";
-            default -> "#8A8A8A";
-        };
-    }
-
-    private static int colorIndex(String key) {
-        for (int i = 0; i < TRACKER_COLOR_KEYS.length; i++) {
-            if (java.util.Objects.equals(TRACKER_COLOR_KEYS[i], key)) return i;
-        }
-        return 0;
-    }
-
-    /** Linha do rastreador: bolinha da cor (clique troca), iniciativa, nome, modificador e efeitos. */
-    private HBox initiativeRow(TokenModel token) {
-        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(7, javafx.scene.paint.Color.web(trackerColorHex(token.getTrackerColor())));
-        dot.setStroke(javafx.scene.paint.Color.web("#00000066"));
-        dot.setCursor(javafx.scene.Cursor.HAND);
-        Tooltip.install(dot, new Tooltip("Cor: " + TRACKER_COLOR_NAMES[colorIndex(token.getTrackerColor())]
-                + " (clique troca: cinza, verde, amarelo, vermelho)"));
-        dot.setOnMouseClicked(e -> {
-            if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
-            String next = TRACKER_COLOR_KEYS[(colorIndex(token.getTrackerColor()) + 1) % TRACKER_COLOR_KEYS.length];
-            table.setTrackerColor(token, next);
-            refreshInitiativeList();
-            e.consume();
-        });
-        Label init = new Label(token.getInitiative() == null ? "--" : String.valueOf(token.getInitiative()));
-        init.setMinWidth(30);
-        init.setStyle("-fx-font-weight: bold;");
-        Integer together = initiativeGroupSize.get(token.getId());
-        Label name = new Label(together == null ? token.getName() : groupName(token) + "  ×" + together);
-        if (together != null) Tooltip.install(name, new Tooltip(together + " monstros iguais jogando no mesmo turno"));
-        name.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(name, Priority.ALWAYS);
-        HBox row = new HBox(8, dot, init, name);
-        row.setAlignment(Pos.CENTER_LEFT);
-        int mod = token.getInitiativeModifier();
-        if (mod != 0) {
-            Label m = new Label((mod > 0 ? "+" : "") + mod);
-            m.getStyleClass().add("label-muted");
-            Tooltip.install(m, new Tooltip("Modificador do rastreador (já somado na iniciativa)"));
-            row.getChildren().add(m);
-        }
-        StringBuilder fx = new StringBuilder();
-        for (var effect : EncounterService.effectsOf(sceneService.getScene(), token.getId())) {
-            if (fx.length() > 0) fx.append("  ");
-            fx.append("[").append(effect.getName()).append(": ").append(effect.getRemainingRounds()).append(" rd]");
-        }
-        if (fx.length() > 0) {
-            Label effects = new Label(fx.toString());
-            effects.getStyleClass().add("label-muted");
-            row.getChildren().add(effects);
-        }
-        return row;
-    }
-
-    private javafx.scene.control.ContextMenu initiativeMenu(TokenModel token) {
-        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
-        if (sceneService.getScene().getEncounter().isActive() && table.canControl(token)) {
-            menu.getItems().addAll(reactionItem(token, "Reação usada"), new javafx.scene.control.SeparatorMenuItem());
-        }
-        javafx.scene.control.MenuItem edit = new javafx.scene.control.MenuItem("Editar...");
-        edit.setOnAction(e -> editTrackerEntry(token));
-        javafx.scene.control.MenuItem mod = new javafx.scene.control.MenuItem("Modificador...");
-        mod.setOnAction(e -> {
-            TextInputDialog d = new TextInputDialog(String.valueOf(token.getInitiativeModifier()));
-            d.initOwner(stage);
-            d.setTitle("Modificador de iniciativa");
-            d.setHeaderText(null);
-            d.setContentText("Modificador só de " + token.getName() + " (ex.: 5 ou -2):");
-            d.showAndWait().ifPresent(t -> {
-                try {
-                    table.setInitiativeModifier(token, Integer.parseInt(t.trim().replace("+", "")));
-                    refreshInitiativeList();
-                } catch (NumberFormatException ex) {
-                    showError("Precisa ser um número inteiro: " + t);
-                }
-            });
-        });
-        Integer fromSheet = table.linkedSheet(token).map(CharacterSheet::getLastInitiative).orElse(null);
-        javafx.scene.control.MenuItem pull = new javafx.scene.control.MenuItem(fromSheet == null
-                ? "Puxar da ficha (ainda não rolou)" : "Puxar da ficha (" + fromSheet + ")");
-        pull.setDisable(fromSheet == null);
-        pull.setOnAction(e -> {
-            table.pullInitiativeFromSheet(token);
-            refreshInitiativeList();
-        });
-        javafx.scene.control.MenuItem roll = new javafx.scene.control.MenuItem("Rolar iniciativa");
-        roll.setOnAction(e -> {
-            tokenActions.rollInitiative(token);
-            refreshInitiativeList();
-        });
-        javafx.scene.control.Menu colors = new javafx.scene.control.Menu("Cor");
-        for (int i = 0; i < TRACKER_COLOR_KEYS.length; i++) {
-            String key = TRACKER_COLOR_KEYS[i];
-            javafx.scene.control.MenuItem c = new javafx.scene.control.MenuItem(TRACKER_COLOR_NAMES[i],
-                    new javafx.scene.shape.Circle(6, javafx.scene.paint.Color.web(trackerColorHex(key))));
-            c.setOnAction(e -> {
-                table.setTrackerColor(token, key);
-                refreshInitiativeList();
-            });
-            colors.getItems().add(c);
-        }
-        menu.getItems().addAll(edit, mod, pull, roll, colors);
-        if (networkService.isConnected() && networkService.isGm()) { // o mesmo do botao direito no token
-            javafx.scene.control.MenuItem control = new javafx.scene.control.MenuItem("Dar controle a... (agora: " + ownerLabel(token) + ")");
-            control.setMnemonicParsing(false);
-            control.setOnAction(e -> {
-                tokenActions.giveControl(token);
-                refreshInitiativeList();
-            });
-            menu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), control);
-        }
-        return menu;
-    }
-
-    /** "mestre", "todos" ou o nome do jogador dono do token. */
-    private String ownerLabel(TokenModel token) {
-        if (token.getOwnerId() == null) return "mestre";
-        if (token.isForEveryone()) return "todos";
-        return networkService.getPlayerIdsByName().entrySet().stream().filter(e -> token.getOwnerId().equals(e.getValue()))
-                .map(java.util.Map.Entry::getKey).findFirst().orElse("jogador desconectado");
-    }
-
-    /** Iniciativa, modificador do rastreador e cor de um combatente. */
-    private void editTrackerEntry(TokenModel token) {
-        if (!table.canControl(token)) {
-            showError("Você não controla " + token.getName() + ".");
-            return;
-        }
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.initOwner(stage);
-        dialog.setTitle("Rastreador: " + token.getName());
-        dialog.setHeaderText(null);
-        TextField init = new TextField(token.getInitiative() == null ? "" : String.valueOf(token.getInitiative()));
-        init.setPromptText("vazio = sem iniciativa");
-        javafx.scene.control.Spinner<Integer> mod = new javafx.scene.control.Spinner<>(-50, 50, token.getInitiativeModifier());
-        mod.setEditable(true);
-        ComboBox<String> color = new ComboBox<>();
-        color.getItems().addAll(TRACKER_COLOR_NAMES);
-        color.getSelectionModel().select(colorIndex(token.getTrackerColor()));
-        Label modHint = new Label("O modificador soma na rolagem e muda a iniciativa já rolada junto.");
-        modHint.getStyleClass().add("label-muted");
-        modHint.setWrapText(true);
-        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
-        grid.setHgap(10);
-        grid.setVgap(8);
-        grid.addRow(0, new Label("Iniciativa"), init);
-        grid.addRow(1, new Label("Modificador"), mod);
-        grid.addRow(2, new Label("Cor"), color);
-        grid.add(modHint, 0, 3, 2, 1);
-        grid.setPrefWidth(330);
-        dialog.getDialogPane().setContent(grid);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-        if (dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-        mod.increment(0);
-        Integer newInit;
-        try {
-            newInit = init.getText().isBlank() ? null : Integer.valueOf(init.getText().trim().replace("+", ""));
-        } catch (NumberFormatException ex) {
-            showError("Iniciativa inválida (precisa ser um número inteiro): " + init.getText());
-            return;
-        }
-        // a iniciativa digitada ja e a final: aplica o modificador antes pra ele nao deslocar o numero
-        table.setInitiativeModifier(token, mod.getValue());
-        token.setInitiative(newInit);
-        token.setTrackerColor(TRACKER_COLOR_KEYS[Math.max(0, color.getSelectionModel().getSelectedIndex())]);
-        table.publishTokenUpdate(token);
-        refreshInitiativeList();
-    }
-
     /** Assinatura dos 5 metodos de import do CompendiumImportService --
      * java.util.function.Function nao serve porque todos eles declaram
      * "throws IOException" (e um JsonSyntaxException em runtime se o
@@ -13983,7 +9613,7 @@ public class Main extends Application {
     /** Token de monstro a partir da ficha de monstro selecionada: PV medio,
      * iniciativa pelo mod. de DES, tamanho em celulas pelo tamanho, PV
      * escondido dos jogadores. Repetidos ganham numero ("Goblin 2"). */
-    private void onPlaceSelectedMob() {
+    void onPlaceSelectedMob() {
         if (!masterOnly("coloca monstros no mapa")) return;
         String name = mobListView.getSelectionModel().getSelectedItem();
         if (name == null) {
@@ -14070,11 +9700,11 @@ public class Main extends Application {
      * programa: rolar no chat (com rotulo e vantagem/desvantagem), mandar
      * texto, e gravar a ficha (autosave da propria tela). */
     /** Rolagem com rotulo: pela rede (o servidor rola) ou local. */
-    private void rollLabeled(String label, String expression, boolean hidden) {
+    void rollLabeled(String label, String expression, boolean hidden) {
         rollLabeled(label, expression, hidden, null);
     }
 
-    private void rollLabeled(String label, String expression, boolean hidden,
+    void rollLabeled(String label, String expression, boolean hidden,
                              java.util.function.Consumer<RollResult> after) {
         if (rollsOverNetwork()) {
             expectRoll(label, after);
@@ -14259,7 +9889,7 @@ public class Main extends Application {
             }
             // sem token: rola aqui e guarda na ficha; o rastreador puxa quando o token entrar
             table.rollSheetInitiative(sheet, chosen, hidden);
-            refreshInitiativeList();
+            initiative.refreshInitiativeList();
         }
 
         @Override
@@ -14340,7 +9970,7 @@ public class Main extends Application {
             lastOpenedCharacter = sheet;
             refreshCharacterList();
             networkService.sendCharacterSync(sheet);
-            updateVaultCopy(sheet);
+            sheetFiles.updateVaultCopy(sheet);
             table.pushSheetToTokens(sheet);
         }
 
@@ -14386,531 +10016,11 @@ public class Main extends Application {
         }
     }
 
-    // ==================================================================
-    // Acoes - rede
-    // ==================================================================
-
-    /** IPs desta maquina na rede (IPv4, sem loopback) pra montar o link do navegador. */
-    private static List<String> localIpv4Addresses() {
-        List<String> out = new java.util.ArrayList<>();
-        try {
-            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                for (java.net.InetAddress addr : java.util.Collections.list(ni.getInetAddresses())) {
-                    if (addr instanceof java.net.Inet4Address && !addr.isLoopbackAddress()) out.add(addr.getHostAddress());
-                }
-            }
-        } catch (java.net.SocketException ignored) {
-            // sem lista de interfaces: cai no localhost
-        }
-        return out;
-    }
-
-    public static final String PLAYIT_DOWNLOAD = "https://playit.gg/download";
-
-    /**
-     * Passo a passo do playit.gg: um tunel que roda no PC do mestre e da um endereco publico pra mesa, sem abrir
-     * porta no roteador e sem servidor de ponte. O mestre cola aqui o endereco que o playit mostrou; o programa testa
-     * e mostra o que passar pros jogadores.
-     */
-    private javafx.scene.Node buildPlayitSection() {
-        Label steps = new Label("""
-                1. Baixe e abra o playit.gg (programa grátis; crie a conta quando ele pedir).
-                2. No site do playit: "Add Tunnel" > tipo "TCP" > porta local 55055 (a de "Hospedar aqui").
-                3. Clique em "Hospedar aqui" (de preferência com senha da mesa).
-                4. Cole abaixo o endereço que o playit mostrou pro túnel (ex.: algo.ply.gg:12345).
-                O playit precisa ficar aberto enquanto vocês jogam.""");
-        steps.setWrapText(true);
-        Button download = new Button("Baixar o playit.gg", com.vttcaseiro.view.Icons.icon("download", 14));
-        download.setOnAction(e -> getHostServices().showDocument(PLAYIT_DOWNLOAD));
-        TextField address = new TextField(AppSettings.getString("playit.endereco", ""));
-        address.setPromptText("endereço do túnel, ex.: algo.ply.gg:12345");
-        HBox.setHgrow(address, Priority.ALWAYS);
-        Button test = new Button("Testar e mostrar pros jogadores");
-        test.setMinWidth(Region.USE_PREF_SIZE);
-        Label result = new Label();
-        result.setWrapText(true);
-        result.setVisible(false);
-        result.setManaged(false);
-        Button copy = new Button("Copiar endereço");
-        copy.setVisible(false);
-        copy.setManaged(false);
-        test.setOnAction(e -> {
-            String[] hp = com.vttcaseiro.view.MesaSelectorView.splitHostPort(address.getText());
-            if (hp == null) {
-                showError("Cole o endereço completo que o playit mostrou, com a porta no fim (ex.: algo.ply.gg:12345).");
-                return;
-            }
-            if (!networkService.isConnected() || !networkService.isGm()) {
-                showError("Clique em \"Hospedar aqui\" primeiro: o túnel do playit leva os jogadores até a mesa hospedada.");
-                return;
-            }
-            AppSettings.setString("playit.endereco", hp[0] + ":" + hp[1]);
-            test.setDisable(true);
-            result.setText("Testando o túnel...");
-            result.setStyle("");
-            result.setVisible(true);
-            result.setManaged(true);
-            Thread t = new Thread(() -> {
-                String problem = testTunnel(hp[0], Integer.parseInt(hp[1]));
-                Platform.runLater(() -> {
-                    test.setDisable(false);
-                    String forPlayers = "Jogadores: \"Entrar numa mesa online\" > endereço " + hp[0] + ", porta " + hp[1]
-                            + (networkService.isTls() ? " (e marcar \"Mesa criptografada\")" : "") + " e a senha da mesa.";
-                    if (problem == null) {
-                        result.setText("Túnel funcionando! " + forPlayers);
-                        result.setStyle("-fx-text-fill: #8FE0AE;");
-                        logEntries.add(LogEntry.system("playit.gg: túnel funcionando em " + hp[0] + ":" + hp[1] + "."));
-                    } else {
-                        result.setText(problem + "\n(Se o playit já mostra o túnel como ativo, pode tentar mesmo assim. "
-                                + forPlayers + ")");
-                        result.setStyle("-fx-text-fill: -c-danger;");
-                    }
-                    copy.setVisible(true);
-                    copy.setManaged(true);
-                });
-            }, "testar-playit");
-            t.setDaemon(true);
-            t.start();
-        });
-        copy.setOnAction(e -> {
-            String[] hp = com.vttcaseiro.view.MesaSelectorView.splitHostPort(address.getText());
-            if (hp == null) return;
-            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-            cc.putString(hp[0] + ":" + hp[1]);
-            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
-            logEntries.add(LogEntry.system("Endereço copiado: " + hp[0] + ":" + hp[1] + " (o jogador pode colar tudo no campo Endereço)."));
-        });
-        HBox row = new HBox(6, address, test);
-        row.setAlignment(Pos.CENTER_LEFT);
-        Label safety = new Label("Pelo túnel, qualquer pessoa com o endereço chega na tela de senha: use senha da mesa.");
-        safety.getStyleClass().add("label-muted");
-        safety.setWrapText(true);
-        VBox body = new VBox(8, steps, download, row, result, copy, safety);
-        body.setVisible(false);
-        body.setManaged(false);
-        Label toggle = new Label("▸  Jogar pela internet com playit.gg (sem abrir porta)");
-        toggle.getStyleClass().add("hint-toggle");
-        toggle.setCursor(javafx.scene.Cursor.HAND);
-        toggle.setOnMouseClicked(e -> {
-            boolean show = !body.isVisible();
-            body.setVisible(show);
-            body.setManaged(show);
-            toggle.setText((show ? "▾" : "▸") + "  Jogar pela internet com playit.gg (sem abrir porta)");
-        });
-        return new VBox(8, toggle, body);
-    }
-
-    /**
-     * Abre uma conexao pelo endereco publico do tunel e confere se quem atende e a mesa (o servidor manda o desafio
-     * de senha logo que alguem conecta). Devolve null se deu certo, ou o problema explicado.
-     */
-    static String testTunnel(String host, int port) {
-        try (java.net.Socket s = new java.net.Socket()) {
-            s.connect(new java.net.InetSocketAddress(host, port), 8000);
-            s.setSoTimeout(6000);
-            java.io.InputStream in = s.getInputStream();
-            byte[] buf = new byte[256];
-            int n = in.read(buf);
-            if (n <= 0) return "O túnel conectou, mas a mesa não respondeu. O playit está apontando pra porta 55055?";
-            String first = new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8);
-            if (first.contains("\"type\"")) return null; // mensagem do servidor da mesa
-            return "Alguém respondeu nesse endereço, mas não parece a mesa (com TLS ligado isso é normal).";
-        } catch (java.net.UnknownHostException ex) {
-            return "Endereço não encontrado: " + host + ". Confira se copiou certo do playit.";
-        } catch (java.net.SocketTimeoutException ex) {
-            return "O túnel não respondeu a tempo. O playit está aberto e com o túnel ativo?";
-        } catch (java.io.IOException ex) {
-            return "Não deu pra conectar pelo túnel (" + ex.getMessage() + "). O playit está aberto e o túnel aponta "
-                    + "pra porta 55055?";
-        }
-    }
-
-    /** O que copiar pros jogadores enquanto a mesa esta na ponte (null = nao esta). */
-    private String relayInvite;
-    /** Cada pedido de abrir na ponte ganha um numero: a resposta de um pedido antigo nao mexe na tela. */
-    private int relayRequest;
-
-    /**
-     * Abre a mesa hospedada aqui numa ponte (codigo fixo por mesa, guardado em ponte.properties), sem travar a tela.
-     * {@code automatic}: foi o programa que pediu ao abrir a mesa, entao um erro vira aviso no chat (nao uma janela) e
-     * uma falha passageira continua tentando.
-     */
-    private void onOpenRelay(String address, String key, boolean automatic, Label info, Button copyInvite) {
-        if (networkService.getHostPort() <= 0) {
-            showError("Hospede a mesa primeiro (botão \"Hospedar aqui\").");
-            return;
-        }
-        Optional<com.vttcaseiro.relay.RelayInvite.Address> parsed = com.vttcaseiro.relay.RelayInvite.Address.parse(address);
-        if (parsed.isEmpty()) {
-            showError("Digite o endereço da ponte (ex.: meuservidor.com ou meuservidor.com:55070).");
-            return;
-        }
-        com.vttcaseiro.relay.RelayInvite.Address where = parsed.get();
-        String code, secret;
-        try {
-            java.util.Properties p = new java.util.Properties();
-            java.nio.file.Path file = mesaRepository.getRoot().resolve("ponte.properties");
-            if (java.nio.file.Files.exists(file)) {
-                try (var r = java.nio.file.Files.newBufferedReader(file)) { p.load(r); }
-            }
-            if (p.getProperty("codigo") == null || p.getProperty("segredo") == null) {
-                p.setProperty("codigo", com.vttcaseiro.relay.RelayHostLink.newCode());
-                p.setProperty("segredo", com.vttcaseiro.relay.RelayHostLink.newSecret());
-                java.io.StringWriter text = new java.io.StringWriter();
-                p.store(text, "Customizr - código desta mesa na ponte");
-                com.vttcaseiro.library.AtomicFiles.writeString(file, text.toString());
-            }
-            code = p.getProperty("codigo");
-            secret = p.getProperty("segredo");
-        } catch (IOException | IllegalArgumentException ex) {
-            showError("Não deu pra ler ou gravar o código desta mesa (ponte.properties): " + ex.getMessage());
-            return;
-        }
-        int request = ++relayRequest;
-        relayInvite = null;
-        showNode(copyInvite, false);
-        info.setText("Entrando na ponte " + where + "...");
-        showNode(info, true);
-        Thread t = new Thread(() -> {
-            boolean ready = false;
-            Exception problem = null;
-            try {
-                ready = networkService.openRelay(where.host(), where.port(), code, secret, key, automatic,
-                        msg -> Platform.runLater(() -> {
-                            if (networkService.getHostPort() > 0) logEntries.add(LogEntry.system(msg));
-                            // entrou depois de tentar, caiu ou voltou: o convite continua o mesmo
-                            if (request == relayRequest && networkService.getRelayCode() != null) {
-                                info.setText(msg + "\n" + inviteText(new com.vttcaseiro.relay.RelayInvite(code, where)));
-                            }
-                        }));
-            } catch (IOException | RuntimeException ex) {
-                problem = ex;
-            }
-            boolean open = ready;
-            Exception failed = problem;
-            Platform.runLater(() -> {
-                if (request != relayRequest || networkService.getHostPort() <= 0) return;
-                if (failed != null) {
-                    showNode(info, false);
-                    ErrorLog.problem("Ponte " + where + ": " + failed.getMessage());
-                    String text = relayErrorText(where.host(), where.port(), failed);
-                    if (automatic) {
-                        logEntries.add(LogEntry.error(text + "\nA mesa continua aberta; só não está na ponte."));
-                    } else {
-                        showError(text);
-                    }
-                    return;
-                }
-                com.vttcaseiro.relay.RelayInvite invite = new com.vttcaseiro.relay.RelayInvite(code, where);
-                relayInvite = invite.text(RelaySettings.builtIn().orElse(null));
-                info.setText((open ? "Mesa na ponte!" : "Tentando entrar na ponte...") + "\n" + inviteText(invite));
-                showNode(copyInvite, true);
-            });
-        }, "ponte-abre");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    private static String inviteText(com.vttcaseiro.relay.RelayInvite invite) {
-        return "Convite pros jogadores: " + invite.text(RelaySettings.builtIn().orElse(null))
-                + "\nPelo navegador: http://" + invite.address().host() + ":" + invite.address().port() + "/?mesa=" + invite.code();
-    }
-
-    /** Erro da ponte explicado (o "Connection refused" sozinho nao dizia o que fazer). */
-    static String relayErrorText(String host, int port, Exception ex) {
-        String where = host + ":" + port;
-        if (ex instanceof com.vttcaseiro.relay.RelayHostLink.RefusedException && ex.getMessage().contains("chave")) {
-            return "A ponte " + where + " não aceitou: " + ex.getMessage() + ".\n\nConfira a \"Chave da ponte\" em "
-                    + "\"Senhas, criptografia e ponte\". Quem cuida da ponte passa essa chave pros mestres.";
-        }
-        boolean local = host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.equals("::1");
-        if (ex instanceof java.net.ConnectException) {
-            return "Não tem ponte rodando em " + where + " (a conexão foi recusada).\n\n"
-                    + "A ponte é um programa separado (pasta Customizr-Ponte) que precisa estar ligado num servidor "
-                    + "com porta aberta pra internet — um VPS, por exemplo. Veja o LEIA-ME.md dessa pasta."
-                    + (local ? "\n\nVocê digitou este próprio computador: aí a ponte teria que estar rodando aqui "
-                    + "(rodar-ponte.cmd), e mesmo assim os jogadores de fora não alcançam sem porta aberta." : "")
-                    + "\n\nSem servidor? Dá pra jogar sem ponte: \"Hospedar aqui\" e passar seu IP e porta "
-                    + "(precisa liberar a porta 55055 no roteador) ou usar Tailscale/ZeroTier.";
-        }
-        if (ex instanceof java.net.SocketTimeoutException || ex instanceof java.net.NoRouteToHostException) {
-            return "A ponte em " + where + " não respondeu. Confira o endereço e se a porta " + port
-                    + " está liberada no firewall do servidor.";
-        }
-        if (ex instanceof java.net.UnknownHostException) {
-            return "Endereço da ponte não encontrado: " + host + ". Confira se digitou certo.";
-        }
-        return "Não foi possível abrir na ponte (" + where + "): " + ex.getMessage();
-    }
-
-    private static int autoBackupMinutes() {
-        return (int) Math.round(AppSettings.getDouble("autoBackupMinutes", 10));
-    }
-
-    private void restartAutoBackupTimer() {
-        if (autoBackupTimer != null) autoBackupTimer.stop();
-        int minutes = autoBackupMinutes();
-        if (minutes <= 0) {
-            autoBackupTimer = null;
-            if (backupStatus != null) backupStatus.setText("Backup automático desligado. " + lastBackupText());
-            return;
-        }
-        autoBackupTimer = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                javafx.util.Duration.minutes(minutes), e -> runBackup("auto", false)));
-        autoBackupTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
-        autoBackupTimer.play();
-    }
-
-    private String lastBackupText() {
-        List<com.vttcaseiro.library.AutoBackup.Entry> all = com.vttcaseiro.library.AutoBackup.list(mesaRepository.getRoot());
-        if (all.isEmpty()) return "Nenhum backup ainda.";
-        return "Último backup: " + describeBackup(all.get(0)) + " (" + all.size() + " guardados).";
-    }
-
-    private static String describeBackup(com.vttcaseiro.library.AutoBackup.Entry e) {
-        String kind = switch (e.kind()) {
-            case "abertura" -> "ao abrir a mesa";
-            case "manual" -> "feito na mão";
-            case "antes" -> "antes de restaurar";
-            default -> "automático";
-        };
-        return e.when().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")) + ", " + kind
-                + ", " + Math.max(1, e.sizeBytes() / 1024) + " KB";
-    }
-
-    /** Grava o que esta pendente e faz o zip numa thread separada (o jogo nao trava). */
-    private void runBackup(String kind, boolean force) {
-        flushSceneAutosave();
-        Path root = mesaRepository.getRoot();
-        backupExecutor.submit(() -> {
-            try {
-                Optional<com.vttcaseiro.library.AutoBackup.Entry> made = com.vttcaseiro.library.AutoBackup.create(root, kind, force);
-                String mirrorDir = AppSettings.getString("backupMirrorDir", "");
-                if (made.isPresent() && !mirrorDir.isBlank()) {
-                    try {
-                        com.vttcaseiro.library.AutoBackup.mirror(made.get(), root, Path.of(mirrorDir), mesaService.getName());
-                    } catch (IOException | RuntimeException ex) {
-                        Platform.runLater(() -> logEntries.add(LogEntry.error("Backup feito, mas a cópia pra " + mirrorDir
-                                + " falhou: " + ex.getMessage())));
-                    }
-                }
-                Platform.runLater(() -> {
-                    if (backupStatus != null) backupStatus.setText(lastBackupText());
-                    if (force) logEntries.add(LogEntry.system(made.map(m -> "Backup feito: " + describeBackup(m))
-                            .orElse("Nada pra copiar ainda.")));
-                });
-            } catch (IOException | RuntimeException ex) {
-                Platform.runLater(() -> logEntries.add(LogEntry.error("Backup automático falhou: " + ex.getMessage())));
-            }
-        });
-    }
-
-    /** Lista os backups; o escolhido vira uma mesa nova (a atual fica como esta). */
-    private void onRestoreBackup() {
-        Path root = mesaRepository.getRoot();
-        List<com.vttcaseiro.library.AutoBackup.Entry> all = com.vttcaseiro.library.AutoBackup.list(root);
-        if (all.isEmpty()) {
-            showError("Esta mesa ainda não tem backups. Use \"Fazer backup agora\" ou espere o automático.");
-            return;
-        }
-        ListView<com.vttcaseiro.library.AutoBackup.Entry> list = new ListView<>(FXCollections.observableArrayList(all));
-        list.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.library.AutoBackup.Entry e, boolean empty) {
-                super.updateItem(e, empty);
-                setText(empty || e == null ? null : describeBackup(e));
-            }
-        });
-        list.getSelectionModel().selectFirst();
-        list.setPrefSize(380, 300);
-        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM HH'h'mm"));
-        TextField name = new TextField(mesaService.getName() + " (restaurada " + stamp + ")");
-        Label hint = new Label("A cópia vira uma mesa nova com esse nome (a atual não muda). Imagens e sons vêm da mesa atual.");
-        hint.setWrapText(true);
-        hint.getStyleClass().add("label-muted");
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.initOwner(stage);
-        dialog.setTitle("Restaurar backup");
-        dialog.setHeaderText("Escolha de quando");
-        dialog.getDialogPane().setContent(new VBox(8, list, new Label("Nome da mesa restaurada"), name, hint));
-        javafx.scene.control.ButtonType restore = new javafx.scene.control.ButtonType("Restaurar",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        javafx.scene.control.ButtonType folder = new javafx.scene.control.ButtonType("Abrir pasta",
-                javafx.scene.control.ButtonBar.ButtonData.LEFT);
-        dialog.getDialogPane().getButtonTypes().addAll(restore, folder, javafx.scene.control.ButtonType.CANCEL);
-        Optional<javafx.scene.control.ButtonType> answer = dialog.showAndWait();
-        if (answer.isEmpty()) return;
-        if (answer.get() == folder) {
-            try {
-                java.awt.Desktop.getDesktop().open(com.vttcaseiro.library.AutoBackup.dir(root).toFile());
-            } catch (IOException | RuntimeException ex) {
-                showError("Não deu pra abrir a pasta: " + com.vttcaseiro.library.AutoBackup.dir(root));
-            }
-            return;
-        }
-        if (answer.get() != restore || list.getSelectionModel().getSelectedItem() == null) return;
-        try {
-            Path made = com.vttcaseiro.library.AutoBackup.restoreAsNewMesa(list.getSelectionModel().getSelectedItem().file(),
-                    root, root.getParent(), name.getText());
-            Alert done = new Alert(Alert.AlertType.INFORMATION, "Pronto: a mesa \"" + made.getFileName()
-                    + "\" foi criada com a cópia.\n\nPra usar, feche e abra o Customizr e escolha ela na lista de mesas.");
-            done.setHeaderText("Backup restaurado");
-            done.initOwner(stage);
-            done.showAndWait();
-        } catch (IOException ex) {
-            showError("Não deu pra restaurar: " + ex.getMessage());
-        }
-    }
-
-    /** Exporta a mesa inteira num .zip (salva a cena aberta antes). */
-    private void onExportMesa() {
-        flushSceneAutosave();
-        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-        chooser.setTitle("Salvar backup da mesa");
-        chooser.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(mesaService.getName()) + "-"
-                + java.time.LocalDate.now() + ".zip");
-        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Backup (.zip)", "*.zip"));
-        java.io.File f = chooser.showSaveDialog(stage);
-        if (f == null) return;
-        try {
-            int n = com.vttcaseiro.library.MesaBackup.export(mesaRepository.getRoot(), f.toPath());
-            logEntries.add(LogEntry.system("Backup salvo: " + f.getName() + " (" + n + " arquivos)."));
-        } catch (IOException ex) {
-            showError("Não foi possível exportar: " + ex.getMessage());
-        }
-    }
-
-    /** Pergunta se confia no codigo da mesa (primeira vez) ou avisa que MUDOU. */
-    private boolean confirmTableCode(String hostPort, String fingerprint, String previous) {
-        Alert ask = new Alert(previous == null ? Alert.AlertType.CONFIRMATION : Alert.AlertType.WARNING,
-                "", javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);
-        ask.initOwner(stage);
-        ask.setTitle("Código da mesa");
-        ask.setHeaderText(previous == null ? "Primeira vez nesta mesa (" + hostPort + ")"
-                : "ATENÇÃO: o código desta mesa MUDOU desde a última vez");
-        ask.setContentText((previous == null
-                ? "Confira com o mestre: o código dele tem que ser\n\n    "
-                : "Se o mestre não gerou um certificado novo, pode ser alguém no meio do caminho.\n\nCódigo novo:\n\n    ")
-                + com.vttcaseiro.net.TlsSupport.shortCode(fingerprint) + "\n\nConfiar e conectar?");
-        return ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.YES).isPresent();
-    }
-
-    private void onHost(String name, String portText, String tablePassword, String masterPassword) {
-        onHost(name, portText, tablePassword, masterPassword, false);
-    }
-
-    private void onHost(String name, String portText, String tablePassword, String masterPassword, boolean tls) {
-        int port;
-        try {
-            port = Integer.parseInt(portText.trim());
-        } catch (NumberFormatException ex) {
-            showError("Porta inválida: " + portText);
-            return;
-        }
-        String resolvedName = name.isBlank() ? "Mestre" : name.trim();
-        AppGameListener listener = new AppGameListener(false);
-        try {
-            imageAssetService.migrateInlineImages(sceneService.getScene());
-            networkService.host(port, sceneService.getScene(), resolvedName,
-                    mesaRepository.getImageAssetStore(), blankToNull(tablePassword),
-                    blankToNull(masterPassword), tls, listener);
-            tableListener = listener;
-            logEntries.add(LogEntry.system("Servidor aberto." + (tls ? " Criptografado (TLS), código da mesa: "
-                    + com.vttcaseiro.net.TlsSupport.shortCode(networkService.getHostFingerprint()) : "")));
-        } catch (IllegalStateException | IOException ex) {
-            showError("Não foi possível abrir o servidor: " + ex.getMessage());
-        }
-    }
-
-    private void onConnect(String name, String host, String portText, String tablePassword,
-            boolean asGm, String masterPassword) {
-        onConnect(name, host, portText, tablePassword, asGm, masterPassword, false);
-    }
-
-    private void onConnect(String name, String host, String portText, String tablePassword,
-            boolean asGm, String masterPassword, boolean tls) {
-        int port;
-        try {
-            port = Integer.parseInt(portText.trim());
-        } catch (NumberFormatException ex) {
-            showError("Porta inválida: " + portText);
-            return;
-        }
-        String resolvedName = name.isBlank() ? "Jogador" : name.trim();
-        if (connecting) {
-            showError("Já estou tentando conectar; espere um pouco.");
-            return;
-        }
-        connecting = true;
-        int attempt = ++connectAttempt;
-        AppGameListener listener = new AppGameListener(true);
-        tableListener = listener;
-        refreshConnectionButton();
-        logEntries.add(LogEntry.system("Conectando em " + host.trim() + ":" + port + "..."));
-        // Fora da thread da tela: endereco errado, firewall ou espera da ponte nao congelam mais o programa.
-        Thread t = new Thread(() -> {
-            Exception error = null;
-            try {
-                networkService.connect(host.trim(), port, resolvedName,
-                        mesaRepository.getImageAssetStore(), asGm, blankToNull(tablePassword),
-                        asGm ? blankToNull(masterPassword) : null, tls, this::confirmTableCodeFromAnyThread,
-                        listener);
-            } catch (IOException | RuntimeException ex) {
-                error = ex;
-                if (attempt == connectAttempt) ErrorLog.problem("Não conectou em " + host.trim() + ":" + port, ex);
-            }
-            String failure = error == null ? null : error instanceof IOException || error instanceof IllegalStateException
-                    ? error.getMessage() : "erro inesperado: " + error;
-            boolean failed = error != null;
-            Platform.runLater(() -> {
-                if (attempt != connectAttempt) return; // cancelada
-                connecting = false;
-                refreshConnectionButton();
-                if (failed) {
-                    if (!networkService.isConnected() && tableListener == listener) backHome();
-                    showError("Não foi possível conectar: " + failure);
-                    return;
-                }
-                logEntries.add(LogEntry.system("Conectado ao servidor."));
-                if (networkService.getConnectedRelayCode() != null) { // da proxima vez, so o codigo basta
-                    com.vttcaseiro.relay.RelayInvite.Address.parse(host.trim() + ":" + port)
-                            .ifPresent(RelaySettings::rememberJoined);
-                }
-                if (networkService.isSpectator()) {
-                    logEntries.add(LogEntry.system("Você entrou como espectador: vê o que os jogadores veem e conversa "
-                            + "no chat, mas não mexe em tokens, fichas nem no mapa."));
-                }
-            });
-        }, "conectar-mesa");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    private volatile boolean connecting;
-    private volatile int connectAttempt;
-
-    /** A pergunta do codigo da mesa (TLS) e uma janela: roda na thread da tela e a conexao espera a resposta. */
-    private boolean confirmTableCodeFromAnyThread(String hostPort, String fingerprint, String previous) {
-        if (Platform.isFxApplicationThread()) return confirmTableCode(hostPort, fingerprint, previous);
-        java.util.concurrent.FutureTask<Boolean> ask = new java.util.concurrent.FutureTask<>(
-                () -> confirmTableCode(hostPort, fingerprint, previous));
-        Platform.runLater(ask);
-        try {
-            return ask.get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return false;
-        } catch (java.util.concurrent.ExecutionException ex) {
-            return false;
-        }
-    }
-
     /** Recebe as mensagens que chegam da rede (atraves do NetworkService --
      * Main nunca toca em com.vttcaseiro.net diretamente). Roda numa
      * thread de rede, NAO na thread do JavaFX -- por isso cada metodo
      * embrulha a mudanca real em Platform.runLater. */
-    private class AppGameListener implements NetworkService.GameListener {
+    class AppGameListener implements NetworkService.GameListener {
         /** Entrei na mesa de outra pessoa (false = esta e a minha, hospedada aqui). */
         private final boolean guest;
         /** Ja sai dela: mensagem que ainda estava na fila da tela nao vale mais. */
@@ -15143,7 +10253,7 @@ public class Main extends Application {
 
         @Override
         public void onAudio(com.vttcaseiro.model.AudioCommand command) {
-            onTable(() -> playAudio(command));
+            onTable(() -> soundUi.playAudio(command));
         }
 
         @Override
@@ -15221,7 +10331,7 @@ public class Main extends Application {
             onTable(() -> {
                 boolean isNew = !receivedHandouts.containsKey(handout.getId());
                 receivedHandouts.put(handout.getId(), handout);
-                refreshJournal();
+                journalUi.refreshJournal();
                 boolean mine = !handout.getRecipients().isEmpty();
                 logEntries.add(LogEntry.system((isNew ? (mine ? "O mestre te mandou: " : "Nova anotação no diário: ")
                         : "Anotação atualizada no diário: ") + handout.getTitle() + " (aba Diário)"));
@@ -15230,7 +10340,7 @@ public class Main extends Application {
 
         @Override
         public void onGroupNote(com.vttcaseiro.model.Handout note) {
-            onTable(() -> onGroupNoteReceived(note));
+            onTable(() -> journalUi.onGroupNoteReceived(note));
         }
 
         @Override
@@ -15238,7 +10348,7 @@ public class Main extends Application {
             onTable(() -> {
                 if (groupNotes.remove(id) == null) return;
                 if (networkService.isGm() && savesHere() && groupNotesStore != null) groupNotesStore.save(new ArrayList<>(groupNotes.values()));
-                refreshPlayerNotes();
+                journalUi.refreshPlayerNotes();
             });
         }
 
@@ -15250,7 +10360,7 @@ public class Main extends Application {
                     journalItems.stream().filter(x -> x.getId().equals(handout.getId())).findFirst()
                             .ifPresent(x -> journalList.getSelectionModel().select(x));
                 }
-                openHandoutWindow(handout);
+                journalUi.openHandoutWindow(handout);
             });
         }
 
@@ -15289,7 +10399,7 @@ public class Main extends Application {
                 try {
                     if (mobService.removeById(id) != null) {
                         refreshMobList();
-                        refreshMobCount();
+                        sheetFiles.refreshMobCount();
                     }
                 } catch (IOException ex) {
                     logEntries.add(LogEntry.error("Não deu pra tirar o monstro escondido: " + ex.getMessage()));
@@ -15301,7 +10411,7 @@ public class Main extends Application {
         public void onHandoutRemoved(String id) {
             onTable(() -> {
                 receivedHandouts.remove(id);
-                refreshJournal();
+                journalUi.refreshJournal();
             });
         }
 
@@ -15382,12 +10492,12 @@ public class Main extends Application {
                     characterService.storeFromNetwork(character);
                     CharacterSheetView view = openSheetViews.get(character.getId());
                     if (view != null) view.reload(character);
-                    var tview = templateViews.get(character.getId());
+                    var tview = templatesUi.templateViews.get(character.getId());
                     if (tview != null && character.usesTemplate()) {
                         tview.reload(character.getTemplate(), character.getTemplateValues());
                     }
                     refreshCharacterList();
-                    refreshPartyMemberList(); // pode ser alguem do grupo que ainda nao tinha nome
+                    partyUi.refreshPartyMemberList(); // pode ser alguem do grupo que ainda nao tinha nome
                     if (networkService.isGm()) table.pushSheetToTokens(character);
                     logEntries.add(LogEntry.system("Ficha sincronizada: " + character.getName()));
                 } catch (IOException ex) {
@@ -15416,8 +10526,8 @@ public class Main extends Application {
             if (party == null) return;
             onTable(() -> {
                 partyService.replaceParty(party);
-                refreshPartyMemberList();
-                refreshPartyInventoryList();
+                partyUi.refreshPartyMemberList();
+                partyUi.refreshPartyInventoryList();
                 refreshPartyName.run();
                 if (networkService.getHostPort() > 0) {
                     try {
@@ -15469,7 +10579,7 @@ public class Main extends Application {
     // ==================================================================
 
     /** Executa o que o ChatCommands entendeu do texto digitado. */
-    private void onChatInput(String raw) {
+    void onChatInput(String raw) {
         ChatCommands.Command cmd = ChatCommands.parse(raw);
         switch (cmd.type()) {
             case EMPTY -> { }
@@ -15491,7 +10601,7 @@ public class Main extends Application {
                 else say(cmd.text());
             }
             case EMOTE -> say(cmd.text());
-            case TABLE -> rollRandomTable(cmd.text(), gmOnlyMode());
+            case TABLE -> gmTools.rollRandomTable(cmd.text(), gmOnlyMode());
             case LANGUAGE -> {
                 if (networkService.isConnected()) networkService.sendChatLanguage(cmd.text(), cmd.target());
                 else logEntries.add(LogEntry.chat(networkService.getPlayerName(), "[" + cmd.target() + "] " + cmd.text()));
@@ -15508,405 +10618,6 @@ public class Main extends Application {
             return;
         }
         networkService.sendAway(on, note);
-    }
-
-    // ---------------- Tabelas aleatorias ----------------
-
-    private java.util.Optional<com.vttcaseiro.model.RandomTable> findTable(String name) {
-        String key = java.text.Normalizer.normalize(name == null ? "" : name, java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT).strip();
-        com.vttcaseiro.model.RandomTable prefix = null;
-        for (com.vttcaseiro.model.RandomTable t : tableStore.load()) {
-            String n = java.text.Normalizer.normalize(t.getName(), java.text.Normalizer.Form.NFD)
-                    .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
-            if (n.equals(key)) return java.util.Optional.of(t);
-            if (prefix == null && !key.isEmpty() && n.startsWith(key)) prefix = t;
-        }
-        return java.util.Optional.ofNullable(prefix);
-    }
-
-    /** Rola a tabela e anuncia ("Tabela Clima (d6 = 3): Garoa fina"); escondida vai so pro mestre. */
-    private void rollRandomTable(String name, boolean hidden) {
-        if (name == null || name.isBlank()) {
-            List<String> names = tableStore.load().stream().map(com.vttcaseiro.model.RandomTable::getName).toList();
-            logEntries.add(LogEntry.system(names.isEmpty() ? "Nenhuma tabela nesta mesa (aba Diário > Tabelas)."
-                    : "Tabelas: " + String.join(", ", names) + ".  Use /tabela Nome"));
-            return;
-        }
-        java.util.Optional<com.vttcaseiro.model.RandomTable> table = findTable(name);
-        if (table.isEmpty()) {
-            logEntries.add(LogEntry.error("Tabela \"" + name + "\" não encontrada. Digite /tabela pra ver a lista."));
-            return;
-        }
-        String result = table.get().rollExpanded(n -> java.util.concurrent.ThreadLocalRandom.current().nextInt(1, n + 1),
-                this::findTable);
-        String text = "Tabela " + table.get().getName() + " (" + result + ")";
-        if (hidden) tablePort.announceGm(text); else announce(text);
-    }
-
-    // ---------------- baralhos de cartas (mestre)
-
-    /** Secao "Baralhos" no Diario: criar (comum, taro, de imagens, de texto), comprar, dar a um jogador, embaralhar. */
-    private javafx.scene.Node buildDecksSection() {
-        ListView<com.vttcaseiro.model.CardDeck> list = new ListView<>();
-        list.setPrefHeight(110);
-        list.setPlaceholder(emptyHint("Nenhum baralho.\nUse + pra criar um (comum, tarô, de imagens ou de texto)."));
-        list.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(com.vttcaseiro.model.CardDeck d, boolean empty) {
-                super.updateItem(d, empty);
-                setText(empty || d == null ? null : d.getName() + "  ·  " + d.remaining() + " de " + d.getCards().size() + " no monte");
-            }
-        });
-        Runnable reload = () -> {
-            int sel = list.getSelectionModel().getSelectedIndex();
-            list.getItems().setAll(deckStore.load());
-            if (!list.getItems().isEmpty()) list.getSelectionModel().select(Math.max(0, Math.min(sel, list.getItems().size() - 1)));
-        };
-        reload.run();
-        java.util.function.Consumer<com.vttcaseiro.model.CardDeck> persist = changed -> {
-            List<com.vttcaseiro.model.CardDeck> all = deckStore.load();
-            all.removeIf(d -> d.getId().equals(changed.getId()));
-            all.add(Math.min(Math.max(0, list.getSelectionModel().getSelectedIndex()), all.size()), changed);
-            deckStore.save(all);
-            reload.run();
-        };
-        javafx.scene.control.MenuButton add = new javafx.scene.control.MenuButton("Novo baralho", com.vttcaseiro.view.Icons.icon("add", 14));
-        javafx.scene.control.MenuItem std = new javafx.scene.control.MenuItem("Baralho comum (52 + coringas)");
-        std.setOnAction(e -> addDeck(com.vttcaseiro.model.CardDeck.standard(), reload));
-        javafx.scene.control.MenuItem tarot = new javafx.scene.control.MenuItem("Tarô (22 arcanos maiores)");
-        tarot.setOnAction(e -> addDeck(com.vttcaseiro.model.CardDeck.tarot(), reload));
-        javafx.scene.control.MenuItem fromImages = new javafx.scene.control.MenuItem("De imagens (uma carta por imagem)...");
-        fromImages.setOnAction(e -> {
-            FileChooser chooser = new FileChooser();
-            chooser.setTitle("Imagens das cartas");
-            chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
-            List<File> files = chooser.showOpenMultipleDialog(stage);
-            if (files == null || files.isEmpty()) return;
-            List<com.vttcaseiro.model.CardDeck.Card> cards = new ArrayList<>();
-            for (File f : files) {
-                try {
-                    String id = imageAssetService.importFile(f.toPath());
-                    cards.add(new com.vttcaseiro.model.CardDeck.Card(f.getName().replaceAll("\\.[^.]+$", ""), "", id));
-                } catch (IOException ex) {
-                    showError(f.getName() + ": " + ex.getMessage());
-                }
-            }
-            if (cards.isEmpty()) return;
-            TextInputDialog name = new TextInputDialog("Cartas");
-            name.initOwner(stage);
-            name.setHeaderText(null);
-            name.setContentText("Nome do baralho:");
-            addDeck(new com.vttcaseiro.model.CardDeck(name.showAndWait().orElse("Cartas"), cards), reload);
-        });
-        javafx.scene.control.MenuItem fromText = new javafx.scene.control.MenuItem("De texto (uma carta por linha)...");
-        fromText.setOnAction(e -> {
-            javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-            d.initOwner(stage);
-            d.setTitle("Novo baralho");
-            d.setHeaderText("Uma carta por linha. \"Nome: texto\" põe um texto na carta.");
-            TextField name = new TextField();
-            name.setPromptText("Eventos da estrada");
-            javafx.scene.control.TextArea lines = new javafx.scene.control.TextArea();
-            lines.setPromptText("Emboscada: 1d4 bandidos\nTempestade: viagem mais lenta\nMercador perdido");
-            lines.setPrefRowCount(10);
-            d.getDialogPane().setContent(new VBox(8, new Label("Nome"), name, new Label("Cartas"), lines));
-            d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
-            d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-                com.vttcaseiro.model.CardDeck deck = com.vttcaseiro.model.CardDeck.fromLines(name.getText(), lines.getText());
-                if (deck.getCards().isEmpty()) showError("Escreva pelo menos uma carta.");
-                else addDeck(deck, reload);
-            });
-        });
-        add.getItems().addAll(std, tarot, fromImages, fromText);
-        add.setTooltip(new Tooltip("Novo baralho"));
-        Button shuffle = new Button("Embaralhar (junta todas)", com.vttcaseiro.view.Icons.icon("undo", 14));
-        shuffle.setOnAction(e -> {
-            com.vttcaseiro.model.CardDeck d = list.getSelectionModel().getSelectedItem();
-            if (d == null) return;
-            d.shuffle(new java.util.Random());
-            persist.accept(d);
-            announce("O mestre embaralhou " + d.getName() + ".");
-        });
-        Button remove = new Button("Apagar o baralho", com.vttcaseiro.view.Icons.icon("trash", 14));
-        remove.setOnAction(e -> {
-            com.vttcaseiro.model.CardDeck d = list.getSelectionModel().getSelectedItem();
-            if (d == null) return;
-            Alert c = new Alert(Alert.AlertType.CONFIRMATION, "Apagar o baralho \"" + d.getName() + "\"?");
-            c.initOwner(stage);
-            c.setHeaderText(null);
-            if (c.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
-            List<com.vttcaseiro.model.CardDeck> all = deckStore.load();
-            all.removeIf(x -> x.getId().equals(d.getId()));
-            deckStore.save(all);
-            reload.run();
-        });
-        Button show = new Button("Comprar", com.vttcaseiro.view.Icons.icon("eye", 14));
-        show.setTooltip(new Tooltip("Compra a de cima e mostra a todos no chat"));
-        show.getStyleClass().add("button-primary");
-        show.setOnAction(e -> drawCard(list.getSelectionModel().getSelectedItem(), null, false, persist));
-        Button secret = new Button("Só pra mim", com.vttcaseiro.view.Icons.icon("hidden", 14));
-        secret.setTooltip(new Tooltip("Compra a de cima e só você vê"));
-        secret.setOnAction(e -> drawCard(list.getSelectionModel().getSelectedItem(), null, true, persist));
-        Button give = new Button("Dar a um jogador...", com.vttcaseiro.view.Icons.icon("send", 14));
-        javafx.scene.control.ContextMenu giveMenu = new javafx.scene.control.ContextMenu();
-        give.setOnAction(e -> {
-            javafx.scene.control.ContextMenu give2 = giveMenu;
-            give2.getItems().clear();
-            List<String> names = new ArrayList<>(networkService.getPlayerIdsByName().keySet());
-            if (names.isEmpty()) {
-                javafx.scene.control.MenuItem none = new javafx.scene.control.MenuItem("Nenhum jogador conectado");
-                none.setDisable(true);
-                give2.getItems().add(none);
-            }
-            for (String p : names) {
-                javafx.scene.control.MenuItem it = new javafx.scene.control.MenuItem(p);
-                it.setOnAction(a -> drawCard(list.getSelectionModel().getSelectedItem(), p, true, persist));
-                give2.getItems().add(it);
-            }
-            give2.show(give, javafx.geometry.Side.BOTTOM, 0, 4);
-        });
-        give.setTooltip(new Tooltip("Compra e manda só pra um jogador (sussurro)"));
-        javafx.scene.layout.TilePane actions = buttonGrid(show, secret, give);
-        Label hint = new Label("A carta comprada sai do monte até embaralhar de novo. \"Comprar\" põe a carta no "
-                + "chat (com a imagem, se tiver); \"Só pra mim\" só você vê; \"Dar a...\" manda só pro jogador.");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        VBox box = new VBox(8, sectionHeader("Baralhos", iconize(add), iconize(shuffle), iconize(remove)), list, actions, hint);
-        box.getStyleClass().add("panel-section");
-        Runnable gmOnly = () -> {
-            boolean gm = networkService.isGm();
-            box.setVisible(gm);
-            box.setManaged(gm);
-        };
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(gmOnly));
-        gmOnly.run();
-        return box;
-    }
-
-    private void addDeck(com.vttcaseiro.model.CardDeck deck, Runnable reload) {
-        List<com.vttcaseiro.model.CardDeck> all = deckStore.load();
-        all.add(deck);
-        deckStore.save(all);
-        reload.run();
-        logEntries.add(LogEntry.system("Baralho criado: " + deck.getName() + " (" + deck.getCards().size() + " cartas)."));
-    }
-
-    /** Compra a carta de cima: mostra a todos, so pro mestre, ou so pro jogador {@code to}. */
-    private void drawCard(com.vttcaseiro.model.CardDeck deck, String to, boolean secret,
-                          java.util.function.Consumer<com.vttcaseiro.model.CardDeck> persist) {
-        if (deck == null) {
-            showError("Escolha um baralho na lista.");
-            return;
-        }
-        com.vttcaseiro.model.CardDeck.Card card = deck.draw();
-        if (card == null) {
-            showError("O monte de \"" + deck.getName() + "\" acabou. Use Embaralhar.");
-            return;
-        }
-        persist.accept(deck);
-        String text = "Carta de " + deck.getName() + ": " + card.getName() + (card.getText().isBlank() ? "" : " -- " + card.getText());
-        if (to != null) {
-            if (card.getImageAssetId() != null && networkService.isConnected()) networkService.sendChatImage(card.getImageAssetId(), text, to);
-            else onChatInput("/w \"" + to + "\" " + text);
-            logEntries.add(LogEntry.system("Você deu a " + to + ": " + card.getName() + "."));
-        } else if (secret) {
-            logEntries.add(card.getImageAssetId() != null
-                    ? LogEntry.image(networkService.getPlayerName(), text + " (só você vê)", card.getImageAssetId(), networkService.getPlayerName())
-                    : LogEntry.system(text + " (só você vê)"));
-        } else if (card.getImageAssetId() != null) {
-            if (networkService.isConnected()) networkService.sendChatImage(card.getImageAssetId(), text, null);
-            else logEntries.add(LogEntry.image(networkService.getPlayerName(), text, card.getImageAssetId(), null));
-        } else {
-            announce(text);
-        }
-    }
-
-    private javafx.scene.Node buildTablesSection() {
-        ListView<String> list = new ListView<>();
-        list.setPrefHeight(130);
-        Runnable reload = () -> list.getItems().setAll(tableStore.load().stream()
-                .map(com.vttcaseiro.model.RandomTable::getName).toList());
-        reload.run();
-        CheckBox hidden = new CheckBox("Só pra mim");
-        Button roll = new Button("Rolar a escolhida", com.vttcaseiro.view.Icons.icon("dice", 14));
-        roll.getStyleClass().add("button-primary");
-        roll.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(roll, Priority.ALWAYS);
-        hidden.setMinWidth(Region.USE_PREF_SIZE);
-        roll.setOnAction(e -> {
-            String n = list.getSelectionModel().getSelectedItem();
-            if (n != null) rollRandomTable(n, hidden.isSelected());
-        });
-        list.setOnMouseClicked(e -> {
-            String n = list.getSelectionModel().getSelectedItem();
-            if (e.getClickCount() == 2 && n != null) rollRandomTable(n, hidden.isSelected());
-        });
-        Button add = new Button("Nova tabela", com.vttcaseiro.view.Icons.icon("add", 14));
-        add.setOnAction(e -> {
-            editTable(null);
-            reload.run();
-        });
-        Button edit = new Button("Editar a escolhida", com.vttcaseiro.view.Icons.icon("edit", 14));
-        edit.setOnAction(e -> {
-            String n = list.getSelectionModel().getSelectedItem();
-            if (n != null) findTable(n).ifPresent(t -> {
-                editTable(t);
-                reload.run();
-            });
-        });
-        Button remove = new Button("Apagar a escolhida", com.vttcaseiro.view.Icons.icon("trash", 14));
-        remove.setOnAction(e -> {
-            String n = list.getSelectionModel().getSelectedItem();
-            if (n == null) return;
-            List<com.vttcaseiro.model.RandomTable> all = tableStore.load();
-            all.removeIf(t -> t.getName().equals(n));
-            tableStore.save(all);
-            reload.run();
-        });
-        Label hint = new Label("Clique duplo rola. No chat: /tabela Nome. Linhas com faixa: \"1-3: goblins\". "
-                + "Dados no resultado já saem rolados (\"2d4 lobos\" vira \"2d4 [5] lobos\") e [[Outra tabela]] sorteia a outra.");
-        hint.getStyleClass().add("label-muted");
-        hint.setWrapText(true);
-        HBox rollRow = new HBox(8, roll, hidden);
-        rollRow.setAlignment(Pos.CENTER_LEFT);
-        VBox box = new VBox(8, sectionHeader("Tabelas aleatórias", iconize(add), iconize(edit), iconize(remove)), list,
-                rollRow, hint);
-        box.getStyleClass().add("panel-section");
-        Runnable gmOnly = () -> {
-            boolean gm = networkService.isGm();
-            box.setVisible(gm);
-            box.setManaged(gm);
-        };
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(gmOnly));
-        gmOnly.run();
-        return box;
-    }
-
-    private void editTable(com.vttcaseiro.model.RandomTable existing) {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle(existing == null ? "Nova tabela" : "Editar tabela");
-        dialog.setHeaderText("Uma linha por resultado (sem faixa, cada linha vale 1 no dado)");
-        dialog.initOwner(stage);
-        TextField name = new TextField(existing == null ? "" : existing.getName());
-        name.setPromptText("Encontros na floresta");
-        javafx.scene.control.TextArea entries = new javafx.scene.control.TextArea(existing == null ? "" : existing.getEntries());
-        entries.setPromptText("1-3: 2d4 lobos\n4-5: um urso-coruja\n6: um druida perdido com [[Tesouro rapido]]");
-        entries.setPrefRowCount(10);
-        VBox content = new VBox(8, new Label("Nome"), name, new Label("Resultados"), entries);
-        content.setPrefWidth(420);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
-            if (name.getText().isBlank() || entries.getText().isBlank()) return;
-            List<com.vttcaseiro.model.RandomTable> all = tableStore.load();
-            if (existing != null) all.removeIf(t -> t.getId().equals(existing.getId()));
-            all.removeIf(t -> t.getName().equalsIgnoreCase(name.getText().strip()));
-            all.add(new com.vttcaseiro.model.RandomTable(name.getText(), entries.getText()));
-            tableStore.save(all);
-        });
-    }
-
-    // ---------------- Calculadora de encontro (2024) ----------------
-
-    private void onEncounterCalculator() {
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
-        dialog.setTitle("Calculadora de encontro (regras 2024)");
-        dialog.setHeaderText("Grupo e monstros já vem do mapa; ajuste a vontade");
-        dialog.initOwner(stage);
-        List<Integer> levels = new java.util.ArrayList<>();
-        java.util.Set<String> seenSheets = new java.util.HashSet<>();
-        ObservableList<String> monsters = FXCollections.observableArrayList();
-        java.util.Map<String, Integer> monsterXp = new java.util.HashMap<>();
-        List<TokenModel> pool = mapView.getSelectedTokens().size() > 1 ? mapView.getSelectedTokens()
-                : sceneService.getScene().getTokens();
-        for (TokenModel t : sceneService.getScene().getTokens()) {
-            table.linkedSheet(t).ifPresent(s -> {
-                if (seenSheets.add(s.getId())) levels.add(s.getLevel());
-            });
-        }
-        int idx = 0;
-        for (TokenModel t : pool) {
-            if (t.getMobSheetId() == null) continue;
-            java.util.Optional<MobSheet> mob = mobService.findById(t.getMobSheetId());
-            if (mob.isEmpty()) continue;
-            String label = t.getName() + " (" + mob.get().getExperiencePoints() + " XP)#" + (idx++);
-            monsters.add(label);
-            monsterXp.put(label, mob.get().getExperiencePoints());
-        }
-        TextField party = new TextField(levels.stream().map(String::valueOf).reduce((a, b) -> a + ", " + b).orElse("3, 3, 3, 3"));
-        party.setPromptText("níveis separados por virgula: 3, 3, 4, 3");
-        ListView<String> monsterList = new ListView<>(monsters);
-        monsterList.setPrefHeight(140);
-        monsterList.setCellFactory(lv -> new ListCell<>() {
-            @Override protected void updateItem(String s, boolean empty) {
-                super.updateItem(s, empty);
-                setText(empty || s == null ? null : s.substring(0, s.lastIndexOf('#')));
-            }
-        });
-        ComboBox<String> bestiary = new ComboBox<>(FXCollections.observableArrayList(mobService.list()));
-        bestiary.setEditable(false);
-        javafx.util.Callback<ListView<String>, ListCell<String>> mobCells = lv -> new ListCell<>() {
-            @Override protected void updateItem(String f, boolean empty) {
-                super.updateItem(f, empty);
-                setText(empty || f == null ? null : mobLabel(f));
-            }
-        };
-        bestiary.setCellFactory(mobCells);
-        bestiary.setButtonCell(mobCells.call(null));
-        bestiary.setPromptText("Monstro do bestiário");
-        javafx.scene.control.Spinner<Integer> count = new javafx.scene.control.Spinner<>(1, 30, 1);
-        count.setPrefWidth(70);
-        Label result = new Label();
-        result.setWrapText(true);
-        result.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -c-accent-text;");
-        Runnable recalc = () -> {
-            List<Integer> lv = new java.util.ArrayList<>();
-            for (String p : party.getText().split("[,;\\s]+")) {
-                try {
-                    if (!p.isBlank()) lv.add(Integer.parseInt(p.strip()));
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            List<Integer> xp = new java.util.ArrayList<>();
-            for (String m : monsters) xp.add(monsterXp.getOrDefault(m, 0));
-            result.setText(com.vttcaseiro.service.EncounterCalculator.evaluate(lv, xp).summary());
-        };
-        Button addMob = new Button("Adicionar");
-        addMob.setOnAction(e -> {
-            String name = bestiary.getValue();
-            if (name == null) return;
-            try {
-                MobSheet mob = mobService.open(name);
-                for (int i = 0; i < count.getValue(); i++) {
-                    String label = mob.getName() + " (" + mob.getExperiencePoints() + " XP)#" + System.nanoTime() + i;
-                    monsters.add(label);
-                    monsterXp.put(label, mob.getExperiencePoints());
-                }
-                recalc.run();
-            } catch (IOException ex) {
-                showError("Não foi possível abrir o monstro: " + ex.getMessage());
-            }
-        });
-        Button removeMob = new Button("Tirar selecionado");
-        removeMob.setOnAction(e -> {
-            String sel = monsterList.getSelectionModel().getSelectedItem();
-            if (sel != null) {
-                monsters.remove(sel);
-                recalc.run();
-            }
-        });
-        party.textProperty().addListener((o, a, b) -> recalc.run());
-        recalc.run();
-        VBox content = new VBox(8, new Label("Níveis do grupo"), party,
-                new Label(pool == sceneService.getScene().getTokens() ? "Monstros (do mapa)" : "Monstros (selecionados)"),
-                monsterList, new HBox(6, bestiary, count, addMob, removeMob), result,
-                new Label("Baixa: desafio leve | Moderada: gasta recursos | Alta: perigoso, pode derrubar alguém."));
-        content.setPrefWidth(560);
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
-        dialog.showAndWait();
     }
 
     // ---------------- Atalhos de teclado ----------------
@@ -16221,7 +10932,7 @@ public class Main extends Application {
         }
     }
 
-    private void showError(String message) {
+    void showError(String message) {
         ErrorLog.problem(message); // o que apareceu na tela tambem fica no registro
         Alert alert = new Alert(Alert.AlertType.ERROR, message);
         alert.setHeaderText(null);

@@ -238,11 +238,11 @@ class UiSmokeTest {
                 // Macro: cria, aparece na linha do chat e roda.
                 com.vttcaseiro.library.MacroStore macros = (com.vttcaseiro.library.MacroStore) field(main, "macroStore");
                 macros.save(List.of(new com.vttcaseiro.library.MacroStore.Macro("Furtivo", "/r 1d20+7")));
-                call(main, "refreshMacroRow", new Class<?>[]{});
+                call(main.journalUi, "refreshMacroRow", new Class<?>[]{});
                 javafx.scene.layout.FlowPane macroRow = (javafx.scene.layout.FlowPane) field(main, "macroRow");
                 assertTrue(macroRow.getChildren().stream().anyMatch(n -> n instanceof javafx.scene.control.Button b
                         && "Furtivo".equals(b.getText())), "botao da macro aparece");
-                call(main, "runMacro", new Class<?>[]{com.vttcaseiro.library.MacroStore.Macro.class}, macros.load().get(0));
+                call(main.journalUi, "runMacro", new Class<?>[]{com.vttcaseiro.library.MacroStore.Macro.class}, macros.load().get(0));
 
                 // Alvos: mira no goblin, ataque acerta, o dano da ficha cai nele sozinho.
                 map.toggleTarget(goblin);
@@ -273,15 +273,15 @@ class UiSmokeTest {
                 com.vttcaseiro.library.HandoutStore journal =
                         (com.vttcaseiro.library.HandoutStore) field(main, "handoutStore");
                 journal.save(List.of(new com.vttcaseiro.model.Handout("Carta do Barao", "Venham sozinhos.")));
-                call(main, "refreshJournal", new Class<?>[]{});
+                call(main.journalUi, "refreshJournal", new Class<?>[]{});
                 @SuppressWarnings("unchecked")
                 javafx.collections.ObservableList<com.vttcaseiro.model.Handout> entries =
                         (javafx.collections.ObservableList<com.vttcaseiro.model.Handout>) field(main, "journalItems");
                 assertEquals(1, entries.size());
-                call(main, "setHandoutRevealed", new Class<?>[]{com.vttcaseiro.model.Handout.class, boolean.class},
+                call(main.journalUi, "setHandoutRevealed", new Class<?>[]{com.vttcaseiro.model.Handout.class, boolean.class},
                         entries.get(0), true);
                 assertTrue(journal.load().get(0).isRevealed());
-                call(main, "showHandout", new Class<?>[]{com.vttcaseiro.model.Handout.class}, entries.get(0));
+                call(main.journalUi, "showHandout", new Class<?>[]{com.vttcaseiro.model.Handout.class}, entries.get(0));
 
                 // Paredes e visao: mestre desenha, liga a visao, a previa mostra a mascara.
                 table.addWall(new com.vttcaseiro.model.Wall(0, 300, 700, 300, false));

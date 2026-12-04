@@ -114,13 +114,13 @@ class OnlineTableUiTest {
 
     @SuppressWarnings("unchecked")
     private static <T> T field(Object o, String name) throws Exception {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return (T) f.get(o);
     }
 
     private static Object call(Object o, String name, Class<?>[] types, Object... args) throws Exception {
-        Method m = Main.class.getDeclaredMethod(name, types);
+        Method m = o.getClass().getDeclaredMethod(name, types);
         m.setAccessible(true);
         return m.invoke(o, args);
     }
@@ -245,7 +245,7 @@ class OnlineTableUiTest {
                 s.setWalls(new java.util.ArrayList<>(List.of(new Wall(700, 0, 700, 350, false))));
                 s.getPins().add(new MapPin(1050, 350, "Farol", "info"));
                 scenes.replaceScene(s);
-                call(main, "onHost", new Class[]{String.class, String.class, String.class, String.class}, "Mestre",
+                call(main.network, "onHost", new Class[]{String.class, String.class, String.class, String.class}, "Mestre",
                         String.valueOf(freePort()), "", "");
                 return null;
             });
@@ -268,7 +268,7 @@ class OnlineTableUiTest {
 
             // grupo: o mestre escolhe, todos recebem (com as fichas)
             fx(() -> {
-                main.setPartyMembers(Set.of(lyra.getId(), mine.getId()));
+                main.partyUi.setPartyMembers(Set.of(lyra.getId(), mine.getId()));
                 return null;
             });
             waitFor(() -> ana.party != null && ana.party.getCharacterIds().size() == 2, "o grupo chega na Ana");
@@ -374,7 +374,7 @@ class OnlineTableUiTest {
                 return "Conectar".equals(button.getText());
             }), "o botão volta a \"Conectar\"");
             fx(() -> {
-                call(main, "onHost", new Class[]{String.class, String.class, String.class, String.class}, "Mestre",
+                call(main.network, "onHost", new Class[]{String.class, String.class, String.class, String.class}, "Mestre",
                         String.valueOf(freePort()), "", "");
                 return null;
             });
@@ -430,7 +430,7 @@ class OnlineTableUiTest {
                 return s;
             });
             fx(() -> {
-                call(main, "onConnect", new Class[]{String.class, String.class, String.class, String.class, boolean.class, String.class},
+                call(main.network, "onConnect", new Class[]{String.class, String.class, String.class, String.class, boolean.class, String.class},
                         "Ana", "localhost", String.valueOf(server.getPort()), "", false, "");
                 return null;
             });

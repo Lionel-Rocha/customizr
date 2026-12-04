@@ -66,7 +66,7 @@ class ActionBarUiTest {
     }
 
     private static Object field(Object o, String name) throws ReflectiveOperationException {
-        Field f = Main.class.getDeclaredField(name);
+        Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
     }

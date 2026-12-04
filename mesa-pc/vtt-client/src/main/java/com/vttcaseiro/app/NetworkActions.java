@@ -1,0 +1,557 @@
+package com.vttcaseiro.app;
+
+import com.vttcaseiro.view.MesaSelectorView;
+import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Rede da mesa: playit/ponte, convite, backups automaticos, exportar a mesa, hospedar e entrar numa mesa online.
+ * Separado do Main pra ele ficar menor; o resto da tela e acessado por {@code ui}.
+ */
+final class NetworkActions {
+    private final Main ui;
+
+    NetworkActions(Main ui) {
+        this.ui = ui;
+        super();
+    }
+
+    // ==================================================================
+    // Acoes - rede
+    // ==================================================================
+
+    /** IPs desta maquina na rede (IPv4, sem loopback) pra montar o link do navegador. */
+    static List<String> localIpv4Addresses() {
+        List<String> out = new java.util.ArrayList<>();
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InetAddress addr : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (addr instanceof java.net.Inet4Address && !addr.isLoopbackAddress()) out.add(addr.getHostAddress());
+                }
+            }
+        } catch (java.net.SocketException ignored) {
+            // sem lista de interfaces: cai no localhost
+        }
+        return out;
+    }
+
+    public static final String PLAYIT_DOWNLOAD = "https://playit.gg/download";
+
+    /**
+     * Passo a passo do playit.gg: um tunel que roda no PC do mestre e da um endereco publico pra mesa, sem abrir
+     * porta no roteador e sem servidor de ponte. O mestre cola aqui o endereco que o playit mostrou; o programa testa
+     * e mostra o que passar pros jogadores.
+     */
+    javafx.scene.Node buildPlayitSection() {
+        Label steps = new Label("""
+                1. Baixe e abra o playit.gg (programa grátis; crie a conta quando ele pedir).
+                2. No site do playit: "Add Tunnel" > tipo "TCP" > porta local 55055 (a de "Hospedar aqui").
+                3. Clique em "Hospedar aqui" (de preferência com senha da mesa).
+                4. Cole abaixo o endereço que o playit mostrou pro túnel (ex.: algo.ply.gg:12345).
+                O playit precisa ficar aberto enquanto vocês jogam.""");
+        steps.setWrapText(true);
+        Button download = new Button("Baixar o playit.gg", com.vttcaseiro.view.Icons.icon("download", 14));
+        download.setOnAction(e -> ui.getHostServices().showDocument(PLAYIT_DOWNLOAD));
+        TextField address = new TextField(AppSettings.getString("playit.endereco", ""));
+        address.setPromptText("endereço do túnel, ex.: algo.ply.gg:12345");
+        HBox.setHgrow(address, Priority.ALWAYS);
+        Button test = new Button("Testar e mostrar pros jogadores");
+        test.setMinWidth(Region.USE_PREF_SIZE);
+        Label result = new Label();
+        result.setWrapText(true);
+        result.setVisible(false);
+        result.setManaged(false);
+        Button copy = new Button("Copiar endereço");
+        copy.setVisible(false);
+        copy.setManaged(false);
+        test.setOnAction(e -> {
+            String[] hp = com.vttcaseiro.view.MesaSelectorView.splitHostPort(address.getText());
+            if (hp == null) {
+                ui.showError("Cole o endereço completo que o playit mostrou, com a porta no fim (ex.: algo.ply.gg:12345).");
+                return;
+            }
+            if (!ui.networkService.isConnected() || !ui.networkService.isGm()) {
+                ui.showError("Clique em \"Hospedar aqui\" primeiro: o túnel do playit leva os jogadores até a mesa hospedada.");
+                return;
+            }
+            AppSettings.setString("playit.endereco", hp[0] + ":" + hp[1]);
+            test.setDisable(true);
+            result.setText("Testando o túnel...");
+            result.setStyle("");
+            result.setVisible(true);
+            result.setManaged(true);
+            Thread t = new Thread(() -> {
+                String problem = testTunnel(hp[0], Integer.parseInt(hp[1]));
+                Platform.runLater(() -> {
+                    test.setDisable(false);
+                    String forPlayers = "Jogadores: \"Entrar numa mesa online\" > endereço " + hp[0] + ", porta " + hp[1]
+                            + (ui.networkService.isTls() ? " (e marcar \"Mesa criptografada\")" : "") + " e a senha da mesa.";
+                    if (problem == null) {
+                        result.setText("Túnel funcionando! " + forPlayers);
+                        result.setStyle("-fx-text-fill: #8FE0AE;");
+                        ui.logEntries.add(LogEntry.system("playit.gg: túnel funcionando em " + hp[0] + ":" + hp[1] + "."));
+                    } else {
+                        result.setText(problem + "\n(Se o playit já mostra o túnel como ativo, pode tentar mesmo assim. "
+                                + forPlayers + ")");
+                        result.setStyle("-fx-text-fill: -c-danger;");
+                    }
+                    copy.setVisible(true);
+                    copy.setManaged(true);
+                });
+            }, "testar-playit");
+            t.setDaemon(true);
+            t.start();
+        });
+        copy.setOnAction(e -> {
+            String[] hp = com.vttcaseiro.view.MesaSelectorView.splitHostPort(address.getText());
+            if (hp == null) return;
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(hp[0] + ":" + hp[1]);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+            ui.logEntries.add(LogEntry.system("Endereço copiado: " + hp[0] + ":" + hp[1] + " (o jogador pode colar tudo no campo Endereço)."));
+        });
+        HBox row = new HBox(6, address, test);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label safety = new Label("Pelo túnel, qualquer pessoa com o endereço chega na tela de senha: use senha da mesa.");
+        safety.getStyleClass().add("label-muted");
+        safety.setWrapText(true);
+        VBox body = new VBox(8, steps, download, row, result, copy, safety);
+        body.setVisible(false);
+        body.setManaged(false);
+        Label toggle = new Label("▸  Jogar pela internet com playit.gg (sem abrir porta)");
+        toggle.getStyleClass().add("hint-toggle");
+        toggle.setCursor(javafx.scene.Cursor.HAND);
+        toggle.setOnMouseClicked(e -> {
+            boolean show = !body.isVisible();
+            body.setVisible(show);
+            body.setManaged(show);
+            toggle.setText((show ? "▾" : "▸") + "  Jogar pela internet com playit.gg (sem abrir porta)");
+        });
+        return new VBox(8, toggle, body);
+    }
+
+    /**
+     * Abre uma conexao pelo endereco publico do tunel e confere se quem atende e a mesa (o servidor manda o desafio
+     * de senha logo que alguem conecta). Devolve null se deu certo, ou o problema explicado.
+     */
+    static String testTunnel(String host, int port) {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress(host, port), 8000);
+            s.setSoTimeout(6000);
+            java.io.InputStream in = s.getInputStream();
+            byte[] buf = new byte[256];
+            int n = in.read(buf);
+            if (n <= 0) return "O túnel conectou, mas a mesa não respondeu. O playit está apontando pra porta 55055?";
+            String first = new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+            if (first.contains("\"type\"")) return null; // mensagem do servidor da mesa
+            return "Alguém respondeu nesse endereço, mas não parece a mesa (com TLS ligado isso é normal).";
+        } catch (java.net.UnknownHostException ex) {
+            return "Endereço não encontrado: " + host + ". Confira se copiou certo do playit.";
+        } catch (java.net.SocketTimeoutException ex) {
+            return "O túnel não respondeu a tempo. O playit está aberto e com o túnel ativo?";
+        } catch (java.io.IOException ex) {
+            return "Não deu pra conectar pelo túnel (" + ex.getMessage() + "). O playit está aberto e o túnel aponta "
+                    + "pra porta 55055?";
+        }
+    }
+
+    /** O que copiar pros jogadores enquanto a mesa esta na ponte (null = nao esta). */
+    String relayInvite;
+    /** Cada pedido de abrir na ponte ganha um numero: a resposta de um pedido antigo nao mexe na tela. */
+    private int relayRequest;
+
+    /**
+     * Abre a mesa hospedada aqui numa ponte (codigo fixo por mesa, guardado em ponte.properties), sem travar a tela.
+     * {@code automatic}: foi o programa que pediu ao abrir a mesa, entao um erro vira aviso no chat (nao uma janela) e
+     * uma falha passageira continua tentando.
+     */
+    void onOpenRelay(String address, String key, boolean automatic, Label info, Button copyInvite) {
+        if (ui.networkService.getHostPort() <= 0) {
+            ui.showError("Hospede a mesa primeiro (botão \"Hospedar aqui\").");
+            return;
+        }
+        Optional<com.vttcaseiro.relay.RelayInvite.Address> parsed = com.vttcaseiro.relay.RelayInvite.Address.parse(address);
+        if (parsed.isEmpty()) {
+            ui.showError("Digite o endereço da ponte (ex.: meuservidor.com ou meuservidor.com:55070).");
+            return;
+        }
+        com.vttcaseiro.relay.RelayInvite.Address where = parsed.get();
+        String code, secret;
+        try {
+            java.util.Properties p = new java.util.Properties();
+            java.nio.file.Path file = ui.mesaRepository.getRoot().resolve("ponte.properties");
+            if (java.nio.file.Files.exists(file)) {
+                try (var r = java.nio.file.Files.newBufferedReader(file)) { p.load(r); }
+            }
+            if (p.getProperty("codigo") == null || p.getProperty("segredo") == null) {
+                p.setProperty("codigo", com.vttcaseiro.relay.RelayHostLink.newCode());
+                p.setProperty("segredo", com.vttcaseiro.relay.RelayHostLink.newSecret());
+                java.io.StringWriter text = new java.io.StringWriter();
+                p.store(text, "Customizr - código desta mesa na ponte");
+                com.vttcaseiro.library.AtomicFiles.writeString(file, text.toString());
+            }
+            code = p.getProperty("codigo");
+            secret = p.getProperty("segredo");
+        } catch (IOException | IllegalArgumentException ex) {
+            ui.showError("Não deu pra ler ou gravar o código desta mesa (ponte.properties): " + ex.getMessage());
+            return;
+        }
+        int request = ++relayRequest;
+        relayInvite = null;
+        ui.initiative.showNode(copyInvite, false);
+        info.setText("Entrando na ponte " + where + "...");
+        ui.initiative.showNode(info, true);
+        Thread t = new Thread(() -> {
+            boolean ready = false;
+            Exception problem = null;
+            try {
+                ready = ui.networkService.openRelay(where.host(), where.port(), code, secret, key, automatic,
+                        msg -> Platform.runLater(() -> {
+                            if (ui.networkService.getHostPort() > 0) ui.logEntries.add(LogEntry.system(msg));
+                            // entrou depois de tentar, caiu ou voltou: o convite continua o mesmo
+                            if (request == relayRequest && ui.networkService.getRelayCode() != null) {
+                                info.setText(msg + "\n" + inviteText(new com.vttcaseiro.relay.RelayInvite(code, where)));
+                            }
+                        }));
+            } catch (IOException | RuntimeException ex) {
+                problem = ex;
+            }
+            boolean open = ready;
+            Exception failed = problem;
+            Platform.runLater(() -> {
+                if (request != relayRequest || ui.networkService.getHostPort() <= 0) return;
+                if (failed != null) {
+                    ui.initiative.showNode(info, false);
+                    ErrorLog.problem("Ponte " + where + ": " + failed.getMessage());
+                    String text = relayErrorText(where.host(), where.port(), failed);
+                    if (automatic) {
+                        ui.logEntries.add(LogEntry.error(text + "\nA mesa continua aberta; só não está na ponte."));
+                    } else {
+                        ui.showError(text);
+                    }
+                    return;
+                }
+                com.vttcaseiro.relay.RelayInvite invite = new com.vttcaseiro.relay.RelayInvite(code, where);
+                relayInvite = invite.text(RelaySettings.builtIn().orElse(null));
+                info.setText((open ? "Mesa na ponte!" : "Tentando entrar na ponte...") + "\n" + inviteText(invite));
+                ui.initiative.showNode(copyInvite, true);
+            });
+        }, "ponte-abre");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String inviteText(com.vttcaseiro.relay.RelayInvite invite) {
+        return "Convite pros jogadores: " + invite.text(RelaySettings.builtIn().orElse(null))
+                + "\nPelo navegador: http://" + invite.address().host() + ":" + invite.address().port() + "/?mesa=" + invite.code();
+    }
+
+    /** Erro da ponte explicado (o "Connection refused" sozinho nao dizia o que fazer). */
+    static String relayErrorText(String host, int port, Exception ex) {
+        String where = host + ":" + port;
+        if (ex instanceof com.vttcaseiro.relay.RelayHostLink.RefusedException && ex.getMessage().contains("chave")) {
+            return "A ponte " + where + " não aceitou: " + ex.getMessage() + ".\n\nConfira a \"Chave da ponte\" em "
+                    + "\"Senhas, criptografia e ponte\". Quem cuida da ponte passa essa chave pros mestres.";
+        }
+        boolean local = host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.equals("::1");
+        if (ex instanceof java.net.ConnectException) {
+            return "Não tem ponte rodando em " + where + " (a conexão foi recusada).\n\n"
+                    + "A ponte é um programa separado (pasta Customizr-Ponte) que precisa estar ligado num servidor "
+                    + "com porta aberta pra internet — um VPS, por exemplo. Veja o LEIA-ME.md dessa pasta."
+                    + (local ? "\n\nVocê digitou este próprio computador: aí a ponte teria que estar rodando aqui "
+                    + "(rodar-ponte.cmd), e mesmo assim os jogadores de fora não alcançam sem porta aberta." : "")
+                    + "\n\nSem servidor? Dá pra jogar sem ponte: \"Hospedar aqui\" e passar seu IP e porta "
+                    + "(precisa liberar a porta 55055 no roteador) ou usar Tailscale/ZeroTier.";
+        }
+        if (ex instanceof java.net.SocketTimeoutException || ex instanceof java.net.NoRouteToHostException) {
+            return "A ponte em " + where + " não respondeu. Confira o endereço e se a porta " + port
+                    + " está liberada no firewall do servidor.";
+        }
+        if (ex instanceof java.net.UnknownHostException) {
+            return "Endereço da ponte não encontrado: " + host + ". Confira se digitou certo.";
+        }
+        return "Não foi possível abrir na ponte (" + where + "): " + ex.getMessage();
+    }
+
+    static int autoBackupMinutes() {
+        return (int) Math.round(AppSettings.getDouble("autoBackupMinutes", 10));
+    }
+
+    void restartAutoBackupTimer() {
+        if (ui.autoBackupTimer != null) ui.autoBackupTimer.stop();
+        int minutes = autoBackupMinutes();
+        if (minutes <= 0) {
+            ui.autoBackupTimer = null;
+            if (ui.backupStatus != null) ui.backupStatus.setText("Backup automático desligado. " + lastBackupText());
+            return;
+        }
+        ui.autoBackupTimer = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                javafx.util.Duration.minutes(minutes), e -> runBackup("auto", false)));
+        ui.autoBackupTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        ui.autoBackupTimer.play();
+    }
+
+    String lastBackupText() {
+        List<com.vttcaseiro.library.AutoBackup.Entry> all = com.vttcaseiro.library.AutoBackup.list(ui.mesaRepository.getRoot());
+        if (all.isEmpty()) return "Nenhum backup ainda.";
+        return "Último backup: " + describeBackup(all.get(0)) + " (" + all.size() + " guardados).";
+    }
+
+    private static String describeBackup(com.vttcaseiro.library.AutoBackup.Entry e) {
+        String kind = switch (e.kind()) {
+            case "abertura" -> "ao abrir a mesa";
+            case "manual" -> "feito na mão";
+            case "antes" -> "antes de restaurar";
+            default -> "automático";
+        };
+        return e.when().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")) + ", " + kind
+                + ", " + Math.max(1, e.sizeBytes() / 1024) + " KB";
+    }
+
+    /** Grava o que esta pendente e faz o zip numa thread separada (o jogo nao trava). */
+    void runBackup(String kind, boolean force) {
+        ui.flushSceneAutosave();
+        Path root = ui.mesaRepository.getRoot();
+        ui.backupExecutor.submit(() -> {
+            try {
+                Optional<com.vttcaseiro.library.AutoBackup.Entry> made = com.vttcaseiro.library.AutoBackup.create(root, kind, force);
+                String mirrorDir = AppSettings.getString("backupMirrorDir", "");
+                if (made.isPresent() && !mirrorDir.isBlank()) {
+                    try {
+                        com.vttcaseiro.library.AutoBackup.mirror(made.get(), root, Path.of(mirrorDir), ui.mesaService.getName());
+                    } catch (IOException | RuntimeException ex) {
+                        Platform.runLater(() -> ui.logEntries.add(LogEntry.error("Backup feito, mas a cópia pra " + mirrorDir
+                                + " falhou: " + ex.getMessage())));
+                    }
+                }
+                Platform.runLater(() -> {
+                    if (ui.backupStatus != null) ui.backupStatus.setText(lastBackupText());
+                    if (force) ui.logEntries.add(LogEntry.system(made.map(m -> "Backup feito: " + describeBackup(m))
+                            .orElse("Nada pra copiar ainda.")));
+                });
+            } catch (IOException | RuntimeException ex) {
+                Platform.runLater(() -> ui.logEntries.add(LogEntry.error("Backup automático falhou: " + ex.getMessage())));
+            }
+        });
+    }
+
+    /** Lista os backups; o escolhido vira uma mesa nova (a atual fica como esta). */
+    void onRestoreBackup() {
+        Path root = ui.mesaRepository.getRoot();
+        List<com.vttcaseiro.library.AutoBackup.Entry> all = com.vttcaseiro.library.AutoBackup.list(root);
+        if (all.isEmpty()) {
+            ui.showError("Esta mesa ainda não tem backups. Use \"Fazer backup agora\" ou espere o automático.");
+            return;
+        }
+        ListView<com.vttcaseiro.library.AutoBackup.Entry> list = new ListView<>(FXCollections.observableArrayList(all));
+        list.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(com.vttcaseiro.library.AutoBackup.Entry e, boolean empty) {
+                super.updateItem(e, empty);
+                setText(empty || e == null ? null : describeBackup(e));
+            }
+        });
+        list.getSelectionModel().selectFirst();
+        list.setPrefSize(380, 300);
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM HH'h'mm"));
+        TextField name = new TextField(ui.mesaService.getName() + " (restaurada " + stamp + ")");
+        Label hint = new Label("A cópia vira uma mesa nova com esse nome (a atual não muda). Imagens e sons vêm da mesa atual.");
+        hint.setWrapText(true);
+        hint.getStyleClass().add("label-muted");
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(ui.stage);
+        dialog.setTitle("Restaurar backup");
+        dialog.setHeaderText("Escolha de quando");
+        dialog.getDialogPane().setContent(new VBox(8, list, new Label("Nome da mesa restaurada"), name, hint));
+        javafx.scene.control.ButtonType restore = new javafx.scene.control.ButtonType("Restaurar",
+                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        javafx.scene.control.ButtonType folder = new javafx.scene.control.ButtonType("Abrir pasta",
+                javafx.scene.control.ButtonBar.ButtonData.LEFT);
+        dialog.getDialogPane().getButtonTypes().addAll(restore, folder, javafx.scene.control.ButtonType.CANCEL);
+        Optional<javafx.scene.control.ButtonType> answer = dialog.showAndWait();
+        if (answer.isEmpty()) return;
+        if (answer.get() == folder) {
+            try {
+                java.awt.Desktop.getDesktop().open(com.vttcaseiro.library.AutoBackup.dir(root).toFile());
+            } catch (IOException | RuntimeException ex) {
+                ui.showError("Não deu pra abrir a pasta: " + com.vttcaseiro.library.AutoBackup.dir(root));
+            }
+            return;
+        }
+        if (answer.get() != restore || list.getSelectionModel().getSelectedItem() == null) return;
+        try {
+            Path made = com.vttcaseiro.library.AutoBackup.restoreAsNewMesa(list.getSelectionModel().getSelectedItem().file(),
+                    root, root.getParent(), name.getText());
+            Alert done = new Alert(Alert.AlertType.INFORMATION, "Pronto: a mesa \"" + made.getFileName()
+                    + "\" foi criada com a cópia.\n\nPra usar, feche e abra o Customizr e escolha ela na lista de mesas.");
+            done.setHeaderText("Backup restaurado");
+            done.initOwner(ui.stage);
+            done.showAndWait();
+        } catch (IOException ex) {
+            ui.showError("Não deu pra restaurar: " + ex.getMessage());
+        }
+    }
+
+    /** Exporta a mesa inteira num .zip (salva a cena aberta antes). */
+    void onExportMesa() {
+        ui.flushSceneAutosave();
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Salvar backup da mesa");
+        chooser.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(ui.mesaService.getName()) + "-"
+                + java.time.LocalDate.now() + ".zip");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Backup (.zip)", "*.zip"));
+        java.io.File f = chooser.showSaveDialog(ui.stage);
+        if (f == null) return;
+        try {
+            int n = com.vttcaseiro.library.MesaBackup.export(ui.mesaRepository.getRoot(), f.toPath());
+            ui.logEntries.add(LogEntry.system("Backup salvo: " + f.getName() + " (" + n + " arquivos)."));
+        } catch (IOException ex) {
+            ui.showError("Não foi possível exportar: " + ex.getMessage());
+        }
+    }
+
+    /** Pergunta se confia no codigo da mesa (primeira vez) ou avisa que MUDOU. */
+    private boolean confirmTableCode(String hostPort, String fingerprint, String previous) {
+        Alert ask = new Alert(previous == null ? Alert.AlertType.CONFIRMATION : Alert.AlertType.WARNING,
+                "", javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);
+        ask.initOwner(ui.stage);
+        ask.setTitle("Código da mesa");
+        ask.setHeaderText(previous == null ? "Primeira vez nesta mesa (" + hostPort + ")"
+                : "ATENÇÃO: o código desta mesa MUDOU desde a última vez");
+        ask.setContentText((previous == null
+                ? "Confira com o mestre: o código dele tem que ser\n\n    "
+                : "Se o mestre não gerou um certificado novo, pode ser alguém no meio do caminho.\n\nCódigo novo:\n\n    ")
+                + com.vttcaseiro.net.TlsSupport.shortCode(fingerprint) + "\n\nConfiar e conectar?");
+        return ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.YES).isPresent();
+    }
+
+    void onHost(String name, String portText, String tablePassword, String masterPassword) {
+        onHost(name, portText, tablePassword, masterPassword, false);
+    }
+
+    void onHost(String name, String portText, String tablePassword, String masterPassword, boolean tls) {
+        int port;
+        try {
+            port = Integer.parseInt(portText.trim());
+        } catch (NumberFormatException ex) {
+            ui.showError("Porta inválida: " + portText);
+            return;
+        }
+        String resolvedName = name.isBlank() ? "Mestre" : name.trim();
+        Main.AppGameListener listener = ui.new AppGameListener(false);
+        try {
+            ui.imageAssetService.migrateInlineImages(ui.sceneService.getScene());
+            ui.networkService.host(port, ui.sceneService.getScene(), resolvedName,
+                    ui.mesaRepository.getImageAssetStore(), ui.blankToNull(tablePassword),
+                    ui.blankToNull(masterPassword), tls, listener);
+            ui.tableListener = listener;
+            ui.logEntries.add(LogEntry.system("Servidor aberto." + (tls ? " Criptografado (TLS), código da mesa: "
+                    + com.vttcaseiro.net.TlsSupport.shortCode(ui.networkService.getHostFingerprint()) : "")));
+        } catch (IllegalStateException | IOException ex) {
+            ui.showError("Não foi possível abrir o servidor: " + ex.getMessage());
+        }
+    }
+
+    void onConnect(String name, String host, String portText, String tablePassword,
+            boolean asGm, String masterPassword) {
+        onConnect(name, host, portText, tablePassword, asGm, masterPassword, false);
+    }
+
+    void onConnect(String name, String host, String portText, String tablePassword,
+            boolean asGm, String masterPassword, boolean tls) {
+        int port;
+        try {
+            port = Integer.parseInt(portText.trim());
+        } catch (NumberFormatException ex) {
+            ui.showError("Porta inválida: " + portText);
+            return;
+        }
+        String resolvedName = name.isBlank() ? "Jogador" : name.trim();
+        if (connecting) {
+            ui.showError("Já estou tentando conectar; espere um pouco.");
+            return;
+        }
+        connecting = true;
+        int attempt = ++connectAttempt;
+        Main.AppGameListener listener = ui.new AppGameListener(true);
+        ui.tableListener = listener;
+        ui.refreshConnectionButton();
+        ui.logEntries.add(LogEntry.system("Conectando em " + host.trim() + ":" + port + "..."));
+        // Fora da thread da tela: endereco errado, firewall ou espera da ponte nao congelam mais o programa.
+        Thread t = new Thread(() -> {
+            Exception error = null;
+            try {
+                ui.networkService.connect(host.trim(), port, resolvedName,
+                        ui.mesaRepository.getImageAssetStore(), asGm, ui.blankToNull(tablePassword),
+                        asGm ? ui.blankToNull(masterPassword) : null, tls, this::confirmTableCodeFromAnyThread,
+                        listener);
+            } catch (IOException | RuntimeException ex) {
+                error = ex;
+                if (attempt == connectAttempt) ErrorLog.problem("Não conectou em " + host.trim() + ":" + port, ex);
+            }
+            String failure = error == null ? null : error instanceof IOException || error instanceof IllegalStateException
+                    ? error.getMessage() : "erro inesperado: " + error;
+            boolean failed = error != null;
+            Platform.runLater(() -> {
+                if (attempt != connectAttempt) return; // cancelada
+                connecting = false;
+                ui.refreshConnectionButton();
+                if (failed) {
+                    if (!ui.networkService.isConnected() && ui.tableListener == listener) ui.backHome();
+                    ui.showError("Não foi possível conectar: " + failure);
+                    return;
+                }
+                ui.logEntries.add(LogEntry.system("Conectado ao servidor."));
+                if (ui.networkService.getConnectedRelayCode() != null) { // da proxima vez, so o codigo basta
+                    com.vttcaseiro.relay.RelayInvite.Address.parse(host.trim() + ":" + port)
+                            .ifPresent(RelaySettings::rememberJoined);
+                }
+                if (ui.networkService.isSpectator()) {
+                    ui.logEntries.add(LogEntry.system("Você entrou como espectador: vê o que os jogadores veem e conversa "
+                            + "no chat, mas não mexe em tokens, fichas nem no mapa."));
+                }
+            });
+        }, "conectar-mesa");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    volatile boolean connecting;
+    volatile int connectAttempt;
+
+    /** A pergunta do codigo da mesa (TLS) e uma janela: roda na thread da tela e a conexao espera a resposta. */
+    private boolean confirmTableCodeFromAnyThread(String hostPort, String fingerprint, String previous) {
+        if (Platform.isFxApplicationThread()) return confirmTableCode(hostPort, fingerprint, previous);
+        java.util.concurrent.FutureTask<Boolean> ask = new java.util.concurrent.FutureTask<>(
+                () -> confirmTableCode(hostPort, fingerprint, previous));
+        Platform.runLater(ask);
+        try {
+            return ask.get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.util.concurrent.ExecutionException ex) {
+            return false;
+        }
+    }
+
+}

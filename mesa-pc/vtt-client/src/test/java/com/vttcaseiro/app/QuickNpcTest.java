@@ -13,7 +13,7 @@ class QuickNpcTest {
 
     @Test
     void npcRapidoComAtaqueQueOMapaEntende() {
-        MobSheet npc = Main.buildQuickNpc("Taverneiro Bram", "12", "11", "14", "Porrete", "3", "1d6+1 contundente",
+        MobSheet npc = QuickNpc.buildQuickNpc("Taverneiro Bram", "12", "11", "14", "Porrete", "3", "1d6+1 contundente",
                 "Deve dinheiro ao Barao", "abc.png");
         assertEquals("Taverneiro Bram", npc.getName());
         assertEquals(12, npc.getArmorClass());
@@ -28,7 +28,7 @@ class QuickNpcTest {
         assertEquals(2, token.getInitiativeBonus(), "DES 14");
         assertEquals("abc.png", token.getImageAssetId());
 
-        MobSheet blank = Main.buildQuickNpc("", "x", "", "", "", "", "", "", null);
+        MobSheet blank = QuickNpc.buildQuickNpc("", "x", "", "", "", "", "", "", null);
         assertEquals("NPC", blank.getName());
         assertEquals(10, blank.getArmorClass());
         assertTrue(blank.getActions().isEmpty());
