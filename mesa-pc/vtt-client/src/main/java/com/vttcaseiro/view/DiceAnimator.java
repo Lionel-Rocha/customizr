@@ -51,7 +51,7 @@ public class DiceAnimator extends HBox {
         public static final Look DEFAULT = new Look(true, "#7A1F1F", 80);
     }
 
-    private static final Pattern GROUP = Pattern.compile("(\\d*)d(\\d+)(?:k[hl]\\d+)?\\s*\\[([^\\]]*)\\]");
+    private static final Pattern GROUP = Pattern.compile("(\\d*)d(\\d{1,6})(?:k[hl]\\d+)?\\s*\\[([^\\]]*)\\]");
     private static final int MAX_DICE = 8;
 
     private Look look = Look.DEFAULT;
@@ -107,7 +107,7 @@ public class DiceAnimator extends HBox {
         for (String part : list.split(",")) {
             if (out.size() >= MAX_DICE) return;
             String p = part.trim();
-            Matcher num = Pattern.compile("^(\\d+)").matcher(p);
+            Matcher num = Pattern.compile("^(\\d{1,6})(?!\\d)").matcher(p);
             if (!num.find()) continue;
             out.add(new Die(sides, Integer.parseInt(num.group(1)), keptList && !p.contains("descart")));
         }

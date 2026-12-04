@@ -171,7 +171,7 @@ public final class ImagePicker {
         }
         Files.createDirectories(folder);
         Path target = folder.resolve(sha256(bytes).substring(0, 32) + ext);
-        if (!Files.exists(target)) Files.write(target, bytes);
+        if (!Files.exists(target)) com.vttcaseiro.library.AtomicFiles.writeBytes(target, bytes); // cortado no meio, ficaria estragado pra sempre (o nome e o hash)
         return target.toFile();
     }
 

@@ -22,6 +22,14 @@ class DiceAnimatorTest {
     }
 
     @Test
+    void absurdNumbersFromTheChatAreIgnoredNotACrash() {
+        assertTrue(DiceAnimator.parse("1d99999999999 [5]").isEmpty());
+        List<DiceAnimator.Die> d = DiceAnimator.parse("2d20 [99999999999, 7]");
+        assertEquals(1, d.size());
+        assertEquals(7, d.get(0).value());
+    }
+
+    @Test
     void keepHighestMarksTheOnesLeftOut() {
         List<DiceAnimator.Die> d = DiceAnimator.parse("4d6kh3[5,4,3 (fora: 1)] = 12");
         assertEquals(4, d.size());
