@@ -40,6 +40,8 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         // tela da mesa (arquivos estaticos); os dados ela busca na API com o token
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/mesa", "/mesa/**").permitAll()
+                        // o site (Angular, montado junto no Dockerfile); os dados ele tambem busca na API com o token
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/", "/app", "/app/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/user/create").permitAll()
                         .requestMatchers("/api/auth/**").permitAll() // Endpoints de login/registro
                         // catalogo de todos (itens, magias, classes, especies, antecedentes, talentos, bestiario):

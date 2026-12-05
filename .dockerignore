@@ -1,0 +1,14 @@
+# Nunca vai pra imagem: segredos, coisas montadas e o programa da mesa.
+.env
+.env.*
+!.env.example
+**/node_modules
+front/dist
+front/.angular
+target
+data
+mesa-pc
+entrega
+design
+.git
+.github
