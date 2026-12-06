@@ -1,0 +1,60 @@
+name: Imagem Docker
+
+# Monta a imagem do Dockerfile da raiz (API + site em /app/) e manda pro Docker Hub.
+# Precisa de dois "secrets" no repositorio (Settings > Secrets and variables > Actions):
+#   DOCKERHUB_USERNAME  o usuario do Docker Hub
+#   DOCKERHUB_TOKEN     um "Personal access token" do Docker Hub com permissao de escrita (nao a senha)
+# Sem eles a imagem so e montada (confere que o Dockerfile funciona) e nada e enviado.
+# A imagem fica em <usuario>/customizr, com as etiquetas "latest" e o commit curto.
+
+on:
+  push:
+    branches: [seccond-branch]
+    paths: ['src/**', 'front/**', 'pom.xml', 'Dockerfile', '.dockerignore', '.github/workflows/docker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imagem-docker
+  cancel-in-progress: true
+
+jobs:
+  imagem:
+    name: Monta e envia a imagem
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HAS_LOGIN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Entra no Docker Hub
+        if: env.HAS_LOGIN == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Nome e etiquetas
+        id: nome
+        run: |
+          if [ "$HAS_LOGIN" = "true" ]; then
+            IMAGE="$(echo '${{ secrets.DOCKERHUB_USERNAME }}' | tr '[:upper:]' '[:lower:]')/customizr"
+          else
+            IMAGE="customizr"
+            echo "::notice::Sem DOCKERHUB_USERNAME/DOCKERHUB_TOKEN: a imagem e so montada, nada vai pro Docker Hub."
+          fi
+          echo "tags=$IMAGE:latest,$IMAGE:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Monta (e envia, se tiver o login)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ env.HAS_LOGIN == 'true' }}
+          tags: ${{ steps.nome.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
