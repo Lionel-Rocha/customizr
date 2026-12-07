@@ -150,6 +150,60 @@ class MesaSelectorUiTest {
         assertTrue(Files.isDirectory(moved) && moved.startsWith(dir.resolve(MesaSelectorView.TRASH_DIR)), "vai pra lixeira das mesas");
     }
 
+    @Test
+    void savedOnlineMesaJoinsWithOneClick() throws Exception {
+        Assumptions.assumeTrue(fxReady, "sem tela");
+        new LibraryStorage(dir.resolve("Minha campanha"));
+        MesaSelectorView.JoinRequest req = new MesaSelectorView.JoinRequest("Pedro", "", "55055", "K7P-Q2X", "abc",
+                false, false, "", false);
+        Path folder = MesaSelectorView.onlineFolder(dir, req);
+        SavedJoins.save(folder, req);
+        SavedJoins.rename(folder, "Mesa da Ana");
+        AtomicReference<MesaSelectorView.JoinRequest> joined = new AtomicReference<>();
+        AtomicReference<Path> joinedFolder = new AtomicReference<>();
+        AtomicReference<Stage> st = new AtomicReference<>();
+        onFx(() -> {
+            try {
+                Stage stage = new Stage();
+                st.set(stage);
+                MesaSelectorView v = new MesaSelectorView(stage, m -> { }, (m, r) -> {
+                    joined.set(r);
+                    joinedFolder.set(m.getRoot());
+                });
+                Method show = MesaSelectorView.class.getDeclaredMethod("showMesaList", Path.class);
+                show.setAccessible(true);
+                show.invoke(v, dir);
+                List<Node> nodes = new ArrayList<>();
+                all(stage.getScene().getRoot(), nodes);
+                assertTrue(nodes.stream().anyMatch(n -> n instanceof Label l && "Mesa da Ana".equals(l.getText())), "cartão da mesa online");
+                assertTrue(nodes.stream().noneMatch(n -> n instanceof javafx.scene.control.CheckBox), "sem caixinha de nova janela");
+                Node card = nodes.stream().filter(n -> folder.equals(n.getUserData())).findFirst().orElseThrow();
+                List<Node> inCard = new ArrayList<>();
+                all(card, inCard);
+                javafx.scene.control.Button enter = (javafx.scene.control.Button) inCard.stream()
+                        .filter(n -> n instanceof javafx.scene.control.Button b && "Entrar".equals(b.getText())).findFirst().orElseThrow();
+                String snap = System.getProperty("vtt.snap");
+                if (snap != null) {
+                    stage.getScene().getRoot().applyCss();
+                    stage.getScene().getRoot().layout();
+                    WritableImage img = stage.getScene().getRoot().snapshot(null, null);
+                    BufferedImage o = new BufferedImage((int) img.getWidth(), (int) img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    for (int y = 0; y < o.getHeight(); y++)
+                        for (int x = 0; x < o.getWidth(); x++) o.setRGB(x, y, img.getPixelReader().getArgb(x, y));
+                    javax.imageio.ImageIO.write(o, "png", new java.io.File(snap, "mesas-online.png"));
+                }
+                enter.fire();
+            } catch (ReflectiveOperationException | java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        onFx(() -> st.get().close());
+        assertNotNull(joined.get(), "entrou sem pedir nada");
+        assertEquals("K7P-Q2X", joined.get().relayCode());
+        assertEquals("abc", joined.get().tablePassword());
+        assertEquals(folder.toAbsolutePath().normalize(), joinedFolder.get().toAbsolutePath().normalize(), "mesma pasta local de antes");
+    }
+
     @SuppressWarnings("unused")
     private static Label unused() {
         return null;

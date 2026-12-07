@@ -47,7 +47,10 @@ public final class MesaBackup {
             for (Path p : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
                 Path abs = p.toAbsolutePath().normalize();
                 if (abs.equals(target) || abs.equals(tmp) || abs.getFileName().toString().endsWith(".part")
-                        || abs.getFileName().toString().equals(".aberta.trava")) continue; // trava da janela aberta (MesaLock)
+                        || abs.getFileName().toString().equals(".aberta.trava") // trava da janela aberta (MesaLock)
+                        || abs.getFileName().toString().equals("entrada.json") && abs.getParent().equals(root)) {
+                    continue; // como entrar numa mesa online (tem a senha da mesa): fica so neste PC
+                }
                 String name = root.relativize(abs).toString().replace('\\', '/');
                 if (!include.test(name)) continue;
                 out.putNextEntry(new ZipEntry(name));

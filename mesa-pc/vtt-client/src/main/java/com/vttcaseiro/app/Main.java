@@ -324,7 +324,27 @@ public class Main extends Application {
         }
         MesaSelectorView selector = new MesaSelectorView(stage, this::onMesaChosen, this::onJoinOnline);
         selector.setOnNewWindow(this::openInNewWindow);
+        NewWindow.markSelectorOpen();
         selector.show();
+    }
+
+    /**
+     * "Sair da mesa": grava tudo e fecha so esta mesa (como fechar a janela). Se nao tiver uma tela de escolher mesa
+     * aberta em outra janela, abre uma, entao o programa nao some.
+     */
+    private void leaveMesa() {
+        javafx.stage.WindowEvent ev = new javafx.stage.WindowEvent(stage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST);
+        javafx.event.Event.fireEvent(stage, ev);
+        if (ev.isConsumed()) return; // desistiu (alguma pergunta antes de fechar)
+        if (!NewWindow.selectorOpen()) {
+            try {
+                NewWindow.openSelector();
+            } catch (IOException | RuntimeException ex) {
+                ErrorLog.problem("abrir a tela inicial ao sair da mesa", ex);
+            }
+        }
+        stage.close();
+        Platform.exit();
     }
 
     /** "Abrir em nova janela": a mesa abre num Customizr novo e esta tela continua aqui. */
@@ -352,6 +372,7 @@ public class Main extends Application {
     /** Entrar na mesa de outra pessoa direto da tela inicial: abre a pasta local dessa mesa e conecta. */
     private boolean onJoinOnline(MesaRepository mesa, MesaSelectorView.JoinRequest req) {
         if (!onMesaChosen(mesa)) return false;
+        com.vttcaseiro.view.SavedJoins.save(mesa.getRoot(), req); // da proxima vez e so clicar nela na tela inicial
         networkService.connectThroughRelay(req.relayCode());
         networkService.setJoinAsSpectator(req.spectator());
         network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
@@ -1548,8 +1569,15 @@ public class Main extends Application {
         searchButton.setTooltip(new Tooltip("Procura em tudo: fichas, monstros, cenas, lugares do mapa, Diário, Campanha e "
                 + "compêndio (Ctrl+K)"));
         searchButton.setOnAction(e -> showGlobalSearch());
+        Button leaveButton = new Button("Sair da mesa");
+        leaveButton.setId("leaveMesaButton");
+        leaveButton.getStyleClass().add("button-flat");
+        leaveButton.setMinWidth(Region.USE_PREF_SIZE);
+        leaveButton.setTooltip(new Tooltip("Grava tudo, sai desta mesa (desconecta, se estiver online) e volta pra tela de "
+                + "escolher mesa, sem fechar o programa."));
+        leaveButton.setOnAction(e -> leaveMesa());
         bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
-                playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel);
+                playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel, leaveButton);
         return bar;
     }
 
@@ -7363,7 +7391,8 @@ public class Main extends Application {
         String uvtt = "Dungeondraft / Universal VTT (.dd2vtt, .uvtt, .df2vtt): mapa com paredes, portas e luzes";
         String saved = "Azgaar - mundo (.map do Save ou JSON \"Full\" do Export): reinos viram facções, cidades e marcadores viram pins";
         String create = "Azgaar - criar um mundo agora (abre o gerador; ao salvar, o programa oferece importar)";
-        javafx.scene.control.ChoiceDialog<String> pick = new javafx.scene.control.ChoiceDialog<>(saved, saved, create, dungeon, city, world, uvtt);
+        String generate = "Gerar masmorra aqui (sem site): salas, portas, encontros 5.5e com os monstros da mesa, armadilhas e tesouro";
+        javafx.scene.control.ChoiceDialog<String> pick = new javafx.scene.control.ChoiceDialog<>(generate, generate, saved, create, dungeon, city, world, uvtt);
         pick.initOwner(stage);
         pick.setTitle("Importar mapa");
         pick.setHeaderText("De onde vem o mapa?\n"
@@ -7375,7 +7404,8 @@ public class Main extends Application {
         Optional<String> choice = pick.showAndWait();
         if (choice.isEmpty()) return;
         try {
-            if (choice.get().equals(saved)) azgaarUi.importAzgaarMap();
+            if (choice.get().equals(generate)) generateDungeon();
+            else if (choice.get().equals(saved)) azgaarUi.importAzgaarMap();
             else if (choice.get().equals(create)) azgaarUi.openAzgaarGenerator();
             else if (choice.get().equals(dungeon)) importWatabouDungeon();
             else if (choice.get().equals(uvtt)) importUniversalVtt();
@@ -7412,6 +7442,103 @@ public class Main extends Application {
         logEntries.add(LogEntry.system("Mapa Universal VTT importado: " + m.widthCells() + " × " + m.heightCells()
                 + " casas, " + (m.walls().size() - m.doors()) + " paredes, " + m.doors() + " portas, "
                 + m.lights().size() + " luzes." + (m.walls().isEmpty() ? "" : " Visão ligada.")));
+    }
+
+    /** Gerador de masmorra proprio (estilo donjon, regras 2024): pergunta as opcoes e cria a cena pronta. */
+    private void generateDungeon() throws IOException {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Gerar masmorra");
+        dialog.setHeaderText("Masmorra pronta pra jogar: salas, corredores, portas e o conteúdo de cada sala.\n"
+                + "Os encontros usam o orçamento de XP do DMG 2024 e os monstros desta mesa.");
+        TextField nameField = new TextField();
+        nameField.setPromptText("vazio = nome sorteado");
+        ComboBox<String> size = new ComboBox<>(FXCollections.observableArrayList("Pequena", "Média", "Grande", "Enorme"));
+        size.setValue("Média");
+        ComboBox<String> roomSize = new ComboBox<>(FXCollections.observableArrayList("Pequenas", "Médias", "Grandes"));
+        roomSize.setValue("Médias");
+        javafx.scene.control.Spinner<Integer> level = new javafx.scene.control.Spinner<>(1, 20, Math.max(1, Math.min(20, (int) AppSettings.getDouble("masmorra.nivel", 3))));
+        level.setEditable(true);
+        javafx.scene.control.Spinner<Integer> party = new javafx.scene.control.Spinner<>(1, 10, Math.max(1, Math.min(10, (int) AppSettings.getDouble("masmorra.grupo", 4))));
+        party.setEditable(true);
+        ComboBox<String> difficulty = new ComboBox<>(FXCollections.observableArrayList("Low", "Moderate", "High"));
+        difficulty.setValue(AppSettings.getString("masmorra.dificuldade", "Moderate"));
+        CheckBox traps = new CheckBox("Armadilhas");
+        traps.setSelected(true);
+        // monstros da mesa (nome, CR, tipo) -- le os arquivos uma vez so
+        List<com.vttcaseiro.importer.DungeonGenerator.Monster> monsters = new ArrayList<>();
+        java.util.TreeSet<String> types = new java.util.TreeSet<>();
+        for (String n : mobService.list()) {
+            try {
+                com.vttcaseiro.mob.MobSheet m = mesaRepository.loadMob(n);
+                String type = m.getCreatureType() == null ? "" : m.getCreatureType().strip();
+                String mainType = type.replaceAll("\\s*\\(.*", "").strip();
+                monsters.add(new com.vttcaseiro.importer.DungeonGenerator.Monster(m.getName(), m.getChallengeRating(), mainType));
+                if (!mainType.isEmpty()) types.add(mainType);
+            } catch (IOException | RuntimeException ex) {
+                // ficha de monstro com problema: fica de fora do sorteio
+            }
+        }
+        ComboBox<String> type = new ComboBox<>();
+        type.getItems().add("Qualquer");
+        type.getItems().addAll(types);
+        type.setValue("Qualquer");
+        TextField seedField = new TextField(String.valueOf(new java.util.Random().nextInt(1_000_000)));
+        seedField.setPrefColumnCount(8);
+        Button reroll = new Button("Sortear");
+        reroll.setOnAction(e -> seedField.setText(String.valueOf(new java.util.Random().nextInt(1_000_000))));
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+        grid.addRow(0, new Label("Nome"), nameField);
+        grid.addRow(1, new Label("Tamanho"), size);
+        grid.addRow(2, new Label("Salas"), roomSize);
+        grid.addRow(3, new Label("Nível do grupo"), level);
+        grid.addRow(4, new Label("Personagens"), party);
+        grid.addRow(5, new Label("Dificuldade"), difficulty);
+        grid.addRow(6, new Label("Tipo de criatura"), type);
+        grid.add(traps, 1, 7);
+        grid.addRow(8, new Label("Semente"), new HBox(6, seedField, reroll));
+        Label info = new Label(monsters.isEmpty()
+                ? "Esta mesa não tem monstros: as salas dizem o orçamento de XP, mas sem nomes. Carregue o bestiário antes, se quiser."
+                : monsters.size() + " monstro(s) da mesa entram no sorteio. Mesma semente = mesma masmorra.");
+        info.setWrapText(true);
+        info.getStyleClass().add("label-muted");
+        grid.add(info, 0, 9, 2, 1);
+        grid.setPrefWidth(440);
+        dialog.getDialogPane().setContent(grid);
+        javafx.scene.control.ButtonType go = new javafx.scene.control.ButtonType("Gerar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(go, javafx.scene.control.ButtonType.CANCEL);
+        if (dialog.showAndWait().filter(b -> b == go).isEmpty()) return;
+        long seed;
+        try {
+            seed = Long.parseLong(seedField.getText().strip());
+        } catch (NumberFormatException ex) {
+            seed = seedField.getText().strip().hashCode();
+        }
+        AppSettings.setDouble("masmorra.nivel", level.getValue());
+        AppSettings.setDouble("masmorra.grupo", party.getValue());
+        AppSettings.setString("masmorra.dificuldade", difficulty.getValue());
+        int[] p = com.vttcaseiro.importer.DungeonGenerator.preset(size.getValue(), roomSize.getValue());
+        var options = new com.vttcaseiro.importer.DungeonGenerator.Options(seed, p[0], p[1], p[2], p[3], p[4],
+                level.getValue(), party.getValue(), difficulty.getValue(), traps.isSelected(),
+                "Qualquer".equals(type.getValue()) ? null : type.getValue(), nameField.getText());
+        var generated = com.vttcaseiro.importer.DungeonGenerator.generate(options, monsters);
+        com.vttcaseiro.importer.WatabouDungeon.Result d = com.vttcaseiro.importer.WatabouDungeon.parse(generated.json());
+        Optional<String> name = askSceneName(d.title());
+        if (name.isEmpty()) return;
+        SceneModel scene = new SceneModel();
+        scene.setBackgroundImageAssetId(mesaRepository.getImageAssetStore().store(d.png(), "masmorra.png"));
+        scene.getGrid().setCellSize(d.cellPx());
+        scene.getGrid().setFeetPerCell(5);
+        scene.getGrid().setVisible(false); // a grade ja esta desenhada na imagem
+        scene.setWalls(new java.util.ArrayList<>(d.walls()));
+        scene.setPins(new java.util.ArrayList<>(d.pins()));
+        scene.setVisionEnabled(true);
+        createImportedScene(scene, name.get(), d.title(), d.journalText().isBlank() ? null : d.journalText());
+        logEntries.add(LogEntry.system("Masmorra gerada: " + generated.rooms() + " salas, " + generated.encounters()
+                + " encontros, " + generated.traps() + " armadilhas, " + d.doors() + " portas. Visão ligada; o que tem em "
+                + "cada sala foi pro Diário e virou pin oculto (só você vê; clique pra ler)."));
     }
 
     private void importWatabouDungeon() throws IOException {

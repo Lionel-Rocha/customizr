@@ -64,16 +64,15 @@ public class MesaSelectorView {
         this.onJoinOnline = onJoinOnline;
     }
 
-    /** Abre a mesa num Customizr novo (esta tela continua aberta); null = sem a opcao. */
+    /** Abre a mesa num Customizr novo (esta tela continua aberta); null = abre nesta janela mesmo. */
     private java.util.function.BiConsumer<Path, JoinRequest> onNewWindow;
-    private javafx.scene.control.CheckBox newWindowBox;
 
     public void setOnNewWindow(java.util.function.BiConsumer<Path, JoinRequest> onNewWindow) {
         this.onNewWindow = onNewWindow;
     }
 
     private boolean inNewWindow() {
-        return onNewWindow != null && newWindowBox != null && newWindowBox.isSelected();
+        return onNewWindow != null;
     }
 
     /** A mesa ja esta aberta em outra janela: avisa e nao abre de novo (as duas gravariam uma por cima da outra). */
@@ -228,7 +227,8 @@ public class MesaSelectorView {
         grid.setAlignment(Pos.TOP_LEFT);
         grid.getStyleClass().add("mesa-grid");
         grid.setPadding(new Insets(2));
-        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(grid);
+        VBox scrollContent = new VBox(12, grid);
+        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(scrollContent);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("mesa-scroll");
         scroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
@@ -331,17 +331,118 @@ public class MesaSelectorView {
         }
         actions.add(openButton, 0, 0, secondary.size(), 1);
 
+        if (onJoinOnline != null) addSavedOnline(baseFolder, scrollContent, scroll);
         right.getChildren().addAll(header, subtitle, scroll, actions);
         if (onNewWindow != null) {
-            boolean was = newWindowBox != null && newWindowBox.isSelected();
-            newWindowBox = new javafx.scene.control.CheckBox("Abrir em nova janela (esta tela continua aberta)");
-            newWindowBox.setSelected(was);
-            newWindowBox.setTooltip(new javafx.scene.control.Tooltip("A mesa abre num Customizr separado: dá pra estar em duas "
-                    + "mesas ao mesmo tempo (a sua e a de um amigo, por exemplo) sem uma misturar com a outra."));
-            right.getChildren().add(newWindowBox);
+            Label note = new Label("Cada mesa abre na própria janela e esta tela continua aberta: dá pra estar em duas mesas "
+                    + "ao mesmo tempo (a sua e a de um amigo) sem uma misturar com a outra.");
+            note.getStyleClass().add("label-muted");
+            note.setWrapText(true);
+            right.getChildren().add(note);
         }
         HBox root = new HBox(hero(baseFolder), right);
         applyScene(root, 980, 640, "Customizr - Escolher mesa");
+    }
+
+    /** "Mesas online que você já entrou": um cartao por mesa salva, clique duas vezes (ou Entrar) e pronto. */
+    private void addSavedOnline(Path baseFolder, VBox into, javafx.scene.control.ScrollPane scroll) {
+        List<SavedJoins.Saved> saved = SavedJoins.list(baseFolder);
+        if (saved.isEmpty()) return;
+        Label head = new Label("Mesas online que você já entrou");
+        head.getStyleClass().add("label-title");
+        head.setStyle("-fx-font-size: 16px;");
+        Label hint = new Label("O mestre só precisa deixar a mesa online: clique duas vezes pra entrar, sem pedir o código de novo.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        javafx.scene.layout.FlowPane cards = new javafx.scene.layout.FlowPane(14, 14);
+        cards.setPadding(new Insets(2));
+        cards.prefWrapLengthProperty().bind(scroll.widthProperty().subtract(20));
+        for (SavedJoins.Saved s : saved) cards.getChildren().add(savedCard(baseFolder, s));
+        into.getChildren().addAll(head, hint, cards);
+    }
+
+    VBox savedCard(Path baseFolder, SavedJoins.Saved s) {
+        StackPane thumb = new StackPane(Icons.icon("network", 30));
+        thumb.getStyleClass().add("mesa-thumb");
+        thumb.setMinSize(MESA_THUMB_W, MESA_THUMB_H / 2);
+        thumb.setMaxSize(MESA_THUMB_W, MESA_THUMB_H / 2);
+        Label n = new Label(s.label());
+        n.getStyleClass().add("mesa-name");
+        n.setMaxWidth(MESA_THUMB_W);
+        Label info = new Label(SavedJoins.describe(s.request()));
+        info.getStyleClass().add("mesa-info");
+        info.setMaxWidth(MESA_THUMB_W);
+        Button enter = new Button("Entrar", Icons.icon("network", 14));
+        enter.getStyleClass().add("button-primary");
+        enter.setOnAction(e -> joinSaved(baseFolder, s));
+        VBox card = new VBox(6, thumb, n, info, enter);
+        card.getStyleClass().add("mesa-card");
+        card.setCursor(javafx.scene.Cursor.HAND);
+        card.setUserData(s.folder());
+        card.setOnMouseClicked(e -> {
+            if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY && e.getClickCount() == 2) joinSaved(baseFolder, s);
+        });
+        javafx.scene.control.MenuItem join = new javafx.scene.control.MenuItem("Entrar");
+        join.setOnAction(e -> joinSaved(baseFolder, s));
+        javafx.scene.control.MenuItem change = new javafx.scene.control.MenuItem("Entrar mudando nome, senha ou papel...");
+        change.setOnAction(e -> {
+            JoinRequest r = s.request();
+            AppSettings.setString("online.nome", r.playerName());
+            AppSettings.setString("online.codigo", r.relayCode() == null ? "" : r.relayCode());
+            AppSettings.setString("online.host", r.relayCode() == null || r.relayCode().isBlank() ? r.host() : "");
+            AppSettings.setString("online.porta", r.port() == null ? "55055" : r.port());
+            AppSettings.setBool("online.tls", r.tls());
+            AppSettings.setString("online.papel", r.asGm() ? "mestre" : r.spectator() ? "espectador" : "jogador");
+            onJoin(baseFolder);
+        });
+        javafx.scene.control.MenuItem rename = new javafx.scene.control.MenuItem("Renomear...");
+        rename.setOnAction(e -> {
+            TextInputDialog d = new TextInputDialog(s.label());
+            d.initOwner(stage);
+            d.setTitle("Renomear");
+            d.setHeaderText(null);
+            d.setContentText("Nome da mesa (só pra você):");
+            d.showAndWait().ifPresent(v -> {
+                SavedJoins.rename(s.folder(), v);
+                showMesaList(baseFolder);
+            });
+        });
+        javafx.scene.control.MenuItem forget = new javafx.scene.control.MenuItem("Tirar da lista");
+        forget.setOnAction(e -> {
+            try {
+                SavedJoins.forget(s.folder());
+            } catch (IOException ex) {
+                error("Não deu pra tirar da lista", ex.getMessage());
+            }
+            showMesaList(baseFolder);
+        });
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(join, change, rename, forget);
+        card.setOnContextMenuRequested(e -> {
+            menu.show(card, e.getScreenX(), e.getScreenY());
+            e.consume();
+        });
+        return card;
+    }
+
+    /** Entra numa mesa salva; como mestre, pergunta a senha de mestre (essa nunca fica guardada). */
+    private void joinSaved(Path baseFolder, SavedJoins.Saved s) {
+        JoinRequest r = s.request();
+        if (r.asGm()) {
+            javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+            d.initOwner(stage);
+            d.setTitle("Entrar como mestre");
+            d.setHeaderText(s.label());
+            javafx.scene.control.PasswordField gm = new javafx.scene.control.PasswordField();
+            gm.setPromptText("senha de mestre (vazio se a mesa não tiver)");
+            d.getDialogPane().setContent(gm);
+            d.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+            javafx.application.Platform.runLater(gm::requestFocus);
+            if (d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+            r = new JoinRequest(r.playerName(), r.host(), r.port(), r.relayCode(), r.tablePassword(), r.tls(), true,
+                    gm.getText(), false);
+        }
+        joinWith(s.folder(), r);
+        showMesaList(baseFolder); // a usada por ultimo vai pro comeco
     }
 
     /** Cartao de uma mesa: miniatura da ultima cena, nome e um resumo (quando foi usada, quantas cenas e fichas). */
@@ -660,17 +761,25 @@ public class MesaSelectorView {
         if (asked.isEmpty()) return;
         JoinRequest req = asked.get();
         Path folder = onlineFolder(baseFolder, req);
-        if (openElsewhere(folder, "Essa mesa online")) return;
+        if (joinWith(folder, req) && inNewWindow()) showMesaList(baseFolder); // aparece em "já entrou"
+    }
+
+    /** Entra na mesa online (nesta janela ou numa nova) e guarda como entrar, pra proxima vez ser um clique. */
+    private boolean joinWith(Path folder, JoinRequest req) {
+        if (openElsewhere(folder, "Essa mesa online")) return false;
+        SavedJoins.save(folder, req);
         if (inNewWindow()) {
             onNewWindow.accept(folder, req);
-            return;
+            return true;
         }
         try {
             onJoinOnline.accept(new LibraryStorage(folder), req);
+            return true;
         } catch (IOException ex) {
             Alert alert = new Alert(Alert.AlertType.ERROR, "Não foi possível preparar a pasta da mesa online: " + ex.getMessage());
             alert.setHeaderText(null);
             alert.showAndWait();
+            return false;
         }
     }
 

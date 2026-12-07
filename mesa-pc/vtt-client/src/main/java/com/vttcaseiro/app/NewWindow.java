@@ -40,6 +40,30 @@ public final class NewWindow {
         }
     }
 
+    /** Pasta da trava da tela de escolher mesa: com ela aberta em algum lugar, "Sair da mesa" so fecha a janela. */
+    static Path selectorLockFolder() {
+        return Path.of(System.getProperty("user.home"), ".vttcaseiro", "tela-inicial");
+    }
+
+    /** Esta janela e a tela de escolher mesa (segura a trava enquanto estiver aberta). */
+    public static void markSelectorOpen() {
+        MesaLock.acquire(selectorLockFolder());
+    }
+
+    /** Ja tem uma tela de escolher mesa aberta (nesta ou noutra janela)? */
+    public static boolean selectorOpen() {
+        return MesaLock.inUse(selectorLockFolder());
+    }
+
+    /** Abre so a tela de escolher mesa num Customizr novo (quem saiu da mesa e nao tinha outra aberta). */
+    public static void openSelector() throws IOException {
+        List<String> c = command(null, false);
+        ProcessBuilder pb = new ProcessBuilder(c);
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+        pb.start().getOutputStream().close();
+    }
+
     /** Linha de comando do programa novo: o mesmo Customizr.exe, ou o mesmo java + classpath quando roda pelo jar. */
     static List<String> command(Path mesa, boolean join) {
         List<String> c = new ArrayList<>();
@@ -53,6 +77,7 @@ public final class NewWindow {
             c.add(System.getProperty("java.class.path"));
             c.add(Launcher.class.getName());
         }
+        if (mesa == null) return c; // so a tela de escolher mesa
         c.add(MESA_ARG);
         c.add(mesa.toAbsolutePath().toString());
         if (join) c.add(JOIN_ARG);
