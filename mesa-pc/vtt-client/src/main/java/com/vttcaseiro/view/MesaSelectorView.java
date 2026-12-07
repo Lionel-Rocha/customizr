@@ -64,6 +64,25 @@ public class MesaSelectorView {
         this.onJoinOnline = onJoinOnline;
     }
 
+    /** Abre a mesa num Customizr novo (esta tela continua aberta); null = sem a opcao. */
+    private java.util.function.BiConsumer<Path, JoinRequest> onNewWindow;
+    private javafx.scene.control.CheckBox newWindowBox;
+
+    public void setOnNewWindow(java.util.function.BiConsumer<Path, JoinRequest> onNewWindow) {
+        this.onNewWindow = onNewWindow;
+    }
+
+    private boolean inNewWindow() {
+        return onNewWindow != null && newWindowBox != null && newWindowBox.isSelected();
+    }
+
+    /** A mesa ja esta aberta em outra janela: avisa e nao abre de novo (as duas gravariam uma por cima da outra). */
+    private boolean openElsewhere(Path folder, String what) {
+        if (!com.vttcaseiro.app.MesaLock.inUse(folder)) return false;
+        error("Mesa já aberta", what + " já está aberta em outra janela do Customizr. Use aquela janela (ou feche ela antes).");
+        return true;
+    }
+
     public void show() {
         Optional<Path> saved = AppSettings.loadMesasFolder();
         if (saved.isPresent()) {
@@ -313,6 +332,14 @@ public class MesaSelectorView {
         actions.add(openButton, 0, 0, secondary.size(), 1);
 
         right.getChildren().addAll(header, subtitle, scroll, actions);
+        if (onNewWindow != null) {
+            boolean was = newWindowBox != null && newWindowBox.isSelected();
+            newWindowBox = new javafx.scene.control.CheckBox("Abrir em nova janela (esta tela continua aberta)");
+            newWindowBox.setSelected(was);
+            newWindowBox.setTooltip(new javafx.scene.control.Tooltip("A mesa abre num Customizr separado: dá pra estar em duas "
+                    + "mesas ao mesmo tempo (a sua e a de um amigo, por exemplo) sem uma misturar com a outra."));
+            right.getChildren().add(newWindowBox);
+        }
         HBox root = new HBox(hero(baseFolder), right);
         applyScene(root, 980, 640, "Customizr - Escolher mesa");
     }
@@ -632,8 +659,14 @@ public class MesaSelectorView {
         Optional<JoinRequest> asked = askJoin(stage);
         if (asked.isEmpty()) return;
         JoinRequest req = asked.get();
+        Path folder = onlineFolder(baseFolder, req);
+        if (openElsewhere(folder, "Essa mesa online")) return;
+        if (inNewWindow()) {
+            onNewWindow.accept(folder, req);
+            return;
+        }
         try {
-            onJoinOnline.accept(new LibraryStorage(onlineFolder(baseFolder, req)), req);
+            onJoinOnline.accept(new LibraryStorage(folder), req);
         } catch (IOException ex) {
             Alert alert = new Alert(Alert.AlertType.ERROR, "Não foi possível preparar a pasta da mesa online: " + ex.getMessage());
             alert.setHeaderText(null);
@@ -786,6 +819,11 @@ public class MesaSelectorView {
     }
 
     private void openMesa(Path baseFolder, String name) {
+        if (openElsewhere(baseFolder.resolve(name), "A mesa \"" + name + "\"")) return;
+        if (inNewWindow()) {
+            onNewWindow.accept(baseFolder.resolve(name), null);
+            return;
+        }
         try {
             LibraryStorage mesa = new LibraryStorage(baseFolder.resolve(name));
             onMesaChosen.accept(mesa);

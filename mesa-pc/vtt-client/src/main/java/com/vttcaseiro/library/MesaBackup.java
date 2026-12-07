@@ -46,7 +46,8 @@ public final class MesaBackup {
             out.closeEntry();
             for (Path p : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
                 Path abs = p.toAbsolutePath().normalize();
-                if (abs.equals(target) || abs.equals(tmp) || abs.getFileName().toString().endsWith(".part")) continue;
+                if (abs.equals(target) || abs.equals(tmp) || abs.getFileName().toString().endsWith(".part")
+                        || abs.getFileName().toString().equals(".aberta.trava")) continue; // trava da janela aberta (MesaLock)
                 String name = root.relativize(abs).toString().replace('\\', '/');
                 if (!include.test(name)) continue;
                 out.putNextEntry(new ZipEntry(name));

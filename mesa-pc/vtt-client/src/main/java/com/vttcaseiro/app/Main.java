@@ -317,18 +317,60 @@ public class Main extends Application {
             a.showAndWait().filter(b -> b == open).ifPresent(b -> openLogsFolder());
         }));
         Theme.install(); // caixas de dialogo e menus no tema escuro tambem
-        new MesaSelectorView(stage, this::onMesaChosen, this::onJoinOnline).show();
+        NewWindow.Start direct = NewWindow.parse(getParameters() == null ? null : getParameters().getRaw());
+        if (direct != null) {
+            openDirect(direct);
+            return;
+        }
+        MesaSelectorView selector = new MesaSelectorView(stage, this::onMesaChosen, this::onJoinOnline);
+        selector.setOnNewWindow(this::openInNewWindow);
+        selector.show();
+    }
+
+    /** "Abrir em nova janela": a mesa abre num Customizr novo e esta tela continua aqui. */
+    private void openInNewWindow(java.nio.file.Path folder, MesaSelectorView.JoinRequest req) {
+        try {
+            NewWindow.open(folder, req);
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra abrir outra janela do Customizr: " + ex.getMessage());
+        }
+    }
+
+    /** Janela aberta por outra (NewWindow): vai direto pra mesa pedida, sem a tela de escolher. */
+    private void openDirect(NewWindow.Start direct) {
+        MesaSelectorView.JoinRequest req = direct.join() ? NewWindow.readJoin(System.in) : null;
+        boolean opened = false;
+        try {
+            MesaRepository mesa = new com.vttcaseiro.library.LibraryStorage(direct.mesa());
+            opened = req != null ? onJoinOnline(mesa, req) : onMesaChosen(mesa);
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra abrir a mesa " + direct.mesa() + ": " + ex.getMessage());
+        }
+        if (!opened) Platform.exit(); // ja avisou (mesa aberta em outra janela, pasta com problema)
     }
 
     /** Entrar na mesa de outra pessoa direto da tela inicial: abre a pasta local dessa mesa e conecta. */
-    private void onJoinOnline(MesaRepository mesa, MesaSelectorView.JoinRequest req) {
-        onMesaChosen(mesa);
+    private boolean onJoinOnline(MesaRepository mesa, MesaSelectorView.JoinRequest req) {
+        if (!onMesaChosen(mesa)) return false;
         networkService.connectThroughRelay(req.relayCode());
         networkService.setJoinAsSpectator(req.spectator());
         network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
+        return true;
     }
 
-    private void onMesaChosen(MesaRepository mesa) {
+    /** Abre a mesa nesta janela; false se ela ja esta aberta em outra (nao abre: as duas gravariam uma por cima da outra). */
+    private boolean onMesaChosen(MesaRepository mesa) {
+        java.nio.file.Path lockFolder = mesa.getRoot();
+        if (!MesaLock.acquire(lockFolder)) {
+            Alert a = new Alert(Alert.AlertType.WARNING, "A mesa \"" + lockFolder.getFileName() + "\" já está aberta em outra "
+                    + "janela do Customizr. Use aquela janela (ou feche ela antes).");
+            if (stage.isShowing()) a.initOwner(stage);
+            a.setHeaderText(null);
+            a.setTitle("Mesa já aberta");
+            a.showAndWait();
+            return false;
+        }
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, e -> MesaLock.release(lockFolder));
         Theme.install();
         if (Updater.insideProgram(mesa.getRoot())) Platform.runLater(() -> showError("ATENÇÃO: esta mesa está dentro da pasta "
                 + "do Customizr (" + mesa.getRoot() + "). Atualizar ou desinstalar o programa APAGA essa pasta inteira, com a mesa "
@@ -386,6 +428,7 @@ public class Main extends Application {
         // seguida, e o backup ainda escrevendo nela fazia o teste falhar de vez em quando)
         if (!Boolean.getBoolean("vtt.semBackupDeAbertura")) network.runBackup("abertura", false);
         network.restartAutoBackupTimer();
+        return true;
     }
 
     private void buildMainScene() {
@@ -1747,8 +1790,15 @@ public class Main extends Application {
         String where = networkService.connectedPlace();
         java.nio.file.Path base = mesaRepository.getRoot().toAbsolutePath().getParent();
         if (where == null || base == null) return;
+        java.nio.file.Path copyFolder = MesaSelectorView.onlineFolder(base, where);
+        if (!MesaLock.acquire(copyFolder)) {
+            // a mesma mesa de la ja esta aberta em outra janela: o servidor veria o mesmo jogador duas vezes
+            networkService.disconnect();
+            showError("Você já está nessa mesa em outra janela do Customizr. Use aquela janela.");
+            return;
+        }
         try {
-            MesaRepository copy = new com.vttcaseiro.library.LibraryStorage(MesaSelectorView.onlineFolder(base, where));
+            MesaRepository copy = new com.vttcaseiro.library.LibraryStorage(copyFolder);
             for (CharacterSheetView view : new ArrayList<>(openSheetViews.values())) view.close(); // grava as minhas
             homeRepository = mesaRepository;
             homeMesaService = mesaService;
@@ -1758,6 +1808,7 @@ public class Main extends Application {
             homePartyService = partyService;
             switchStorage(copy, new MesaService(copy), new CharacterService(copy), new MobService(copy), new PartyService(copy));
         } catch (IOException ex) {
+            MesaLock.release(copyFolder);
             logEntries.add(LogEntry.error("Não deu pra separar a mesa de lá da sua (as listas podem misturar): " + ex.getMessage()));
         }
     }
@@ -1767,6 +1818,7 @@ public class Main extends Application {
         if (homeRepository == null) return;
         for (CharacterSheetView view : new ArrayList<>(openSheetViews.values())) view.close(); // grava na copia de la
         MesaRepository home = homeRepository;
+        MesaLock.release(mesaRepository.getRoot());
         homeRepository = null;
         mobImportService = homeMobImportService;
         switchStorage(home, homeMesaService, homeCharacterService, homeMobService, homePartyService);
