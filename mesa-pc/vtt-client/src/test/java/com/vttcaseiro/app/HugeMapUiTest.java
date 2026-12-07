@@ -182,8 +182,10 @@ class HugeMapUiTest {
                         "a imagem nao fica maior que a placa aguenta: " + bg.getFitWidth());
                 assertEquals(view.mapWidth(), bg.getBoundsInParent().getWidth(), 1, "mas cobre o mapa todo");
                 assertEquals(view.mapHeight(), bg.getBoundsInParent().getHeight(), 1);
-                for (Runnable move : new Runnable[] {view::fitToView, view::resetView}) {
-                    move.run();
+                String[] moves = {"fitToView", "resetView"};
+                Runnable[] runs = {view::fitToView, view::resetView};
+                for (int m = 0; m < 2; m++) {
+                    runs[m].run();
                     WritableImage shot = view.snapshot(screen(), null);
                     int reds = 0;
                     for (int y = 0; y < 600; y += 20)
@@ -191,7 +193,18 @@ class HugeMapUiTest {
                             int argb = shot.getPixelReader().getArgb(x, y);
                             if (((argb >> 16) & 0xff) > 200 && ((argb >> 8) & 0xff) < 60) reds++;
                         }
-                    assertTrue(reds > 20, "mapa " + size[0] + "x" + size[1] + ": imagem nao apareceu (" + reds + " pontos)");
+                    if (reds <= 20) {
+                        try {
+                            BufferedImage o = new BufferedImage(900, 600, BufferedImage.TYPE_INT_ARGB);
+                            for (int y = 0; y < 600; y++)
+                                for (int x = 0; x < 900; x++) o.setRGB(x, y, shot.getPixelReader().getArgb(x, y));
+                            javax.imageio.ImageIO.write(o, "png", new java.io.File("target/esticada-falhou.png"));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    assertTrue(reds > 20, "mapa " + size[0] + "x" + size[1] + " (" + moves[m] + "): imagem nao apareceu (" + reds + " pontos); zoom="
+                            + view.getZoom() + " centro=" + java.util.Arrays.toString(view.viewCenter()) + " tela=" + view.getWidth() + "x" + view.getHeight()
+                            + " img=" + (bg.getImage() == null ? null : bg.getImage().getWidth() + "x" + bg.getImage().getHeight()) + " fundo=" + bg.getBoundsInParent());
                 }
                 stage.close();
             });

@@ -145,6 +145,8 @@
                 <configuration>
                     <systemPropertyVariables>
                         <vtt.semBackupDeAbertura>true</vtt.semBackupDeAbertura>
+                        <!-- igual ao programa (Main.main): sem isso o JavaFX dos testes reserva so 512 MB de video -->
+                        <prism.maxvram>2G</prism.maxvram>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

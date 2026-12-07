@@ -2034,12 +2034,15 @@ public class MapView extends Pane {
     }
 
     public void redrawFog() {
+        com.vttcaseiro.model.Fog fog = scene.fogAt(viewFloor);
+        if (!fog.isEnabled()) {
+            shrinkCanvas(fogCanvas); // sem neblina: nao segura memoria de video a toa
+            return;
+        }
         sizeCanvas(fogCanvas);
         GraphicsContext gc = fogCanvas.getGraphicsContext2D();
         gc.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
         gc.clearRect(0, 0, mapW, mapH);
-        com.vttcaseiro.model.Fog fog = scene.fogAt(viewFloor);
-        if (!fog.isEnabled()) return;
         boolean gm = isGmView() && perspectiveIds == null;
         gc.setFill(gm ? Color.rgb(0, 0, 0, 0.55) : Color.web("#0B0C0E"));
         double cell = Math.max(10, scene.getGrid().getCellSize());
@@ -3064,6 +3067,14 @@ public class MapView extends Pane {
         }
     }
 
+    /** Canvas sem uso: 1 x 1 (cada Canvas do tamanho maximo segura 64 MB de memoria de video). */
+    private static void shrinkCanvas(Canvas c) {
+        c.getTransforms().clear();
+        if (c.getWidth() != 1) c.setWidth(1);
+        if (c.getHeight() != 1) c.setHeight(1);
+        c.getGraphicsContext2D().clearRect(0, 0, 1, 1);
+    }
+
     /** Escala atual dos Canvas (1 = tamanho real; menor = mapa grande desenhado reduzido). */
     public double canvasScale() {
         return canvasScale;
@@ -3092,6 +3103,11 @@ public class MapView extends Pane {
 
     public void redrawGrid() {
         applyMapSize();
+        com.vttcaseiro.model.GridSettings gs = scene.getGrid();
+        if (backgroundView.getImage() != null && (!gs.isVisible() || gs.isGridless() || gs.getCellSize() <= 1)) {
+            shrinkCanvas(gridCanvas); // imagem sem grade: o Canvas nao desenha nada, nao precisa ocupar a placa
+            return;
+        }
         GraphicsContext gc = gridCanvas.getGraphicsContext2D();
         gc.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
         gc.clearRect(0, 0, mapW, mapH);
