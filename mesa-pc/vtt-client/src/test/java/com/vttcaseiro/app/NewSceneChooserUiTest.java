@@ -115,7 +115,8 @@ class NewSceneChooserUiTest {
             assertTrue(texts.contains("Escolher imagem do computador..."), texts.toString());
             assertTrue(texts.stream().anyMatch(t -> t.startsWith("Masmorra aqui no programa")), texts.toString());
             assertTrue(texts.stream().anyMatch(t -> t.startsWith("Mundo no Azgaar")), texts.toString());
-            assertTrue(texts.stream().anyMatch(t -> t.startsWith("Cidade no Watabou")), texts.toString());
+            assertTrue(texts.stream().anyMatch(t -> t.startsWith("Cidade ou vila aqui no programa")), texts.toString());
+            assertTrue(texts.stream().anyMatch(t -> t.startsWith("Cidade no site do Watabou")), texts.toString());
             assertTrue(texts.stream().anyMatch(t -> t.startsWith("Dungeondraft")), texts.toString());
             assertTrue(texts.stream().anyMatch(t -> t.startsWith("Masmorra do One Page Dungeon")), texts.toString());
             String snap = System.getProperty("vtt.snap");

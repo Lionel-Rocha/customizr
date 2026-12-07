@@ -28,15 +28,26 @@ public final class AzgaarGenerator {
     private AzgaarGenerator() {
     }
 
+    /** Endereco pra abrir: o Azgaar que vem dentro do programa (sem internet) ou, sem ele, o site oficial. */
+    public static String url() {
+        return AzgaarOffline.url().orElse(URL);
+    }
+
+    /** O gerador abre da copia que vem com o programa (funciona sem internet)? */
+    public static boolean offline() {
+        return AzgaarOffline.folder().isPresent();
+    }
+
     /** Abre numa janela so dele (Edge ou Chrome em modo aplicativo). false = nao achou: abra no navegador comum. */
     public static boolean openWindow() {
+        String url = url();
         for (String base : new String[]{System.getenv("ProgramFiles(x86)"), System.getenv("ProgramFiles"), System.getenv("LOCALAPPDATA")}) {
             if (base == null || base.isBlank()) continue;
             for (String exe : new String[]{"Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"}) {
                 Path p = Path.of(base).resolve(exe);
                 if (!Files.isRegularFile(p)) continue;
                 try {
-                    new ProcessBuilder(p.toString(), "--app=" + URL, "--window-size=1400,900")
+                    new ProcessBuilder(p.toString(), "--app=" + url, "--window-size=1400,900")
                             .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
                     return true;
                 } catch (IOException ex) {

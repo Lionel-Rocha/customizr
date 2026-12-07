@@ -100,6 +100,10 @@ copy /y "target\lib\*.jar" "target\dist\lib\" >nul
 rem versao: o commit, a data e o numero (o atualizador compara o numero com o instalador publicado)
 git -C "%~dp0." log -1 --format="%%H %%cI %VERSION%" -- . > "target\dist\versao.txt" 2>nul
 
+rem gerador do Azgaar embutido (abre sem internet); sem ele, o programa abre o site online como antes
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0baixar-azgaar.ps1" -Dest "target\dist\azgaar"
+if errorlevel 1 echo [AVISO] Nao deu pra embutir o Azgaar: este instalador abre o gerador pelo site ^(precisa de internet^).
+
 copy /y "src\main\resources\srd\CREDITOS.txt" "target\dist\CREDITOS-SRD.txt" >nul
 if not exist "target\dist\CREDITOS-SRD.txt" goto failed
 if defined PUBLICO (

@@ -7424,14 +7424,19 @@ public class Main extends Application {
 
         Button donjon = option.apply("Masmorra aqui no programa (estilo donjon, 5.5e)...", io.apply(this::generateDungeon));
         donjon.getStyleClass().add("button-primary");
+        Button city = option.apply("Cidade ou vila aqui no programa (estilo Watabou)...", io.apply(this::generateCity));
+        city.getStyleClass().add("button-primary");
+        boolean azgaarHere = com.vttcaseiro.importer.AzgaarGenerator.offline();
         VBox genCol = newSceneColumn("map", "Geradores",
-                "A masmorra sai pronta, com paredes, portas, encontros, armadilhas e tesouro. Os outros abrem o site: "
-                        + "lá você exporta e depois usa \"Importar\".",
-                donjon,
-                option.apply("Mundo no Azgaar (abre o gerador; ao salvar, oferece importar)...", io.apply(azgaarUi::openAzgaarGenerator)),
-                option.apply("Cidade no Watabou (abre o site)", () -> getHostServices().showDocument(watabouUrl("city-generator"))),
-                option.apply("Vila no Watabou (abre o site)", () -> getHostServices().showDocument(watabouUrl("village-generator"))),
-                option.apply("Masmorra no Watabou - One Page Dungeon (abre o site)",
+                "Masmorra e cidade saem prontas, aqui mesmo. O Azgaar " + (azgaarHere ? "vem com o programa (funciona sem "
+                        + "internet)" : "abre o site") + ": ao salvar o mundo, o programa oferece importar. Os do Watabou abrem "
+                        + "o site dele: lá você exporta e depois usa \"Importar\".",
+                donjon, city,
+                option.apply("Mundo no Azgaar" + (azgaarHere ? " (sem internet)" : " (abre o site)") + "...",
+                        io.apply(azgaarUi::openAzgaarGenerator)),
+                option.apply("Cidade no site do Watabou", () -> getHostServices().showDocument(watabouUrl("city-generator"))),
+                option.apply("Vila no site do Watabou", () -> getHostServices().showDocument(watabouUrl("village-generator"))),
+                option.apply("Masmorra no site do Watabou (One Page Dungeon)",
                         () -> getHostServices().showDocument(watabouUrl("one-page-dungeon"))));
 
         VBox importCol = newSceneColumn("upload", "Importar",
@@ -7505,6 +7510,68 @@ public class Main extends Application {
         logEntries.add(LogEntry.system("Mapa Universal VTT importado: " + m.widthCells() + " × " + m.heightCells()
                 + " casas, " + (m.walls().size() - m.doors()) + " paredes, " + m.doors() + " portas, "
                 + m.lights().size() + " luzes." + (m.walls().isEmpty() ? "" : " Visão ligada.")));
+    }
+
+    /** Gerador de cidade/vila proprio (estilo Watabou): pergunta as opcoes e cria a cena com os lugares como pins. */
+    private void generateCity() throws IOException {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Gerar cidade");
+        dialog.setHeaderText("Cidade ou vila com bairros, ruas, muralha e portões.\n"
+                + "Praça, templo, castelo, portões, tavernas e lojas viram pins (clique pra ler); o resumo vai pro Diário.");
+        TextField nameField = new TextField();
+        nameField.setPromptText("vazio = nome sorteado");
+        ComboBox<String> size = new ComboBox<>(FXCollections.observableArrayList("Vila", "Cidade pequena", "Cidade", "Cidade grande"));
+        size.setValue("Cidade");
+        CheckBox walls = new CheckBox("Muralha");
+        CheckBox castle = new CheckBox("Castelo");
+        CheckBox temple = new CheckBox("Templo");
+        CheckBox river = new CheckBox("Rio");
+        temple.setSelected(true);
+        Runnable bySize = () -> {
+            boolean village = "Vila".equals(size.getValue());
+            walls.setSelected(!village);
+            castle.setSelected(!village && !"Cidade pequena".equals(size.getValue()));
+            walls.setDisable(village);
+        };
+        size.setOnAction(e -> bySize.run());
+        bySize.run();
+        TextField seedField = new TextField(String.valueOf(new java.util.Random().nextInt(1_000_000)));
+        seedField.setPrefColumnCount(8);
+        Button reroll = new Button("Sortear");
+        reroll.setOnAction(e -> seedField.setText(String.valueOf(new java.util.Random().nextInt(1_000_000))));
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+        grid.addRow(0, new Label("Nome"), nameField);
+        grid.addRow(1, new Label("Tamanho"), size);
+        grid.add(new HBox(12, walls, castle, temple, river), 1, 2);
+        grid.addRow(3, new Label("Semente"), new HBox(6, seedField, reroll));
+        Label info = new Label("Mesma semente e mesmas opções = mesma cidade.");
+        info.getStyleClass().add("label-muted");
+        grid.add(info, 0, 4, 2, 1);
+        dialog.getDialogPane().setContent(grid);
+        javafx.scene.control.ButtonType go = new javafx.scene.control.ButtonType("Gerar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(go, javafx.scene.control.ButtonType.CANCEL);
+        if (dialog.showAndWait().filter(b -> b == go).isEmpty()) return;
+        long seed;
+        try {
+            seed = Long.parseLong(seedField.getText().strip());
+        } catch (NumberFormatException ex) {
+            seed = seedField.getText().strip().hashCode();
+        }
+        var r = com.vttcaseiro.importer.CityGenerator.generate(new com.vttcaseiro.importer.CityGenerator.Options(seed,
+                nameField.getText(), size.getItems().indexOf(size.getValue()), walls.isSelected(), castle.isSelected(),
+                temple.isSelected(), river.isSelected()));
+        Optional<String> name = askSceneName(r.title());
+        if (name.isEmpty()) return;
+        SceneModel scene = new SceneModel();
+        scene.setBackgroundImageAssetId(mesaRepository.getImageAssetStore().store(r.png(), "cidade.png"));
+        scene.getGrid().setVisible(false); // mapa de cidade: sem grade de combate
+        scene.setPins(new java.util.ArrayList<>(r.pins()));
+        createImportedScene(scene, name.get(), r.title(), r.journalText());
+        logEntries.add(LogEntry.system("Cidade gerada: " + r.title() + ", cerca de " + r.population() + " habitantes, "
+                + r.buildings() + " construções, " + r.pins().size() + " lugares marcados. O resumo foi pro Diário."));
     }
 
     /** Gerador de masmorra proprio (estilo donjon, regras 2024): pergunta as opcoes e cria a cena pronta. */

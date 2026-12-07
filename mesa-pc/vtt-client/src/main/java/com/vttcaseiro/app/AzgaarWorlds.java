@@ -69,7 +69,7 @@ final class AzgaarWorlds {
     /** Abre o gerador do Azgaar numa janela propria e oferece importar o mundo quando ele for salvo. */
     void openAzgaarGenerator() {
         if (!com.vttcaseiro.importer.AzgaarGenerator.openWindow()) {
-            ui.getHostServices().showDocument(com.vttcaseiro.importer.AzgaarGenerator.URL);
+            ui.getHostServices().showDocument(com.vttcaseiro.importer.AzgaarGenerator.url());
         }
         ui.logEntries.add(LogEntry.system("Gerador do Azgaar aberto. Quando o mundo estiver pronto, salve no computador "
                 + "(Save > machine, ou Export > JSON > Full): o programa acha o arquivo nos Downloads e oferece importar."));

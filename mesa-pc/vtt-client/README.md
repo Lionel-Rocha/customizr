@@ -244,8 +244,11 @@ Painel **Mapa** > **"Nova cena..."** (ou o cartao "Comece aqui" no mapa vazio) m
 - **Geradores**: a **masmorra aqui no programa** (estilo donjon, regras 2024: salas, corredores, portas,
   escadas, encontros com o orcamento de XP do DMG 2024 e os monstros da mesa, armadilhas e tesouro; vira cena
   com paredes, pins ocultos com o conteudo de cada sala e o texto no Diario; mesma semente = mesma masmorra),
-  o **Azgaar** (abre o gerador) e o **Watabou** (cidade, vila e One Page Dungeon abrem o site; la voce exporta
-  e depois usa "Importar").
+  a **cidade ou vila aqui no programa** (codigo nosso, nas mesmas ideias do Watabou: bairros, ruas, muralha
+  com torres e portoes, castelo, templo, rio com pontes, fazendas; praca, templo, castelo, portoes, tavernas e
+  lojas viram pins e o resumo vai pro Diario; mesma semente = mesma cidade), o **Azgaar** (o gerador vem dentro
+  do instalador e abre sem internet; se faltar, abre o site) e o **Watabou** (cidade, vila e One Page Dungeon
+  abrem o site; la voce exporta e depois usa "Importar").
 - **Importar**: os formatos abaixo.
 
 Mapas do **Dungeondraft** (ou de outro editor) no formato **Universal VTT** (`.dd2vtt`, `.uvtt`,
