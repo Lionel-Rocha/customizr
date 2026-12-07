@@ -204,6 +204,18 @@ public class ShopWindow {
         stage.toFront();
     }
 
+    /** Mostra esta loja (se ela estiver na lista). */
+    public boolean select(String shopId) {
+        if (shopList.getItems().isEmpty()) refresh();
+        for (Shop s : shopList.getItems()) {
+            if (s.getId().equals(shopId)) {
+                shopList.getSelectionModel().select(s);
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean isShowing() {
         return stage.isShowing();
     }

@@ -34,6 +34,8 @@ public class MapPin implements OnFloor {
     private String kind = "info";
     /** Nome da cena da mesa que este pin abre (null = so informacao). */
     private String linkedScene;
+    /** Pin de loja: abre esta loja (id da Shop da mesa). */
+    private String shopId;
     /** So o mestre ve (o servidor nem manda pros jogadores). */
     private boolean hidden;
     /** Travado: nao arrasta nem apaga sem querer. */
@@ -83,6 +85,9 @@ public class MapPin implements OnFloor {
         return "info";
     }
     public void setKind(String kind) { this.kind = kind; }
+
+    public String getShopId() { return shopId == null || shopId.isBlank() ? null : shopId; }
+    public void setShopId(String shopId) { this.shopId = shopId; }
 
     public String getLinkedScene() { return linkedScene == null || linkedScene.isBlank() ? null : linkedScene; }
     public void setLinkedScene(String linkedScene) { this.linkedScene = linkedScene; }

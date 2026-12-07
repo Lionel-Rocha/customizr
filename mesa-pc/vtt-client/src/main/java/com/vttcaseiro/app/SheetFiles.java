@@ -252,8 +252,60 @@ final class SheetFiles {
             vis.setOnAction(e -> onSetCharacterHidden(name, !now));
             m.getItems().add(vis);
         }
+        if (ui.networkService.isGm()) {
+            javafx.scene.control.MenuItem link = new javafx.scene.control.MenuItem("Vincular a um jogador...");
+            link.setOnAction(e -> onLinkSheetToPlayer(name));
+            m.getItems().add(link);
+        }
         m.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), del);
         return m;
+    }
+
+    /** Jogadores que o mestre pode escolher como dono: os conectados agora e os que esta mesa ja conheceu. */
+    java.util.Map<String, String> knownPlayers() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>(); // rotulo -> playerId
+        ui.networkService.getPlayerIdsByName().forEach((n, id) -> out.put(n + " (na mesa agora)", id));
+        for (var p : ui.networkService.rememberedPlayers()) {
+            if (p.id == null || out.containsValue(p.id)) continue;
+            out.put((p.name == null || p.name.isBlank() ? p.id : p.name), p.id);
+        }
+        return out;
+    }
+
+    /** Mestre: a ficha passa a ser de um jogador (ele edita e controla os tokens dela), ou volta a ser so do mestre. */
+    void onLinkSheetToPlayer(String name) {
+        if (!ui.masterOnly("vincula fichas a jogadores")) return;
+        java.util.Map<String, String> players = knownPlayers();
+        String nobody = "Ninguém (só o mestre)";
+        List<String> options = new ArrayList<>(players.keySet());
+        options.add(nobody);
+        try {
+            CharacterSheetView v = openViewFor(name);
+            CharacterSheet sheet = v != null ? v.getSheet() : ui.characterService.open(name);
+            String current = players.entrySet().stream().filter(en -> en.getValue().equals(sheet.getOwnerPlayerId()))
+                    .map(java.util.Map.Entry::getKey).findFirst().orElse(nobody);
+            javafx.scene.control.ChoiceDialog<String> d = new javafx.scene.control.ChoiceDialog<>(current, options);
+            d.initOwner(ui.stage);
+            d.setTitle("Vincular ficha");
+            d.setHeaderText(players.isEmpty()
+                    ? "Nenhum jogador conhecido ainda: o jogador precisa entrar na mesa uma vez pra aparecer aqui."
+                    : "De quem é \"" + sheet.getName() + "\"? O dono edita a ficha e mexe nos tokens dela.");
+            d.setContentText("Jogador:");
+            var chosen = d.showAndWait();
+            if (chosen.isEmpty()) return;
+            String id = chosen.get().equals(nobody) ? ui.networkService.getPlayerId() : players.get(chosen.get());
+            sheet.setOwnerPlayerId(id);
+            sheet.setPlayerName(chosen.get().equals(nobody) ? "" : chosen.get().replace(" (na mesa agora)", ""));
+            ui.characterService.save(sheet);
+            ui.networkService.sendCharacterSync(sheet);
+            if (v != null) v.reload(sheet);
+            ui.refreshCharacterList();
+            ui.partyUi.refreshPartyMemberList();
+            ui.logEntries.add(LogEntry.system(chosen.get().equals(nobody) ? "\"" + sheet.getName() + "\" agora é só do mestre."
+                    : "\"" + sheet.getName() + "\" agora é de " + sheet.getPlayerName() + "."));
+        } catch (IOException | RuntimeException ex) {
+            ui.showError("Não deu pra vincular a ficha: " + ex.getMessage());
+        }
     }
 
     private void onSetCharacterHidden(String name, boolean hidden) {
@@ -263,9 +315,6 @@ final class SheetFiles {
             sheet.setHiddenFromPlayers(hidden);
             ui.characterService.save(sheet);
             ui.networkService.sendCharacterSync(sheet);
-            ui.logEntries.add(LogEntry.system(hidden
-                    ? "Ficha escondida: \"" + sheet.getName() + "\" não vai mais pros jogadores (só pro dono, se tiver)."
-                    : "Ficha visível aos jogadores: " + sheet.getName()));
         } catch (IOException | RuntimeException ex) {
             ui.showError("Não deu pra mudar: " + ex.getMessage());
         }
@@ -547,8 +596,6 @@ final class SheetFiles {
                 mob.setHiddenFromPlayers(!now);
                 ui.mobService.save(mob);
                 ui.networkService.sendMobSync(mob);
-                ui.logEntries.add(LogEntry.system((!now ? "Ficha do monstro escondida dos jogadores: "
-                        : "Ficha do monstro visível aos jogadores: ") + mob.getName()));
             } catch (IOException | RuntimeException ex) {
                 ui.showError("Não deu pra mudar: " + ex.getMessage());
             }

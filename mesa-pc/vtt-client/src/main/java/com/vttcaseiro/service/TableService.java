@@ -105,8 +105,13 @@ public class TableService {
     }
 
     private final SceneService scenes;
-    private final CharacterService characters;
+    private CharacterService characters;
     private final Port port;
+
+    /** Na mesa de outra pessoa as fichas ficam numa pasta separada (e voltam pra minha na saida). */
+    public void setCharacters(CharacterService characters) {
+        this.characters = characters;
+    }
 
     public TableService(SceneService scenes, CharacterService characters, Port port) {
         this.scenes = scenes;
@@ -340,8 +345,7 @@ public class TableService {
             return;
         }
         token.setHiddenFromPlayers(hidden);
-        publishTokenUpdate(token);
-        port.announceGm(token.getName() + (hidden ? " agora está oculto dos jogadores." : " foi revelado aos jogadores."));
+        publishTokenUpdate(token); // sem aviso no chat: esconder/revelar nao vira mensagem
     }
 
     /** Anuncia pra mesa, ou so pro mestre se o token esta oculto (o nome
@@ -1628,7 +1632,11 @@ public class TableService {
     }
 
     public void movePin(com.vttcaseiro.model.MapPin pin, double x, double y) {
-        if (pin == null || !requireGm("move pins")) return;
+        if (pin == null) return;
+        if (!requireGm("move pins")) {
+            scenes.pinsChanged(); // o pin volta pro lugar na tela de quem tentou
+            return;
+        }
         if (pin.isLocked()) {
             scenes.pinsChanged(); // volta pro lugar na tela
             return;

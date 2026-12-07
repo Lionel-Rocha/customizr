@@ -79,6 +79,8 @@ public class GameServer {
 
     /** Lojas abertas pelo mestre (quem entra depois recebe). */
     private volatile List<com.vttcaseiro.model.Shop> sharedShops = List.of();
+    /** Nomes das cenas que os jogadores veem na lista (o mestre manda sem as escondidas). */
+    private volatile List<String> sharedSceneNames = null;
 
     private NetMessage pollFor(String id, PollState p, ClientHandler c) {
         List<Integer> counts = new java.util.ArrayList<>();
@@ -1085,6 +1087,7 @@ public class GameServer {
                     if (camp != null) from.send(NetMessage.campaignSync(from.isGm() ? camp : camp.publicCopy()));
                     playingAudio.values().forEach(a -> from.send(NetMessage.audio(a)));
                     if (!sharedShops.isEmpty()) from.send(NetMessage.shopsSync(sharedShops));
+                    if (sharedSceneNames != null && !from.isGm()) from.send(NetMessage.sceneList(sharedSceneNames));
                     polls.forEach((id, p) -> from.send(pollFor(id, p, from)));
                     if (sharedParty != null) {
                         from.send(NetMessage.partySync(sharedParty));
@@ -1152,6 +1155,16 @@ public class GameServer {
                     if (p == null || msg.pollVote == null || msg.pollVote < 0 || msg.pollVote >= p.options.size()) break;
                     p.votes.put(from.getSession().playerId(), msg.pollVote); // um voto por pessoa (da pra trocar)
                     broadcastPoll(msg.text, p);
+                }
+                case "scene_list" -> {
+                    if (!from.isGm()) break;
+                    List<String> names = new java.util.ArrayList<>();
+                    if (msg.sceneNames != null) {
+                        for (String n : msg.sceneNames) if (n != null && !n.isBlank() && names.size() < 2000) names.add(n);
+                    }
+                    sharedSceneNames = List.copyOf(names);
+                    NetMessage out = NetMessage.sceneList(sharedSceneNames);
+                    for (ClientHandler c : clients) if (c != from && c.getSession() != null && !c.isGm()) c.send(out);
                 }
                 case "shops_sync" -> {
                     if (!from.isGm()) break;

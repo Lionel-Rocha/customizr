@@ -620,6 +620,11 @@ public class MesaSelectorView {
     public static Path onlineFolder(Path baseFolder, JoinRequest req) {
         String where = req.relayCode() != null && !req.relayCode().isBlank()
                 ? "ponte " + req.relayCode().trim() : req.host().trim() + " " + req.port().trim();
+        return onlineFolder(baseFolder, where);
+    }
+
+    /** Mesma pasta, a partir de "ponte CODIGO" ou "host porta". */
+    public static Path onlineFolder(Path baseFolder, String where) {
         return baseFolder.resolve(ONLINE_DIR).resolve(com.vttcaseiro.library.MesaBackup.safeName("Online - " + where));
     }
 

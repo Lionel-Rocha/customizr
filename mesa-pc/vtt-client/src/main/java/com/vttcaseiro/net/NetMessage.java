@@ -689,6 +689,16 @@ public class NetMessage {
         return m;
     }
 
+    /** "scene_list": nomes das cenas que os jogadores podem ver na lista (o mestre ja tirou as escondidas). */
+    public java.util.List<String> sceneNames;
+
+    public static NetMessage sceneList(java.util.List<String> names) {
+        NetMessage m = new NetMessage();
+        m.type = "scene_list";
+        m.sceneNames = names;
+        return m;
+    }
+
     public static NetMessage shopsSync(java.util.List<com.vttcaseiro.model.Shop> shops) {
         NetMessage m = new NetMessage();
         m.type = "shops_sync";

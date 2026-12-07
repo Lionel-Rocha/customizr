@@ -63,6 +63,10 @@ public class GameClient {
         default void onShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         }
 
+        /** Cenas do mestre que os jogadores podem ver na lista (abertas ou fechadas, menos as escondidas). */
+        default void onSceneList(java.util.List<String> names) {
+        }
+
         /** Cena de historia pra mostrar (null = esconder). */
         default void onStory(com.vttcaseiro.model.StoryScene story) {
         }
@@ -656,6 +660,7 @@ public class GameClient {
                         msg.pollOptions, msg.pollCounts == null ? java.util.List.of() : msg.pollCounts, msg.pollVote);
             }
             case "shops_sync" -> listener.onShops(msg.shops == null ? java.util.List.of() : msg.shops);
+            case "scene_list" -> listener.onSceneList(msg.sceneNames == null ? java.util.List.of() : msg.sceneNames);
             case "story" -> {
                 if (msg.story != null) {
                     msg.story.sanitize();
@@ -1078,6 +1083,10 @@ public class GameClient {
 
     public void sendShops(java.util.List<com.vttcaseiro.model.Shop> shops) {
         send(NetMessage.shopsSync(shops));
+    }
+
+    public void sendSceneList(java.util.List<String> names) {
+        send(NetMessage.sceneList(names));
     }
 
     public void sendStory(com.vttcaseiro.model.StoryScene s) {

@@ -2215,9 +2215,8 @@ public class MapView extends Pane {
         javafx.scene.Node visual;
         if (img != null) {
             ImageView iv = new ImageView(img);
-            iv.setFitWidth(o.getWidth());
-            iv.setFitHeight(o.getHeight());
             iv.setPreserveRatio(false);
+            stretchImage(iv, o.getWidth(), o.getHeight());
             iv.setSmooth(true);
             visual = iv;
         } else {
@@ -2530,7 +2529,7 @@ public class MapView extends Pane {
             // botao direito (menu do pin) funciona com qualquer ferramenta; o esquerdo so quando ela deixa
             if (e.getButton() != MouseButton.SECONDARY && !pinDraggable()) return;
             if (e.getButton() == MouseButton.PRIMARY) {
-                if (gm) node.requestFocus(); // Delete apaga o pin em foco
+                if (isGmView()) node.requestFocus(); // Delete apaga o pin em foco
                 Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
                 press[0] = p.getX();
                 press[1] = p.getY();
@@ -2538,7 +2537,7 @@ public class MapView extends Pane {
                 press[3] = pin.getY();
                 dragging[0] = false;
                 e.consume();
-            } else if (e.getButton() == MouseButton.SECONDARY && gm && pinHandler != null) {
+            } else if (e.getButton() == MouseButton.SECONDARY && isGmView() && pinHandler != null) {
                 javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
                 javafx.scene.control.MenuItem open = new javafx.scene.control.MenuItem("Abrir cartão");
                 open.setOnAction(a -> pinHandler.open(pin));
@@ -2556,7 +2555,8 @@ public class MapView extends Pane {
             }
         });
         node.setOnMouseDragged(e -> {
-            if (e.getButton() != MouseButton.PRIMARY || !gm || !pinDraggable()) return;
+            // confere agora (nao na hora em que o pin foi desenhado): quem nao e mestre nao arrasta
+            if (e.getButton() != MouseButton.PRIMARY || !isGmView() || !pinDraggable()) return;
             if (pin.isLocked()) {
                 e.consume(); // travado: nem o pin nem o mapa se mexem
                 return;
@@ -2571,9 +2571,12 @@ public class MapView extends Pane {
         });
         node.setOnMouseReleased(e -> {
             if (e.getButton() != MouseButton.PRIMARY || !pinDraggable() || pinHandler == null) return;
-            if (dragging[0]) {
+            if (dragging[0] && !isGmView()) {
+                node.setLayoutX(pin.getX()); // virou jogador no meio do arraste: o pin volta
+                node.setLayoutY(pin.getY());
+            } else if (dragging[0]) {
                 pinHandler.moved(pin, node.getLayoutX(), node.getLayoutY());
-            } else if (pinTool && gm) {
+            } else if (pinTool && isGmView()) {
                 pinHandler.edit(pin);
             } else {
                 pinHandler.open(pin);
@@ -2582,7 +2585,7 @@ public class MapView extends Pane {
             e.consume();
         });
         node.setOnKeyPressed(e -> {
-            if (!gm || pinHandler == null) return;
+            if (!isGmView() || pinHandler == null) return;
             if (e.getCode() == javafx.scene.input.KeyCode.DELETE || e.getCode() == javafx.scene.input.KeyCode.BACK_SPACE) {
                 if (!pin.isLocked()) pinHandler.remove(pin);
                 e.consume();
@@ -3013,12 +3016,39 @@ public class MapView extends Pane {
         h = Math.min(h, MAP_MAX_SIDE);
         boolean stretch = img != null && (viewFloor != 0 || g.hasCustomMapSize() || img.getWidth() < w - 0.5 || img.getHeight() < h - 0.5);
         backgroundView.setPreserveRatio(false);
-        backgroundView.setFitWidth(stretch ? w : 0);
-        backgroundView.setFitHeight(stretch ? h : 0);
+        if (stretch) {
+            stretchImage(backgroundView, w, h);
+        } else {
+            backgroundView.setFitWidth(0);
+            backgroundView.setFitHeight(0);
+            backgroundView.getTransforms().clear();
+        }
         mapW = w;
         mapH = h;
         canvasScale = Math.min(1.0, CANVAS_MAX_SIDE / Math.max(w, h));
         sizeCanvas(gridCanvas);
+    }
+
+    /** Maior lado que uma imagem esticada ocupa "de verdade" antes da ampliacao (ver stretchImage). */
+    public static final double STRETCH_MAX_SIDE = 8192;
+
+    /**
+     * Estica a imagem pra w x h (pixels de mapa). Acima de STRETCH_MAX_SIDE o ImageView fica desse tamanho e uma
+     * ampliacao leva ao tamanho certo: no ImageView de dezenas de milhares de pixels (cena com o tamanho do mapa
+     * aumentado) a placa de video podia desistir de desenhar e a imagem sumia. Mesmo lugar, mesmo tamanho na tela.
+     */
+    static void stretchImage(ImageView iv, double w, double h) {
+        double side = Math.max(w, h);
+        if (!(side > STRETCH_MAX_SIDE)) {
+            iv.setFitWidth(w);
+            iv.setFitHeight(h);
+            iv.getTransforms().clear();
+            return;
+        }
+        double k = STRETCH_MAX_SIDE / side;
+        iv.setFitWidth(Math.max(1, w * k));
+        iv.setFitHeight(Math.max(1, h * k));
+        iv.getTransforms().setAll(new javafx.scene.transform.Scale(w / iv.getFitWidth(), h / iv.getFitHeight(), 0, 0));
     }
 
     /** Ajusta o Canvas pro mapa: no maximo CANVAS_MAX_SIDE de lado, esticado na tela pra cobrir o mapa todo. */

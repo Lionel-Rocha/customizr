@@ -143,4 +143,58 @@ class HugeMapUiTest {
             stage.close();
         });
     }
+    /**
+     * Cena com o tamanho do mapa alterado pra muito maior que a imagem (ex.: 500 x 500 casas de 120): a imagem
+     * esticada passava do limite da placa de video e o mapa sumia (so ficava a grade).
+     */
+    @Test
+    void stretchedBackgroundStillRendersOnHugeMap() throws Exception {
+        Assumptions.assumeTrue(fxReady, "sem tela");
+        BufferedImage red = new BufferedImage(1500, 1000, BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D gr = red.createGraphics();
+        gr.setColor(java.awt.Color.RED);
+        gr.fillRect(0, 0, 1500, 1000);
+        gr.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(red, "png", out);
+        for (int[] size : new int[][] {{500, 500}, {500, 20}, {60, 40}}) {
+            SceneModel scene = new SceneModel();
+            scene.setBackgroundImageData(java.util.Base64.getEncoder().encodeToString(out.toByteArray()));
+            scene.getGrid().setCellSize(120);
+            scene.getGrid().setMapSizeCells(size[0], size[1]);
+            scene.getGrid().setVisible(false);
+            onFx(() -> {
+                MapView view = new MapView(scene);
+                Stage stage = new Stage();
+                stage.setScene(new Scene(view, 900, 600));
+                stage.show();
+                view.loadBackgroundImage();
+                assertEquals(Math.min(MapView.MAP_MAX_SIDE, size[0] * 120.0), view.mapWidth(), 0.01);
+                javafx.scene.image.ImageView bg;
+                try {
+                    java.lang.reflect.Field f = MapView.class.getDeclaredField("backgroundView");
+                    f.setAccessible(true);
+                    bg = (javafx.scene.image.ImageView) f.get(view);
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+                assertTrue(Math.max(bg.getFitWidth(), bg.getFitHeight()) <= MapView.STRETCH_MAX_SIDE + 0.5,
+                        "a imagem nao fica maior que a placa aguenta: " + bg.getFitWidth());
+                assertEquals(view.mapWidth(), bg.getBoundsInParent().getWidth(), 1, "mas cobre o mapa todo");
+                assertEquals(view.mapHeight(), bg.getBoundsInParent().getHeight(), 1);
+                for (Runnable move : new Runnable[] {view::fitToView, view::resetView}) {
+                    move.run();
+                    WritableImage shot = view.snapshot(screen(), null);
+                    int reds = 0;
+                    for (int y = 0; y < 600; y += 20)
+                        for (int x = 0; x < 900; x += 20) {
+                            int argb = shot.getPixelReader().getArgb(x, y);
+                            if (((argb >> 16) & 0xff) > 200 && ((argb >> 8) & 0xff) < 60) reds++;
+                        }
+                    assertTrue(reds > 20, "mapa " + size[0] + "x" + size[1] + ": imagem nao apareceu (" + reds + " pontos)");
+                }
+                stage.close();
+            });
+        }
+    }
 }

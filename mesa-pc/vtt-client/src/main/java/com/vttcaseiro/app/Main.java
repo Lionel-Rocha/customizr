@@ -1729,6 +1729,65 @@ public class Main extends Application {
     /** Quem recebe as mensagens da conexao de agora. */
     AppGameListener tableListener;
 
+    /** A minha mesa, guardada enquanto estou na de outra pessoa usando a copia dela (null = nao troquei de pasta). */
+    private MesaRepository homeRepository;
+    private MesaService homeMesaService;
+    private CharacterService homeCharacterService;
+    private MobService homeMobService;
+    private MobImportService homeMobImportService;
+    private PartyService homePartyService;
+
+    /**
+     * Jogador entrando na mesa de outra pessoa com a propria mesa aberta: fichas, monstros, cenas e grupo passam a ser
+     * os da copia local daquela mesa (a mesma pasta de "Entrar numa mesa online"). Antes eles iam pra pasta da minha
+     * mesa: a lista mostrava as minhas coisas misturadas com as dela, e as dela ficavam gravadas na minha.
+     */
+    private void useTableCopy() {
+        if (homeRepository != null || networkService.isGm() || inOnlineFolder()) return;
+        String where = networkService.connectedPlace();
+        java.nio.file.Path base = mesaRepository.getRoot().toAbsolutePath().getParent();
+        if (where == null || base == null) return;
+        try {
+            MesaRepository copy = new com.vttcaseiro.library.LibraryStorage(MesaSelectorView.onlineFolder(base, where));
+            for (CharacterSheetView view : new ArrayList<>(openSheetViews.values())) view.close(); // grava as minhas
+            homeRepository = mesaRepository;
+            homeMesaService = mesaService;
+            homeCharacterService = characterService;
+            homeMobService = mobService;
+            homeMobImportService = mobImportService;
+            homePartyService = partyService;
+            switchStorage(copy, new MesaService(copy), new CharacterService(copy), new MobService(copy), new PartyService(copy));
+        } catch (IOException ex) {
+            logEntries.add(LogEntry.error("Não deu pra separar a mesa de lá da sua (as listas podem misturar): " + ex.getMessage()));
+        }
+    }
+
+    /** Saiu da mesa de outra pessoa: as listas voltam a ser as da minha mesa. */
+    private void leaveTableCopy() {
+        if (homeRepository == null) return;
+        for (CharacterSheetView view : new ArrayList<>(openSheetViews.values())) view.close(); // grava na copia de la
+        MesaRepository home = homeRepository;
+        homeRepository = null;
+        mobImportService = homeMobImportService;
+        switchStorage(home, homeMesaService, homeCharacterService, homeMobService, homePartyService);
+    }
+
+    private void switchStorage(MesaRepository repo, MesaService maps, CharacterService sheets, MobService mobs, PartyService party) {
+        mesaRepository = repo;
+        mesaService = maps;
+        characterService = sheets;
+        mobService = mobs;
+        if (homeRepository != null) mobImportService = new MobImportService(repo, mobs);
+        partyService = party;
+        table.setCharacters(sheets);
+        refreshCharacterList();
+        refreshMobList();
+        if (mobCountLabel != null) mobCountLabel.setText(mobService.list().size() + " monstro(s) nesta mesa.");
+        refreshMapList();
+        partyUi.refreshPartyMemberList();
+        partyUi.refreshPartyInventoryList();
+    }
+
     /** Da pra gravar cena, grupo e campanha nesta pasta? (na mesa de outra pessoa, so se a pasta for a copia dela) */
     boolean savesHere() {
         return !visiting || inOnlineFolder();
@@ -1753,6 +1812,7 @@ public class Main extends Application {
             groupNotes.clear(); // as minhas continuam no arquivo; aqui ficam so as da mesa
             journalUi.refreshPlayerNotes();
         }
+        useTableCopy();
     }
 
     /** Saiu da mesa de outra pessoa: volta o que estava aberto aqui. */
@@ -1768,6 +1828,8 @@ public class Main extends Application {
         campaignFromTable = false;
         SceneModel mine = homeScene;
         homeScene = null;
+        tableSceneNames = null;
+        leaveTableCopy(); // antes de tudo: as listas e a pasta voltam a ser as da minha mesa
         refreshProgress(); // volta a ter (ou perde) os botoes
         if (inOnlineFolder()) return;
         campaign = com.vttcaseiro.model.Campaign.load(mesaRepository.getRoot());
@@ -2675,6 +2737,26 @@ public class Main extends Application {
         grid.addRow(2, new Label("Texto"), text);
         grid.add(hidden, 1, 3);
         grid.addRow(4, new Label("Abre o mapa"), link);
+        // pin de loja: liga a uma loja da mesa (clicar no pin abre a loja)
+        java.util.Map<String, String> shopIds = new java.util.LinkedHashMap<>();
+        String noShop = "(nenhuma)";
+        shopIds.put(noShop, null);
+        for (com.vttcaseiro.model.Shop s : workingShops()) shopIds.putIfAbsent(s.getName(), s.getId());
+        ComboBox<String> shopPick = new ComboBox<>(FXCollections.observableArrayList(shopIds.keySet()));
+        shopPick.setValue(shopIds.entrySet().stream().filter(en -> java.util.Objects.equals(en.getValue(), pin.getShopId()))
+                .map(java.util.Map.Entry::getKey).findFirst().orElse(noShop));
+        shopPick.setTooltip(new Tooltip("Clicar no pin abre esta loja (pros jogadores, só se ela estiver aberta)."));
+        Label shopLabel = new Label("Loja");
+        Runnable showShopPick = () -> {
+            boolean on = "loja".equals(kind.getValue()) || pin.getShopId() != null;
+            shopPick.setVisible(on);
+            shopPick.setManaged(on);
+            shopLabel.setVisible(on);
+            shopLabel.setManaged(on);
+        };
+        kind.valueProperty().addListener((o, a, b) -> showShopPick.run());
+        showShopPick.run();
+        grid.addRow(7, shopLabel, shopPick);
         HBox linkButtons = new HBox(6, newScene, generate);
         grid.add(linkButtons, 1, 5);
         Label linkHint = new Label("Ligado a uma cena, o pin vira uma porta: o mestre clica e a mesa toda vai pra la "
@@ -2705,6 +2787,7 @@ public class Main extends Application {
         pin.setText(text.getText());
         pin.setHidden(hidden.isSelected());
         pin.setLinkedScene(none.equals(link.getValue()) ? null : link.getValue());
+        pin.setShopId(shopPick.isVisible() ? shopIds.get(shopPick.getValue()) : null);
         if (pin.getGeneratorUrl() == null) {
             pin.setGeneratorUrl(com.vttcaseiro.importer.GeneratorLinks.forPlace(pin.getTitle(), pin.getKind(), 0));
         }
@@ -2787,6 +2870,12 @@ public class Main extends Application {
             card.getChildren().add(empty);
         }
         javafx.scene.layout.FlowPane actions = new javafx.scene.layout.FlowPane(6, 6);
+        if (pin.getShopId() != null) {
+            Button shop = new Button("Abrir a loja", com.vttcaseiro.view.Icons.icon("open", 14));
+            shop.getStyleClass().add("button-primary");
+            shop.setOnAction(e -> openShop(pin.getShopId(), pin.getTitle()));
+            actions.getChildren().add(shop);
+        }
         if (pin.getLinkedScene() != null) {
             if (gm) {
                 Button go = new Button("Abrir mapa: " + pin.getLinkedScene(), com.vttcaseiro.view.Icons.icon("map", 14));
@@ -4458,7 +4547,11 @@ public class Main extends Application {
         mapListView.setOnMouseClicked(e -> {
             if (e.getClickCount() == 2 && e.getButton() == javafx.scene.input.MouseButton.PRIMARY) {
                 SceneEntry sel = selectedSceneEntry();
-                if (sel != null && !sel.folder()) onOpenMapFromMesa(sel.name());
+                if (sel != null && !sel.folder() && visiting && !networkService.isGm()
+                        && !mesaService.listMaps().contains(sel.name())) {
+                    logEntries.add(LogEntry.system("\"" + sel.name() + "\" é uma cena do mestre: você entra nela quando ele abrir"
+                            + " pra mesa (ou levar você até lá)."));
+                } else if (sel != null && !sel.folder()) onOpenMapFromMesa(sel.name());
             }
         });
         mapListView.setOnContextMenuRequested(e -> {
@@ -6043,7 +6136,7 @@ public class Main extends Application {
                 n++;
             }
             logEntries.add(LogEntry.system("Encontro \"" + enc.name + "\" no mapa: " + n + " token(s)"
-                    + (hidden ? ", escondidos dos jogadores" : "") + (rollInitiative ? ", iniciativa rolada" : "") + "."));
+                    + (rollInitiative ? ", iniciativa rolada" : "") + "."));
         }
     }
 
@@ -7728,9 +7821,8 @@ public class Main extends Application {
             }
         }
         mapHolder.getChildren().setAll(buildMapArea()); // faixa "escondida" aparece/some
-        refreshSceneStrip();
-        logEntries.add(LogEntry.system(hidden ? "Cena escondida dos jogadores: eles veem só um aviso até você mostrar."
-                : "Cena liberada pros jogadores."));
+        refreshSceneStrip(); // sem aviso no chat: a faixa da cena ja mostra se esta escondida
+        shareSceneList(); // a cena some (ou volta) na lista dos jogadores
     }
 
     /** Abre a cena so pro mestre preparar: os jogadores ficam com o aviso "o mestre esta preparando". */
@@ -7769,7 +7861,7 @@ public class Main extends Application {
             groupMapName = name;
             sideViewing = false;
             if (currentSceneLabel != null) currentSceneLabel.setText("Cena atual: " + name);
-            logEntries.add(LogEntry.system(hidden ? "Cena aberta escondida (preparando): " + name : "Cena aberta: " + name));
+            logEntries.add(LogEntry.system("Cena aberta: " + name));
         } catch (IOException ex) {
             showError("Não foi possível abrir: " + ex.getMessage());
         } catch (RuntimeException ex) {
@@ -7851,8 +7943,28 @@ public class Main extends Application {
         if (mapListView.getRoot() != null) collectExpanded(mapListView.getRoot(), open);
         boolean firstTime = mapListView.getRoot() == null;
         javafx.scene.control.TreeItem<SceneEntry> root = new javafx.scene.control.TreeItem<>(new SceneEntry("", "", true));
-        fillSceneFolder(root, "", mesaService.listMaps(), open, firstTime);
+        fillSceneFolder(root, "", scenesInList(), open, firstTime);
         mapListView.setRoot(root);
+        shareSceneList();
+    }
+
+    /** Cenas que o mestre mandou pra lista dos jogadores (null = ainda nao chegou, ou nao estou na mesa de ninguem). */
+    List<String> tableSceneNames;
+    private List<String> lastSharedScenes;
+
+    /** Na mesa de outra pessoa a lista mostra as cenas do mestre (abertas ou nao, menos as escondidas); na minha, as minhas. */
+    private List<String> scenesInList() {
+        if (visiting && !networkService.isGm() && tableSceneNames != null) return tableSceneNames;
+        return mesaService.listMaps();
+    }
+
+    /** Mestre online: manda pros jogadores os nomes das cenas que eles podem ver (so quando a lista muda). */
+    void shareSceneList() {
+        if (!networkService.isConnected() || !networkService.isGm() || visiting || mesaService == null) return;
+        List<String> names = mesaService.mapsPlayersSee();
+        if (names.equals(lastSharedScenes)) return;
+        lastSharedScenes = names;
+        networkService.sendSceneList(names);
     }
 
     private static void collectExpanded(javafx.scene.control.TreeItem<SceneEntry> item, java.util.Set<String> out) {
@@ -8166,6 +8278,20 @@ public class Main extends Application {
     private List<com.vttcaseiro.model.Shop> workingShops() {
         if (shopsWorking == null) shopsWorking = new ArrayList<>(shopStore.load());
         return shopsWorking;
+    }
+
+    /** Pin de loja: abre a janela das lojas ja nela. Jogador so ve loja aberta pelo mestre. */
+    void openShop(String shopId, String placeName) {
+        boolean known = runsShops() ? workingShops().stream().anyMatch(s -> s.getId().equals(shopId))
+                : receivedShops.stream().anyMatch(s -> s.getId().equals(shopId));
+        if (!known) {
+            logEntries.add(LogEntry.system(runsShops() ? "A loja ligada a \"" + placeName + "\" foi apagada. Edite o pin pra escolher outra."
+                    : "A loja de \"" + placeName + "\" está fechada agora."));
+            return;
+        }
+        openShops();
+        shopWindow.refresh();
+        shopWindow.select(shopId);
     }
 
     void openShops() {
@@ -8491,8 +8617,7 @@ public class Main extends Application {
             refreshCharacterList();
             shareNewSheet(sheet);
             openSheetView(sheet);
-            logEntries.add(LogEntry.system("Ficha criada: " + sheet.getName()
-                    + (sheet.isHiddenFromPlayers() ? " (escondida dos jogadores)" : "")));
+            logEntries.add(LogEntry.system("Ficha criada: " + sheet.getName()));
         } catch (IllegalArgumentException | IOException ex) {
             showError("Não foi possível criar a ficha: " + ex.getMessage());
         }
@@ -10165,6 +10290,14 @@ public class Main extends Application {
         }
 
         @Override
+        public void onSceneList(List<String> names) {
+            onTable(() -> {
+                tableSceneNames = new ArrayList<>(names);
+                refreshMapList();
+            });
+        }
+
+        @Override
         public void onShops(List<com.vttcaseiro.model.Shop> shops) {
             onTable(() -> {
                 receivedShops = new ArrayList<>(shops);
@@ -10217,6 +10350,8 @@ public class Main extends Application {
                     justJoined = false;
                     shareOnJoin(received);
                 }
+                lastSharedScenes = null; // alguem entrou: a lista das cenas vai de novo (o servidor tambem guarda)
+                shareSceneList();
                 refreshConnectionButton();
                 refreshOnlinePlayers.run();
                 refreshPlayersStrip(); // quem esta ausente pode ter mudado sem a lista de nomes mudar

@@ -16,6 +16,8 @@ public class MesaService {
     private static final Log log = Log.of(MesaService.class);
 
     private final MesaRepository repository;
+    /** Se cada cena esta escondida dos jogadores (pra lista que vai pra eles), sem reler o arquivo toda vez. */
+    private final java.util.Map<String, Boolean> hiddenCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public MesaService(MesaRepository repository) {
         this.repository = repository;
@@ -45,6 +47,7 @@ public class MesaService {
         }
         scene.setName(name.trim());
         repository.saveMap(scene, scene.getName());
+        hiddenCache.put(MesaRepository.fileNameOf(scene.getName()), scene.isHiddenFromPlayers());
         log.info("Cena salva: " + scene.getName());
     }
 
@@ -82,10 +85,27 @@ public class MesaService {
         return repository.loadMap(name);
     }
 
+    /** Cenas que os jogadores podem ver na lista: todas as gravadas, menos as escondidas (abertas ou nao). */
+    public List<String> mapsPlayersSee() {
+        List<String> out = new java.util.ArrayList<>();
+        for (String name : listMaps()) {
+            Boolean hidden = hiddenCache.computeIfAbsent(name, n -> {
+                try {
+                    return repository.loadMap(n).isHiddenFromPlayers();
+                } catch (IOException | RuntimeException ex) {
+                    return true; // nao abriu: melhor nao mostrar
+                }
+            });
+            if (!hidden) out.add(name);
+        }
+        return out;
+    }
+
     /** Apaga a cena salva (o arquivo). Pins de outras cenas que abriam ela ficam so como informacao. */
     public void deleteMap(String name) throws IOException {
         if (name == null || !listMaps().contains(name)) throw new IOException("Cena não encontrada: " + name);
         repository.deleteMap(name);
+        hiddenCache.remove(name);
         relinkPins(name, null);
         log.info("Cena apagada: " + name);
     }

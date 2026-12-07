@@ -196,6 +196,8 @@ class HomeDataUiTest {
     @Test
     void visitingAnotherTableNeverTouchesMine(@TempDir Path dir) throws Exception {
         LibraryStorage mine = myTable(dir);
+        mine.saveCharacter(new com.vttcaseiro.character.CharacterSheet("MINHA FICHA"), "MINHA FICHA");
+        mine.saveMob(new com.vttcaseiro.mob.MobSheet("MEU MONSTRO"), "MEU MONSTRO");
         GameServer server = new GameServer(0, scene("Taverna", "DELE"));
         server.start();
         GameClient gm = client("mestre");
@@ -207,15 +209,25 @@ class HomeDataUiTest {
             gm.sendPartySync(new Party("GRUPO DO MESTRE"));
 
             SceneService scenes = field(main, "sceneService");
-            PartyService party = field(main, "partyService");
+            // na mesa de la o grupo e outro (copia separada): le sempre o que o programa esta usando agora
+            java.util.function.Supplier<PartyService> party = () -> {
+                try {
+                    return field(main, "partyService");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
             NetworkService ns = field(main, "networkService");
             fx(() -> openScene(main, "Taverna"));
             // mudanca ainda nao gravada quando entra: tem que ser gravada na MINHA cena
             fx(() -> { scenes.addToken(new TokenModel("MEU 2", null)); return null; });
             connect(main, server.getPort(), false);
             waitFor(() -> tokens(scenes.getScene()).equals(List.of("DELE"))
-                    && party.getParty().getName().equals("GRUPO DO MESTRE"), "entrou na mesa do mestre");
+                    && party.get().getParty().getName().equals("GRUPO DO MESTRE"), "entrou na mesa do mestre");
             assertFalse(ns.isGm());
+            // as fichas, monstros e cenas da minha mesa nao aparecem na mesa dos outros
+            assertEquals(List.of(), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "characterListView").getItems())));
+            assertEquals(List.of(), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "mobListView").getItems())));
 
             fx(() -> {
                 call(main.partyUi, "savePartyAndSync", new Class[]{String.class}, "item no baú");
@@ -224,7 +236,9 @@ class HomeDataUiTest {
                 return call(main, "leaveTable", new Class[]{});
             });
             waitFor(() -> tokens(scenes.getScene()).equals(List.of("MEU", "MEU 2")), "a minha cena voltou pra tela");
-            assertEquals("MEU GRUPO", fx(() -> party.getParty().getName()));
+            assertEquals("MEU GRUPO", fx(() -> party.get().getParty().getName()));
+            assertEquals(List.of("MINHA FICHA"), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "characterListView").getItems())));
+            assertEquals(List.of("MEU MONSTRO"), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "mobListView").getItems())));
             assertEquals("MINHAS ANOTACOES", notes(fx(() -> field(main, "campaign"))));
 
             // e mexer depois de sair grava o que e meu
