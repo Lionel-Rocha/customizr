@@ -226,8 +226,10 @@ class HomeDataUiTest {
                     && party.get().getParty().getName().equals("GRUPO DO MESTRE"), "entrou na mesa do mestre");
             assertFalse(ns.isGm());
             // as fichas, monstros e cenas da minha mesa nao aparecem na mesa dos outros
-            assertEquals(List.of(), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "characterListView").getItems())));
-            assertEquals(List.of(), fx(() -> new java.util.ArrayList<>(HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "mobListView").getItems())));
+            // a lista e trocada logo depois da cena (outra volta do JavaFX): espera em vez de conferir no mesmo instante
+            waitFor(() -> HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "characterListView").getItems().isEmpty()
+                    && HomeDataUiTest.<javafx.scene.control.ListView<String>>field(main, "mobListView").getItems().isEmpty(),
+                    "fichas e monstros da minha mesa somem na mesa do mestre");
 
             fx(() -> {
                 call(main.partyUi, "savePartyAndSync", new Class[]{String.class}, "item no baú");
