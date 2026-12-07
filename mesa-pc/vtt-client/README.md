@@ -236,15 +236,24 @@ Painel **Fichas** > **"Importar..."**. Aceita:
 Antes de salvar aparece um resumo e o que conferir (ex.: CA que o D&D Beyond nao
 manda pronta). A ficha importada vira uma ficha nova, do jogador que importou.
 
-### Importar mapas (Azgaar, Watabou e Dungeondraft)
+### Nova cena: imagem, geradores ou importar
+
+Painel **Mapa** > **"Nova cena..."** (ou o cartao "Comece aqui" no mapa vazio) mostra tres caminhos:
+
+- **Por uma imagem**: qualquer mapa em imagem do computador.
+- **Geradores**: a **masmorra aqui no programa** (estilo donjon, regras 2024: salas, corredores, portas,
+  escadas, encontros com o orcamento de XP do DMG 2024 e os monstros da mesa, armadilhas e tesouro; vira cena
+  com paredes, pins ocultos com o conteudo de cada sala e o texto no Diario; mesma semente = mesma masmorra),
+  o **Azgaar** (abre o gerador) e o **Watabou** (cidade, vila e One Page Dungeon abrem o site; la voce exporta
+  e depois usa "Importar").
+- **Importar**: os formatos abaixo.
 
 Mapas do **Dungeondraft** (ou de outro editor) no formato **Universal VTT** (`.dd2vtt`, `.uvtt`,
-`.df2vtt`): no Dungeondraft, File > Export > Universal VTT, com imagem em PNG. No Customizr, a mesma
-opcao de importar mapa > "Dungeondraft / Universal VTT". Vem a imagem, a grade, as paredes, as portas
+`.df2vtt`): no Dungeondraft, File > Export > Universal VTT, com imagem em PNG. No Customizr, Nova cena >
+Importar > "Dungeondraft / Universal VTT". Vem a imagem, a grade, as paredes, as portas
 (abertas ou fechadas) e as luzes, com a visao ja ligada.
 
-Painel **Mapa** > **"Importar mapa (Azgaar / Watabou)..."** (ou o cartao "Comece aqui"
-no mapa vazio):
+Em **Nova cena > Importar**:
 
 - **Watabou - One Page Dungeon** (watabou.github.io): botao direito no mapa >
   Export > **JSON**. Vira uma cena pronta: o Customizr desenha a masmorra (piso,

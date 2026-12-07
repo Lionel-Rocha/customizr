@@ -119,7 +119,7 @@ final class AzgaarWorlds {
         javafx.scene.control.ButtonType yes = new javafx.scene.control.ButtonType("Importar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
         javafx.scene.control.ButtonType no = new javafx.scene.control.ButtonType("Agora não", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
         Alert a = new Alert(Alert.AlertType.CONFIRMATION, "Chegou um mundo do Azgaar nos seus Downloads:\n"
-                + file.getFileName() + "\n\nImportar agora? Se disser que não, dá pra importar depois em Importar mapa.", yes, no);
+                + file.getFileName() + "\n\nImportar agora? Se disser que não, dá pra importar depois em Nova cena > Importar.", yes, no);
         a.initOwner(ui.stage);
         a.setTitle("Mundo do Azgaar");
         a.setHeaderText("Importar o mundo que você salvou?");
@@ -489,7 +489,7 @@ final class AzgaarWorlds {
     private com.vttcaseiro.model.SavedWorld pickSavedWorld(String title) {
         List<com.vttcaseiro.model.SavedWorld> worlds = worldStore().load();
         if (worlds.isEmpty()) {
-            ui.showError("Nenhum mundo do Azgaar nesta mesa ainda. Importe um: Importar mapa > \"Azgaar - mundo\".");
+            ui.showError("Nenhum mundo do Azgaar nesta mesa ainda. Importe um: Nova cena > Importar > \"Mundo do Azgaar\".");
             return null;
         }
         com.vttcaseiro.model.SavedWorld sw = worlds.get(worlds.size() - 1);

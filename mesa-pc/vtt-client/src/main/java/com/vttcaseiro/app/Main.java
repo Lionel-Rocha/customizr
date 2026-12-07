@@ -3051,12 +3051,10 @@ public class Main extends Application {
         text.setWrapText(true);
         text.setMaxWidth(380);
         text.setStyle("-fx-text-alignment: center;");
-        Button newScene = new Button("Nova cena (imagem)...", com.vttcaseiro.view.Icons.icon("add", 14));
+        Button newScene = new Button("Nova cena...", com.vttcaseiro.view.Icons.icon("add", 14));
         newScene.getStyleClass().add("button-primary");
-        newScene.setOnAction(e -> onNewScene());
-        Button importMap = new Button("Importar mapa (Azgaar / Watabou)...", com.vttcaseiro.view.Icons.icon("upload", 14));
-        importMap.setOnAction(e -> onImportGeneratedMap());
-        HBox buttons = new HBox(8, newScene, importMap);
+        newScene.setOnAction(e -> showNewSceneChooser());
+        HBox buttons = new HBox(8, newScene);
         buttons.setAlignment(Pos.CENTER);
         VBox card = new VBox(10, com.vttcaseiro.view.Icons.logo(56), title, text, buttons);
         card.setAlignment(Pos.CENTER);
@@ -3069,8 +3067,8 @@ public class Main extends Application {
                     && sc.getDrawings().isEmpty();
             boolean gm = networkService.isGm();
             text.setText(gm
-                    ? "Escolha uma imagem de mapa do seu computador, ou traga um mapa pronto do Azgaar (mundos) "
-                    + "ou do Watabou (masmorras, cidades e vilas). Depois é só arrastar fichas e monstros pra cá."
+                    ? "Crie a cena com uma imagem do seu computador, com um gerador (masmorra aqui no programa, Azgaar ou "
+                    + "Watabou) ou importando um mapa pronto. Depois é só arrastar fichas e monstros pra cá."
                     : "Esperando o mestre abrir um mapa. Enquanto isso, abra sua ficha na aba Fichas.");
             buttons.setVisible(gm);
             buttons.setManaged(gm);
@@ -4650,22 +4648,19 @@ public class Main extends Application {
         treeHint.getStyleClass().add("label-muted");
         treeHint.setWrapText(true);
 
-        Button newSceneButton = new Button("Nova cena (imagem)...", com.vttcaseiro.view.Icons.icon("add", 14));
+        Button newSceneButton = new Button("Nova cena...", com.vttcaseiro.view.Icons.icon("add", 14));
         newSceneButton.getStyleClass().add("button-primary");
-        newSceneButton.setOnAction(e -> onNewScene());
+        newSceneButton.setTooltip(new Tooltip("Nova cena: com uma imagem, com um gerador (masmorra, Azgaar, Watabou) ou importando um mapa"));
+        newSceneButton.setOnAction(e -> showNewSceneChooser());
         Button saveSceneButton = new Button("Salvar cena atual na mesa");
         saveSceneButton.setOnAction(e -> onSaveCurrentScene());
         sceneSaveStatus = new Label("A cena é salva sozinha 2 s depois de cada mudança (mestre/offline).");
         sceneSaveStatus.getStyleClass().add("live-status");
         sceneSaveStatus.getStyleClass().add("label-muted");
         sceneSaveStatus.setWrapText(true);
-        Button importMapButton = new Button("Importar mapa (Azgaar, Watabou, Dungeondraft)...", com.vttcaseiro.view.Icons.icon("upload", 14));
-        importMapButton.setTooltip(new Tooltip("Masmorra do One Page Dungeon (JSON) e Universal VTT (.dd2vtt) viram cena com "
-                + "paredes e portas; mundo do Azgaar e cidades/vilas do Watabou entram como imagem (PNG/JPG)."));
-        importMapButton.setOnAction(e -> onImportGeneratedMap());
         Button regionButton = new Button("Região de um mundo (Azgaar)...", com.vttcaseiro.view.Icons.icon("map", 14));
         regionButton.setTooltip(new Tooltip("Abre a região em volta de uma cidade de um mundo do Azgaar como cena nova, "
-                + "ampliada e com os pins de lá (o mundo vem de Importar mapa > \"Azgaar - mundo salvo (.map)\")."));
+                + "ampliada e com os pins de lá (o mundo vem de Nova cena > Importar > \"Mundo do Azgaar\")."));
         regionButton.setOnAction(e -> azgaarUi.onAzgaarRegion());
         Button worldEditButton = new Button("Editar mundo (Azgaar)...", com.vttcaseiro.view.Icons.icon("edit", 14));
         worldEditButton.setTooltip(new Tooltip("Troca nomes e cores dos reinos e nomes/população das cidades de um mundo "
@@ -4676,7 +4671,7 @@ public class Main extends Application {
         configButton.setOnAction(e -> showSceneConfig());
         saveSceneButton.setGraphic(com.vttcaseiro.view.Icons.icon("save", 14));
         // cabecalho enxuto: o titulo e os icones (o nome de cada um fica na dica)
-        for (Button b : List.of(newSceneButton, importMapButton, newFolderButton, saveSceneButton, configButton)) {
+        for (Button b : List.of(newSceneButton, newFolderButton, saveSceneButton, configButton)) {
             if (b.getTooltip() == null) b.setTooltip(new Tooltip(b.getText()));
             else b.getTooltip().setText(b.getText() + ": " + b.getTooltip().getText());
             b.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
@@ -4706,7 +4701,7 @@ public class Main extends Application {
         scenesTitle.setMinWidth(Region.USE_PREF_SIZE);
         Region headerGrow = new Region();
         HBox.setHgrow(headerGrow, Priority.ALWAYS);
-        HBox scenesHeader = new HBox(4, scenesTitle, headerGrow, newSceneButton, importMapButton, worldMenu, newFolderButton,
+        HBox scenesHeader = new HBox(4, scenesTitle, headerGrow, newSceneButton, worldMenu, newFolderButton,
                 saveSceneButton, configButton);
         scenesHeader.setAlignment(Pos.CENTER_LEFT);
         scenesHeader.getStyleClass().add("label-section-row");
@@ -7383,36 +7378,104 @@ public class Main extends Application {
         }
     }
 
-    /** Importa mapa de gerador: masmorra do Watabou (JSON) ou imagem do Azgaar/Watabou. */
-    private void onImportGeneratedMap() {
-        String dungeon = "Watabou - masmorra (One Page Dungeon, .json): cena pronta com paredes e portas";
-        String city = "Watabou - cidade, vila, caverna... (imagem .png/.jpg)";
-        String world = "Azgaar - só a imagem (.png/.jpg, com o JSON opcional pras cidades)";
-        String uvtt = "Dungeondraft / Universal VTT (.dd2vtt, .uvtt, .df2vtt): mapa com paredes, portas e luzes";
-        String saved = "Azgaar - mundo (.map do Save ou JSON \"Full\" do Export): reinos viram facções, cidades e marcadores viram pins";
-        String create = "Azgaar - criar um mundo agora (abre o gerador; ao salvar, o programa oferece importar)";
-        String generate = "Gerar masmorra aqui (sem site): salas, portas, encontros 5.5e com os monstros da mesa, armadilhas e tesouro";
-        javafx.scene.control.ChoiceDialog<String> pick = new javafx.scene.control.ChoiceDialog<>(generate, generate, saved, create, dungeon, city, world, uvtt);
-        pick.initOwner(stage);
-        pick.setTitle("Importar mapa");
-        pick.setHeaderText("De onde vem o mapa?\n"
-                + "No One Page Dungeon: botão direito no mapa > Export > JSON.\n"
-                + "No Azgaar: Save (o .map) ou Export > JSON > \"Full\"; o programa desenha o mapa sozinho.\n"
-                + "Nos outros geradores do Watabou: exporte como PNG.\n"
-                + "No Dungeondraft: File > Export > Universal VTT (imagem em PNG).");
-        pick.setContentText("Tipo:");
-        Optional<String> choice = pick.showAndWait();
-        if (choice.isEmpty()) return;
-        try {
-            if (choice.get().equals(generate)) generateDungeon();
-            else if (choice.get().equals(saved)) azgaarUi.importAzgaarMap();
-            else if (choice.get().equals(create)) azgaarUi.openAzgaarGenerator();
-            else if (choice.get().equals(dungeon)) importWatabouDungeon();
-            else if (choice.get().equals(uvtt)) importUniversalVtt();
-            else importGeneratorImage(choice.get().equals(world));
-        } catch (IOException | RuntimeException ex) {
-            showError("Não foi possível importar o mapa: " + ex.getMessage());
+    /**
+     * "Nova cena": tres caminhos lado a lado -- uma imagem do computador, um gerador (a masmorra daqui, o Azgaar, o
+     * Watabou) ou importar um mapa pronto de outro programa.
+     */
+    void showNewSceneChooser() {
+        javafx.scene.control.Dialog<Void> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Nova cena");
+        dialog.setHeaderText("Como você quer criar a cena?");
+        dialog.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CANCEL);
+        Runnable close = () -> {
+            dialog.setResult(null);
+            dialog.close();
+        };
+        java.util.function.BiFunction<String, Runnable, Button> option = (text, action) -> {
+            Button b = new Button(text);
+            b.setMaxWidth(Double.MAX_VALUE);
+            b.setWrapText(true);
+            b.setAlignment(Pos.CENTER_LEFT);
+            b.setOnAction(e -> {
+                close.run();
+                Platform.runLater(() -> {
+                    try {
+                        action.run();
+                    } catch (RuntimeException ex) {
+                        showError("Não foi possível criar a cena: " + ex.getMessage());
+                    }
+                });
+            });
+            return b;
+        };
+        java.util.function.Function<IoAction, Runnable> io = a -> () -> {
+            try {
+                a.run();
+            } catch (IOException ex) {
+                showError("Não foi possível importar o mapa: " + ex.getMessage());
+            }
+        };
+
+        Button image = option.apply("Escolher imagem do computador...", this::onNewScene);
+        image.getStyleClass().add("button-primary");
+        VBox imageCol = newSceneColumn("image", "Por uma imagem",
+                "Qualquer mapa em imagem (PNG, JPG, WebP...). A grade você ajusta depois em Configurar cena.", image);
+
+        Button donjon = option.apply("Masmorra aqui no programa (estilo donjon, 5.5e)...", io.apply(this::generateDungeon));
+        donjon.getStyleClass().add("button-primary");
+        VBox genCol = newSceneColumn("map", "Geradores",
+                "A masmorra sai pronta, com paredes, portas, encontros, armadilhas e tesouro. Os outros abrem o site: "
+                        + "lá você exporta e depois usa \"Importar\".",
+                donjon,
+                option.apply("Mundo no Azgaar (abre o gerador; ao salvar, oferece importar)...", io.apply(azgaarUi::openAzgaarGenerator)),
+                option.apply("Cidade no Watabou (abre o site)", () -> getHostServices().showDocument(watabouUrl("city-generator"))),
+                option.apply("Vila no Watabou (abre o site)", () -> getHostServices().showDocument(watabouUrl("village-generator"))),
+                option.apply("Masmorra no Watabou - One Page Dungeon (abre o site)",
+                        () -> getHostServices().showDocument(watabouUrl("one-page-dungeon"))));
+
+        VBox importCol = newSceneColumn("upload", "Importar",
+                "Mapa feito em outro programa ou exportado de um gerador.",
+                option.apply("Mundo do Azgaar (.map ou JSON \"Full\"): reinos, cidades e pins", io.apply(azgaarUi::importAzgaarMap)),
+                option.apply("Masmorra do One Page Dungeon (.json): paredes e portas", io.apply(this::importWatabouDungeon)),
+                option.apply("Dungeondraft / Universal VTT (.dd2vtt, .uvtt): paredes, portas e luzes", io.apply(this::importUniversalVtt)),
+                option.apply("Cidade, vila ou caverna do Watabou (imagem)", io.apply(() -> importGeneratorImage(false))),
+                option.apply("Mundo do Azgaar só como imagem (+ JSON opcional)", io.apply(() -> importGeneratorImage(true))));
+
+        HBox cols = new HBox(14, imageCol, genCol, importCol);
+        for (VBox c : List.of(imageCol, genCol, importCol)) {
+            HBox.setHgrow(c, Priority.ALWAYS);
+            c.setPrefWidth(250);
         }
+        cols.setPrefWidth(800);
+        dialog.getDialogPane().setContent(cols);
+        dialog.showAndWait();
+    }
+
+    @FunctionalInterface
+    private interface IoAction {
+        void run() throws IOException;
+    }
+
+    private static VBox newSceneColumn(String icon, String title, String text, Button... options) {
+        Label t = new Label(title, com.vttcaseiro.view.Icons.icon(icon, 18));
+        t.getStyleClass().add("label-title");
+        t.setStyle("-fx-font-size: 16px;");
+        Label d = new Label(text);
+        d.getStyleClass().add("label-muted");
+        d.setWrapText(true);
+        d.setMinHeight(Region.USE_PREF_SIZE);
+        VBox col = new VBox(8, t, d);
+        col.getChildren().addAll(options);
+        col.setPadding(new Insets(10));
+        col.getStyleClass().add("new-scene-column");
+        col.setStyle("-fx-border-color: -fx-box-border; -fx-border-radius: 8; -fx-background-radius: 8;");
+        return col;
+    }
+
+    /** Gerador do Watabou com uma semente sorteada (cada clique, um lugar novo). */
+    private static String watabouUrl(String generator) {
+        return "https://watabou.github.io/" + generator + "/?seed=" + (1 + new java.util.Random().nextInt(999_999_999));
     }
 
     /** Mapa do Dungeondraft (ou outro editor) no formato Universal VTT: imagem + grade + paredes + portas + luzes. */
