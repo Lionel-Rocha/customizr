@@ -6595,7 +6595,7 @@ public class Main extends Application {
             if (routerBox.isSelected() && networkService.getHostPort() > 0) openRouterPort(routerInfo);
             if (networkService.getHostPort() > 0 && networkService.getRelayCode() == null) {
                 saveRelay.run();
-                if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent()) {
+                if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent() && !relayKeyField.getText().isBlank()) {
                     network.onOpenRelay(RelaySettings.forHosting().get().toString(), relayKeyField.getText(), true, relayInfo, copyInvite);
                 }
             }
