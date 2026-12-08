@@ -103,8 +103,24 @@ class Round4LibraryTest {
         assertTrue(html.contains("Citada em: <a class=\"link\" href=\"#p3\">Taverna do Corvo</a>"));
         assertTrue(html.contains("<span class=\"tag\">#lugar</span>"));
         assertTrue(html.contains("<img alt=\"\" src=\"data:image/png;base64,AAAA\">"));
-        assertTrue(html.contains("por Ana"));
-        assertTrue(html.contains("3 anotações"));
+        assertTrue(html.contains("Escrita por: Ana"));
+        assertTrue(html.contains("Anotações: 3"));
+        assertTrue(html.contains("<html lang=\"pt-BR\">"));
+    }
+
+    @Test
+    void journalExportTranslatesOnlyTheFixedTexts() {
+        Handout h = new Handout("Diário", "Citada em: nada");
+        java.util.Map<String, String> en = java.util.Map.of("Diário", "Journal", "Índice", "Contents", "Anotações: ", "Notes: ",
+                "Diário exportado em ", "Journal exported on ");
+        String html = JournalExport.toHtml("", List.of(h), id -> null, s -> en.getOrDefault(s, s), "en");
+        assertTrue(html.contains("<html lang=\"en\">"));
+        assertTrue(html.contains("<title>Journal - Journal</title>"));
+        assertTrue(html.contains(">Contents</h2>"));
+        assertTrue(html.contains("Journal exported on "));
+        assertTrue(html.contains("Notes: 1"));
+        assertTrue(html.contains("<h2>Diário</h2>"), "titulo escrito pela pessoa fica como esta");
+        assertTrue(html.contains("Citada em: nada"), "texto da pessoa fica como esta");
     }
 
     @Test

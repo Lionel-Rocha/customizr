@@ -93,6 +93,11 @@ class Round5Test {
         again.put("mesa:A|Cripta", moved);
         assertEquals(1, again.get("mesa:A|Cripta").size(), "trocou, nao duplicou");
         assertEquals(50, new PrivateMarks(file).get("mesa:A|Cripta").get(0).getX());
+        // a cena mudou de nome: as marcas vao junto
+        again.renameMap("mesa:A|Cripta", "mesa:A|Cripta velha");
+        assertTrue(again.get("mesa:A|Cripta").isEmpty());
+        assertEquals(1, new PrivateMarks(file).get("mesa:A|Cripta velha").size());
+        again.renameMap("mesa:A|Cripta velha", "mesa:A|Cripta");
         again.remove("mesa:A|Cripta", moved.getId());
         assertTrue(new PrivateMarks(file).get("mesa:A|Cripta").isEmpty());
     }

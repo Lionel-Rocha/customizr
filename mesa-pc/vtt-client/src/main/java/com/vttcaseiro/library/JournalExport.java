@@ -26,6 +26,15 @@ public final class JournalExport {
      * @param image   id da imagem -> "data:image/png;base64,..." (null = sem imagem)
      */
     public static String toHtml(String title, List<Handout> pages, Function<String, String> image) {
+        return toHtml(title, pages, image, Function.identity(), "pt-BR");
+    }
+
+    /**
+     * @param tr   tradutor dos textos fixos do arquivo (o que as pessoas escreveram fica como esta)
+     * @param lang idioma do arquivo (atributo lang do HTML)
+     */
+    public static String toHtml(String title, List<Handout> pages, Function<String, String> image,
+                                Function<String, String> tr, String lang) {
         List<Handout> list = new ArrayList<>(pages);
         list.removeIf(java.util.Objects::isNull);
         list.sort(Comparator.comparing((Handout h) -> JournalLinks.key(h.getTitle())));
@@ -33,10 +42,10 @@ public final class JournalExport {
         for (int i = 0; i < list.size(); i++) anchors.put(list.get(i), "p" + (i + 1));
 
         StringBuilder sb = new StringBuilder(4096);
-        String t = title == null || title.isBlank() ? "Diário" : title.strip();
-        sb.append("<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n")
+        String t = title == null || title.isBlank() ? tr.apply("Diário") : title.strip();
+        sb.append("<!DOCTYPE html>\n<html lang=\"").append(esc(lang)).append("\">\n<head>\n<meta charset=\"utf-8\">\n")
                 .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-                .append("<title>").append(esc(t)).append(" - Diário</title>\n<style>\n")
+                .append("<title>").append(esc(t)).append(" - ").append(esc(tr.apply("Diário"))).append("</title>\n<style>\n")
                 .append("body{font-family:Georgia,'Times New Roman',serif;max-width:780px;margin:24px auto;padding:0 16px;")
                 .append("color:#222;background:#fbf8f1;line-height:1.5}\n")
                 .append("h1{font-size:28px;margin-bottom:4px}h2{font-size:21px;margin:0 0 6px;border-bottom:1px solid #d8cfbd;padding-bottom:4px}\n")
@@ -47,13 +56,13 @@ public final class JournalExport {
                 .append("img{max-width:100%;border-radius:6px;margin:6px 0}.cited{font-size:13px;color:#555;margin-top:10px}\n")
                 .append("@media print{body{background:#fff;margin:0}section{break-inside:avoid-page;border:none;padding:0;margin:0 0 18px}")
                 .append(".toc{columns:1}.noprint{display:none}}\n</style>\n</head>\n<body>\n")
-                .append("<h1>").append(esc(t)).append("</h1>\n<div class=\"meta\">Diário exportado em ")
+                .append("<h1>").append(esc(t)).append("</h1>\n<div class=\"meta\">").append(esc(tr.apply("Diário exportado em ")))
                 .append(LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
-                .append(" · ").append(list.size()).append(list.size() == 1 ? " anotação" : " anotações").append("</div>\n");
+                .append(" · ").append(esc(tr.apply("Anotações: "))).append(list.size()).append("</div>\n");
         if (list.isEmpty()) {
-            sb.append("<p>Nada no diário ainda.</p>\n");
+            sb.append("<p>").append(esc(tr.apply("Nada no diário ainda."))).append("</p>\n");
         } else {
-            sb.append("<h2 class=\"noprint\" style=\"margin-top:18px\">Índice</h2>\n<div class=\"toc\">\n");
+            sb.append("<h2 class=\"noprint\" style=\"margin-top:18px\">").append(esc(tr.apply("Índice"))).append("</h2>\n<div class=\"toc\">\n");
             for (Handout h : list) {
                 sb.append("<div><a href=\"#").append(anchors.get(h)).append("\">").append(esc(h.getTitle())).append("</a>")
                         .append(h.getAuthor() != null ? " <span class=\"meta\">(" + esc(h.getAuthor()) + ")</span>" : "")
@@ -63,7 +72,7 @@ public final class JournalExport {
         }
         for (Handout h : list) {
             sb.append("<section id=\"").append(anchors.get(h)).append("\">\n<h2>").append(esc(h.getTitle())).append("</h2>\n");
-            if (h.getAuthor() != null) sb.append("<div class=\"meta\">por ").append(esc(h.getAuthor())).append("</div>\n");
+            if (h.getAuthor() != null) sb.append("<div class=\"meta\">").append(esc(tr.apply("Escrita por: "))).append(esc(h.getAuthor())).append("</div>\n");
             if (!h.getTags().isEmpty()) {
                 sb.append("<div>");
                 for (String tag : h.getTags()) sb.append("<span class=\"tag\">#").append(esc(tag)).append("</span>");
@@ -87,7 +96,7 @@ public final class JournalExport {
             sb.append("</div>\n");
             List<Handout> cited = JournalLinks.citedBy(h, list);
             if (!cited.isEmpty()) {
-                sb.append("<div class=\"cited\">Citada em: ");
+                sb.append("<div class=\"cited\">").append(esc(tr.apply("Citada em: ")));
                 for (int i = 0; i < cited.size(); i++) {
                     if (i > 0) sb.append(", ");
                     Handout c = cited.get(i);

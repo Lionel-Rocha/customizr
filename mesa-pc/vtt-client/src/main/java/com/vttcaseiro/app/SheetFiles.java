@@ -705,8 +705,13 @@ final class SheetFiles {
     void onRenameScene(String name) {
         askNewName("Renomear cena", name).ifPresent(n -> {
             try {
+                String oldSceneName = sceneNameOf(name);
                 String target = ui.mesaService.renameMap(name, n);
                 ui.sceneFolders.renameScene(name, target);
+                String newSceneName = sceneNameOf(target);
+                if (oldSceneName != null && newSceneName != null) { // as minhas marcas no mapa vao junto
+                    ui.privateMarks().renameMap(ui.marksTable() + "|" + oldSceneName, ui.marksTable() + "|" + newSceneName);
+                }
                 if (name.equals(ui.currentMapName)) {
                     ui.currentMapName = target;
                     ui.sceneService.getScene().setName(n);
@@ -719,6 +724,15 @@ final class SheetFiles {
                 ui.showError("Não deu pra renomear: " + ex.getMessage());
             }
         });
+    }
+
+    /** O nome guardado dentro da cena (pode ter acento; o da lista e o do arquivo). */
+    private String sceneNameOf(String listName) {
+        try {
+            return ui.mesaService.loadMap(listName).getName();
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     void onDuplicateScene(String name) {

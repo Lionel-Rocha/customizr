@@ -7930,11 +7930,14 @@ public class Main extends Application {
 
     /** De que mapa sao as marcas: mesa (a minha pasta, ou o endereco da mesa de outra pessoa) + nome da cena. */
     String marksKey() {
-        String table = visiting && networkService.isConnected()
+        // o nome guardado na propria cena (troca junto com ela, antes de o mapa redesenhar)
+        return marksTable() + "|" + sceneService.getScene().getName();
+    }
+
+    String marksTable() {
+        return visiting && networkService.isConnected()
                 ? "online:" + networkService.connectedHost() + ":" + networkService.connectedPort()
                 : "mesa:" + (mesaRepository == null ? "" : mesaRepository.getRoot().toAbsolutePath().normalize());
-        // o nome guardado na propria cena (troca junto com ela, antes de o mapa redesenhar)
-        return table + "|" + sceneService.getScene().getName();
     }
 
     /** Marca particular: escrever o texto (nova) ou editar/tirar. */

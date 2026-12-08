@@ -78,6 +78,17 @@ public final class PrivateMarks {
         save();
     }
 
+    /** O mapa mudou de nome: as marcas vao junto (somam com as que ja houver no nome novo). */
+    public synchronized void renameMap(String oldKey, String newKey) {
+        if (oldKey == null || newKey == null || oldKey.equals(newKey)) return;
+        List<Mark> moving = load().remove(oldKey);
+        if (moving == null) return;
+        List<Mark> target = all.computeIfAbsent(newKey, k -> new ArrayList<>());
+        target.addAll(moving);
+        while (target.size() > MAX_PER_MAP) target.remove(0);
+        save();
+    }
+
     public synchronized void remove(String mapKey, String id) {
         List<Mark> list = load().get(mapKey);
         if (list == null || !list.removeIf(m -> m.getId().equals(id))) return;

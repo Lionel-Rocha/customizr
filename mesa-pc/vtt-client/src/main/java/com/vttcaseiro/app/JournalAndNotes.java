@@ -766,7 +766,7 @@ final class JournalAndNotes {
         java.io.File file = chooser.showSaveDialog(ui.stage);
         if (file == null) return;
         String html = com.vttcaseiro.library.JournalExport.toHtml(mesaName.isBlank() ? "Diário" : mesaName,
-                new ArrayList<>(pages.values()), this::imageDataUri);
+                new ArrayList<>(pages.values()), this::imageDataUri, I18n::tr, "pt".equals(I18n.lang()) ? "pt-BR" : I18n.lang());
         try {
             com.vttcaseiro.library.AtomicFiles.writeString(file.toPath(), html);
             ui.logEntries.add(LogEntry.system("Diário exportado (" + pages.size() + "): " + file.getName()));
