@@ -985,7 +985,8 @@ public class CharacterSheet {
         boolean wasDown = before == 0;
         boolean dropped = !wasDown && hpCurrent == 0;
         int overflow = rest - before;
-        boolean instantDeath = !wasDown && hpMax != null && hpMax > 0 && overflow >= hpMax;
+        // 2024: morre se o que sobra depois de zerar chega no PV maximo; ja caido, basta o dano chegar no maximo
+        boolean instantDeath = hpMax != null && hpMax > 0 && (wasDown ? rest >= hpMax : overflow >= hpMax);
         if (hpCurrent == 0 && rest > 0) {
             setCondition(com.vttcaseiro.model.Condition.UNCONSCIOUS, true);
         }
@@ -1003,11 +1004,16 @@ public class CharacterSheet {
         return new DamageOutcome(hpCurrent, fromTemp, dropped, instantDeath, dc, wasDown && rest > 0);
     }
 
+    /** PV agora: o atual; vazio conta como cheio (o maximo), como no dano e na cura. */
+    public int hpNow() {
+        return hpCurrent != null ? hpCurrent : hpMax != null ? hpMax : 0;
+    }
+
     /** Cura ate o maximo (se o maximo nao estiver preenchido, sem teto).
      * Sair de 0 PV zera os testes contra a morte e tira o Inconsciente. */
     public int heal(int amount) {
-        if (amount <= 0) return hpCurrent == null ? 0 : hpCurrent;
-        int current = hpCurrent == null ? 0 : hpCurrent;
+        if (amount <= 0) return hpCurrent == null ? (hpMax == null ? 0 : hpMax) : hpCurrent;
+        int current = hpCurrent == null ? (hpMax == null ? 0 : hpMax) : hpCurrent; // vazio = cheio (igual no dano)
         int healed = current + amount;
         hpCurrent = hpMax == null ? healed : Math.min(hpMax, healed);
         if (current == 0 && hpCurrent > 0) {

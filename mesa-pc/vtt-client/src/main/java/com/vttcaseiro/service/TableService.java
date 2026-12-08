@@ -236,7 +236,7 @@ public class TableService {
     public void heal(TokenModel token, int amount) {
         Optional<CharacterSheet> sheet = linkedSheet(token);
         if (sheet.isPresent()) {
-            int before = sheet.get().getHpCurrent() == null ? 0 : sheet.get().getHpCurrent();
+            int before = sheet.get().hpNow();
             int after = sheet.get().heal(amount);
             port.announce(sheet.get().getName() + " recupera " + (after - before) + " PV.");
             afterSheetEditedOutside(sheet.get());
@@ -1162,7 +1162,7 @@ public class TableService {
 
     /** Faz o descanso longo na ficha e conta o que voltou: "+12 PV, 2 dados de vida, 3 espaços de magia, Rage". */
     public static String longRestDetail(CharacterSheet s) {
-        int hpBefore = s.getHpCurrent() == null ? 0 : s.getHpCurrent();
+        int hpBefore = s.hpNow();
         int diceBefore = s.hitDiceRemaining();
         int slotsMissing = 0;
         for (int lvl = com.vttcaseiro.character.SpellSlots.MIN_LEVEL; lvl <= com.vttcaseiro.character.SpellSlots.MAX_LEVEL; lvl++) {
@@ -1173,7 +1173,7 @@ public class TableService {
         int exhaustion = s.getExhaustionLevel();
         s.longRest();
         List<String> parts = new ArrayList<>();
-        int hp = (s.getHpCurrent() == null ? 0 : s.getHpCurrent()) - hpBefore;
+        int hp = s.hpNow() - hpBefore;
         if (hp > 0) parts.add("+" + hp + " PV");
         int dice = s.hitDiceRemaining() - diceBefore;
         if (dice > 0) parts.add(dice + (dice == 1 ? " dado de vida" : " dados de vida"));

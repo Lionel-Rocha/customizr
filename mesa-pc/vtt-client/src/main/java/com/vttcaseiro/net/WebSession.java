@@ -339,7 +339,7 @@ final class WebSession implements TableService.Port {
         int amount = Math.max(0, Math.min(10000, o.get("amount").getAsInt()));
         if (amount == 0) return;
         if (o.has("heal") && o.get("heal").getAsBoolean()) {
-            int before = s.getHpCurrent() == null ? 0 : s.getHpCurrent();
+            int before = s.hpNow();
             int after = s.heal(amount);
             announce(s.getName() + " recupera " + (after - before) + " PV.");
         } else {

@@ -203,7 +203,7 @@ public class SceneService {
         }
     }
 
-    /** @throws IllegalArgumentException se o tamanho nao for maior que 1 */
+    /** @throws IllegalArgumentException se o tamanho for menor que GridSettings.MIN_CELL_SIZE */
     public void setGridType(String type) {
         scene.getGrid().setType(type);
         for (SceneChangeListener l : listeners) {
@@ -220,8 +220,9 @@ public class SceneService {
     }
 
     public void setGridCellSize(double size) {
-        if (!(size > 1)) {
-            throw new IllegalArgumentException("O tamanho da célula precisa ser maior que 1.");
+        if (!(size >= com.vttcaseiro.model.GridSettings.MIN_CELL_SIZE)) {
+            throw new IllegalArgumentException("O tamanho da célula precisa ser de pelo menos "
+                    + (int) com.vttcaseiro.model.GridSettings.MIN_CELL_SIZE + " px.");
         }
         if (size > com.vttcaseiro.model.GridSettings.MAX_CELL_SIZE) {
             throw new IllegalArgumentException("O tamanho da célula pode ir até "

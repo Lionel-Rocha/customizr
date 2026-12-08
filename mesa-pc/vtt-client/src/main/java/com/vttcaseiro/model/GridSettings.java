@@ -51,18 +51,18 @@ public class GridSettings {
     // ---- hexagonos "em pe" (pointy-top): cellSize = largura do hexagono (distancia entre centros vizinhos)
 
     /** Raio (centro ao canto) do hexagono. */
-    public double hexRadius() { return cellSize / Math.sqrt(3); }
+    public double hexRadius() { return getCellSize() / Math.sqrt(3); }
 
     /** Centro do hexagono de coordenada axial (q, r). */
     public double[] hexCenter(int q, int r) {
         double s = hexRadius();
-        return new double[]{offsetX + cellSize / 2 + cellSize * (q + r / 2.0), offsetY + s + 1.5 * s * r};
+        return new double[]{offsetX + getCellSize() / 2 + getCellSize() * (q + r / 2.0), offsetY + s + 1.5 * s * r};
     }
 
     /** Hexagono (axial q, r) que contem o ponto. */
     public int[] hexAt(double x, double y) {
         double s = hexRadius();
-        double px = x - (offsetX + cellSize / 2);
+        double px = x - (offsetX + getCellSize() / 2);
         double py = y - (offsetY + s);
         double q = (Math.sqrt(3) / 3 * px - py / 3) / s;
         double r = (2.0 / 3 * py) / s;
@@ -80,12 +80,12 @@ public class GridSettings {
         java.util.List<int[]> out = new java.util.ArrayList<>();
         double s = hexRadius();
         int rows = (int) Math.ceil(h / (1.5 * s)) + 2;
-        int cols = (int) Math.ceil(w / cellSize) + 2;
+        int cols = (int) Math.ceil(w / getCellSize()) + 2;
         for (int r = -1; r < rows; r++) {
             int qStart = -(r / 2) - 2;
             for (int q = qStart; q < qStart + cols + 2; q++) {
                 double[] c = hexCenter(q, r);
-                if (c[0] < -cellSize || c[0] > w + cellSize || c[1] < -cellSize || c[1] > h + cellSize) continue;
+                if (c[0] < -getCellSize() || c[0] > w + getCellSize() || c[1] < -getCellSize() || c[1] > h + getCellSize()) continue;
                 out.add(new int[]{q, r});
             }
         }
@@ -96,7 +96,7 @@ public class GridSettings {
     public java.util.List<int[]> hexesInRect(double x0, double y0, double x1, double y1) {
         double minX = Math.min(x0, x1), maxX = Math.max(x0, x1), minY = Math.min(y0, y1), maxY = Math.max(y0, y1);
         java.util.List<int[]> out = new java.util.ArrayList<>();
-        for (int[] h : hexesCovering(maxX + cellSize, maxY + cellSize)) {
+        for (int[] h : hexesCovering(maxX + getCellSize(), maxY + getCellSize())) {
             double[] c = hexCenter(h[0], h[1]);
             if (c[0] >= minX && c[0] <= maxX && c[1] >= minY && c[1] <= maxY) out.add(h);
         }
@@ -114,32 +114,36 @@ public class GridSettings {
      * quadrada = canto da casa; hexagonal = centrado no hexagono mais perto; sem grade = onde soltou.
      */
     public double[] snapTopLeft(double x, double y, double cells) {
-        if (isGridless() || cellSize <= 0) return new double[]{x, y};
+        if (isGridless() || getCellSize() <= 0) return new double[]{x, y};
         if (isHex()) {
-            double half = cellSize * cells / 2;
+            double half = getCellSize() * cells / 2;
             int[] h = hexAt(x + half, y + half);
             double[] c = hexCenter(h[0], h[1]);
             return new double[]{c[0] - half, c[1] - half};
         }
         // Miudo (meia casa): encaixa de meia em meia casa (cabem 4 numa casa, como no 5e)
-        double step = cells < 1 ? cellSize / 2 : cellSize;
+        double step = cells < 1 ? getCellSize() / 2 : getCellSize();
         return new double[]{Math.round(x / step) * step, Math.round(y / step) * step};
     }
 
     /** Distancia em casas entre dois pontos (quadrada: diagonal conta 1; hex: passos; sem grade: em linha reta). */
     public long cellsBetween(double x1, double y1, double x2, double y2) {
-        if (cellSize <= 0) return 0;
+        if (getCellSize() <= 0) return 0;
         if (isHex()) return hexDistance(hexAt(x1, y1), hexAt(x2, y2));
-        if (isGridless()) return Math.round(Math.hypot(x2 - x1, y2 - y1) / cellSize);
-        return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / cellSize);
+        if (isGridless()) return Math.round(Math.hypot(x2 - x1, y2 - y1) / getCellSize());
+        return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / getCellSize());
     }
 
     /** Maior casa aceita, em pixels (mapa salvo com valor absurdo nao derruba a tela). */
     public static final double MAX_CELL_SIZE = 1000;
 
+    /** Menor casa aceita: 0 ou casa de 2 px (arquivo estragado ou digitado) faria a grade e a neblina terem milhoes de
+     * casas e congelarem a tela. */
+    public static final double MIN_CELL_SIZE = 10;
+
     public double getCellSize() {
-        if (!Double.isFinite(cellSize)) return 70;
-        return Math.min(MAX_CELL_SIZE, cellSize);
+        if (!Double.isFinite(cellSize) || cellSize <= 0) return 70;
+        return Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, cellSize));
     }
     public void setCellSize(double cellSize) { this.cellSize = Double.isFinite(cellSize) ? Math.min(MAX_CELL_SIZE, cellSize) : 70; }
 

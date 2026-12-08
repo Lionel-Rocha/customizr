@@ -128,10 +128,10 @@ public final class TokenLink {
         int fromTemp = Math.min(temp, amount);
         token.setTempHp(temp - fromTemp > 0 ? temp - fromTemp : null);
         int rest = amount - fromTemp;
-        if (token.getCurrentHp() == null) {
+        if (token.getCurrentHp() == null && token.getMaxHp() == null) {
             return token.getName() + " sofre " + amount + " de dano.";
         }
-        int before = token.getCurrentHp();
+        int before = token.getCurrentHp() != null ? token.getCurrentHp() : token.getMaxHp(); // so o maximo = cheio
         int after = Math.max(0, before - rest);
         token.setCurrentHp(after);
         if (after == 0 && before > 0) {
@@ -142,7 +142,7 @@ public final class TokenLink {
     }
 
     public static String healUnlinkedToken(TokenModel token, int amount) {
-        if (token.getCurrentHp() == null) {
+        if (token.getCurrentHp() == null) { // sem PV atual = cheio (ou sem PV nenhum): nada a curar
             return token.getName() + " recupera " + amount + " PV.";
         }
         int before = token.getCurrentHp();
@@ -165,7 +165,7 @@ public final class TokenLink {
         } else if (outcome.droppedToZero()) {
             sb.append(" Caiu a 0 PV e esta Inconsciente. Testes contra a morte no inicio do turno.");
         } else if (outcome.damagedWhileDown()) {
-            sb.append(" Ja estava caido: conta como 1 falha no teste contra a morte.");
+            sb.append(" Ja estava caido: conta como 1 falha no teste contra a morte (2 se foi acerto critico).");
         }
         if (outcome.concentrationDc() != null) {
             sb.append(" Teste de concentracao (CON): CD ").append(outcome.concentrationDc()).append(".");

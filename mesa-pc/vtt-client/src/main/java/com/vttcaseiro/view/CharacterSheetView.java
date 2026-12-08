@@ -988,7 +988,7 @@ public class CharacterSheetView {
             CharacterSheet.DamageOutcome outcome = sheet.takeDamage(value);
             actions.chat(sheet, TokenLink.describeDamage(sheet.getName(), value, outcome));
         } else {
-            int before = sheet.getHpCurrent() == null ? 0 : sheet.getHpCurrent();
+            int before = sheet.getHpCurrent() != null ? sheet.getHpCurrent() : sheet.getHpMax() == null ? 0 : sheet.getHpMax();
             int after = sheet.heal(value);
             actions.chat(sheet, sheet.getName() + " recupera " + (after - before) + " PV.");
         }

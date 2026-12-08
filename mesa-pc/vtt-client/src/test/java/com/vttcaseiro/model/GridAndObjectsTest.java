@@ -67,4 +67,19 @@ class GridAndObjectsTest {
         assertNotEquals(table.getId(), copy.getId());
         assertEquals(table.getX() + 35, copy.getX(), 0.001);
     }
+
+    @Test
+    void tinyOrBrokenCellSizeNeverFreezesTheGrid() throws Exception {
+        GridSettings g = new GridSettings();
+        g.setCellSize(2);
+        assertEquals(GridSettings.MIN_CELL_SIZE, g.getCellSize());
+        // arquivo salvo com 0 (lido direto no campo): volta pro padrao, e o hex cobre o mapa com poucas casas
+        java.lang.reflect.Field f = GridSettings.class.getDeclaredField("cellSize");
+        f.setAccessible(true);
+        f.setDouble(g, 0);
+        assertEquals(70, g.getCellSize());
+        g.setType(GridSettings.HEX);
+        f.setDouble(g, 0.001);
+        assertTrue(g.hexesCovering(8192, 8192).size() < 1_000_000);
+    }
 }

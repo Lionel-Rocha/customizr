@@ -892,11 +892,11 @@ function blocked(ax, ay, bx, by) {
 }
 // Grade hexagonal ("em pe"): mesma conta do GridSettings do programa.
 function hexCenter(g, q, r) {
-  const c = g.cellSize || 70, s = c / Math.sqrt(3);
+  const c = gcell(g), s = c / Math.sqrt(3);
   return [(g.offsetX || 0) + c / 2 + c * (q + r / 2), (g.offsetY || 0) + s + 1.5 * s * r];
 }
 function hexAt(g, x, y) {
-  const c = g.cellSize || 70, s = c / Math.sqrt(3);
+  const c = gcell(g), s = c / Math.sqrt(3);
   const px = x - ((g.offsetX || 0) + c / 2), py = y - ((g.offsetY || 0) + s);
   const q = (Math.sqrt(3) / 3 * px - py / 3) / s, r = (2 / 3 * py) / s, yy = -q - r;
   let rx = Math.round(q), ry = Math.round(yy), rz = Math.round(r);
@@ -905,14 +905,14 @@ function hexAt(g, x, y) {
   return [rx, rz];
 }
 function hexesCovering(g, w, h) {
-  const c = g.cellSize || 70, s = c / Math.sqrt(3), out = [];
+  const c = gcell(g), s = c / Math.sqrt(3), out = [];
   const rows = Math.ceil(h / (1.5 * s)) + 2, cols = Math.ceil(w / c) + 2;
   for (let r = -1; r < rows; r++) { const q0 = -Math.trunc(r / 2) - 2; for (let q = q0; q < q0 + cols + 2; q++) {
     const [hx, hy] = hexCenter(g, q, r); if (hx < -c || hx > w + c || hy < -c || hy > h + c) continue; out.push([q, r]); } }
   return out;
 }
 function hexPath(cx, g, q, r, fill) {
-  const s = (g.cellSize || 70) / Math.sqrt(3) + 0.6, [hx, hy] = hexCenter(g, q, r);
+  const s = gcell(g) / Math.sqrt(3) + 0.6, [hx, hy] = hexCenter(g, q, r);
   cx.beginPath();
   for (let i = 0; i < 6; i++) { const a = (60 * i - 30) * Math.PI / 180; const px = hx + s * Math.cos(a), py = hy + s * Math.sin(a); if (i === 0) cx.moveTo(px, py); else cx.lineTo(px, py); }
   cx.closePath(); if (fill) cx.fill();
@@ -960,7 +960,9 @@ function tokenShapePath(c, shape, x, y, w, h, grow) {
   else { const kx = W * 0.2929, ky = H * 0.2929; p = [kx, 0, W - kx, 0, W, ky, W, H - ky, W - kx, H, kx, H, 0, H - ky, 0, ky]; }
   c.moveTo(X + p[0], Y + p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(X + p[i], Y + p[i + 1]); c.closePath();
 }
-function cell() { return Math.max(10, (S.scene && S.scene.grid && S.scene.grid.cellSize) || 70); }
+// casa entre 10 e 1000 px, igual ao programa (arquivo estragado nao congela a pagina)
+function gcell(g) { const c = g && g.cellSize; return Number.isFinite(c) && c > 0 ? Math.max(10, Math.min(1000, c)) : 70; }
+function cell() { return gcell(S.scene && S.scene.grid); }
 // Mapa de mundo (500+ pes por casa): distancia de viagem e tempo (8 h de marcha por dia; normal 4,5 km/h, rapido 6)
 function travelText(feet) {
   const km = feet * 0.3048 / 1000, mi = feet / 5280, one = v => String(Math.round(v * 10) / 10).replace('.', ',');
@@ -970,7 +972,7 @@ function travelText(feet) {
     if (r > 0.05) out += (out ? ' e ' : '') + String(Math.round(r * 10) / 10).replace('.', ',') + ' h'; return out || '0 h'; };
   return dist + ' · a pé: ' + t(km / 4.5) + ' · rápido: ' + t(km / 6);
 }
-function feetToPx(ft) { const g = S.scene.grid || {}; return ft / (g.feetPerCell > 0 ? g.feetPerCell : 5) * (g.cellSize || 70); }
+function feetToPx(ft) { const g = S.scene.grid || {}; return ft / (g.feetPerCell > 0 ? g.feetPerCell : 5) * gcell(g); }
 function centerOf(t) { const c = cell(); return [t.x + c * (t.widthCells || 1) / 2, t.y + c * (t.heightCells || 1) / 2]; }
 
 /**

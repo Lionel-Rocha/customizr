@@ -174,7 +174,7 @@ public class SystemSheetPane extends VBox {
         for (GameSystem.Attr a : system.attrs()) attrs.getChildren().add(attrBox(a));
 
         FlowPane res = new FlowPane(8, 8);
-        res.getChildren().add(resourceBox("PV", () -> sheet.getHpCurrent() == null ? 0 : sheet.getHpCurrent(),
+        res.getChildren().add(resourceBox("PV", () -> sheet.hpNow(),
                 v -> sheet.setHpCurrent(v), () -> sheet.getHpMax() == null ? 0 : sheet.getHpMax(),
                 v -> { sheet.setHpMax(v); if (sheet.getHpCurrent() == null || sheet.getHpCurrent() > v) sheet.setHpCurrent(v); },
                 "#D9544C"));
