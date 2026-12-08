@@ -88,6 +88,65 @@ class NuvemGmUiTest {
     }
 
     @Test
+    void mestreAbreAMesaDeleEElaVaiProServidorSemChave(@TempDir Path dir) throws Exception {
+        LibraryStorage mine = new LibraryStorage(Files.createDirectories(dir.resolve("mesas").resolve("Campanha")));
+        SceneModel taverna = new SceneModel();
+        taverna.setName("Taverna");
+        taverna.addToken(new TokenModel("Taverneiro", null));
+        mine.saveMap(taverna, "Taverna");
+
+        NuvemServer cloud = new NuvemServer(0, dir.resolve("servidor"), new RelayServer.Options(KEY, 0, null, true));
+        cloud.start();
+        Main main = null;
+        try {
+            Main m = fx(() -> {
+                Main mm = new Main();
+                Field sf = Main.class.getDeclaredField("stage");
+                sf.setAccessible(true);
+                sf.set(mm, new Stage());
+                call(mm, "onMesaChosen", new Class[]{MesaRepository.class}, mine);
+                call(mm, "openMapFromMesa", new Class[]{String.class, boolean.class}, "Taverna", false);
+                return mm;
+            });
+            main = m;
+            NetworkService ns = field(m, "networkService");
+            fx(() -> {
+                m.network.openOwnInCloud(new com.vttcaseiro.relay.RelayInvite.Address("127.0.0.1", cloud.getPort()),
+                        field(m, "cloudInfo"), field(m, "cloudCopyInvite"));
+                return null;
+            });
+            waitFor(() -> ns.isConnected() && ns.isGm(), "mestre entrou na mesa do servidor, como mestre");
+            assertEquals(0, ns.getHostPort(), "nao hospeda no PC");
+            assertEquals(1, cloud.codes().size());
+            String code = cloud.codes().get(0);
+            java.util.Properties p = new java.util.Properties();
+            try (var r = Files.newBufferedReader(mine.getRoot().resolve("nuvem.properties"))) { p.load(r); }
+            assertEquals(code, p.getProperty("codigo"), "o codigo fica guardado pra voltar na mesma mesa");
+            // a cena que estava aberta foi pra la
+            long end = System.currentTimeMillis() + 15_000;
+            String state = "";
+            while (System.currentTimeMillis() < end) {
+                cloud.saveAll();
+                state = Files.readString(dir.resolve("servidor").resolve("mesas").resolve(code).resolve("estado.json"));
+                if (state.contains("Taverneiro")) break;
+                Thread.sleep(200);
+            }
+            assertTrue(state.contains("Taverneiro"), "a cena do mestre esta no servidor");
+            assertNotNull(m.network.relayInvite, "tem convite pros jogadores");
+        } finally {
+            if (main != null) {
+                Main mm = main;
+                fx(() -> {
+                    ((NetworkService) field(mm, "networkService")).disconnect();
+                    ((Stage) field(mm, "stage")).close();
+                    return null;
+                });
+            }
+            cloud.close();
+        }
+    }
+
+    @Test
     void mestreLevaAMesaEOQueEleMostraFicaNoServidor(@TempDir Path dir) throws Exception {
         // a mesa do mestre, com uma cena e o diario
         LibraryStorage mine = new LibraryStorage(Files.createDirectories(dir.resolve("mesas").resolve("Campanha")));

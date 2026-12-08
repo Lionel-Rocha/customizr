@@ -244,11 +244,12 @@ do mestre desligado. Painel **Rede** > **"Levar esta mesa pra nuvem (24h)..."**.
 
 O servidor ja esta no ar no Railway (servico `mesa-24h`) e o endereco vem no programa.
 
-**Online direto, sem configurar nada:** o mestre abre a mesa dele e ela ja fica online pela ponte do Railway,
-enquanto ele estiver nela (sem chave; ate 40 mesas assim ao mesmo tempo). O convite aparece no painel Rede.
-Desliga em Rede > "Senhas, criptografia e ponte" > "Entrar na ponte sozinho ao abrir a mesa". Servidor com
-`PONTE_ABERTA=0` volta a pedir a chave pra tudo. So a mesa 24h (que fica la com o PC desligado) pede a chave
-(variavel `PONTE_CHAVE` do servico, colada em Rede > "Senhas, criptografia e ponte").
+**Online direto, sem configurar nada:** o mestre abre a mesa dele e ela vai pro servidor do Railway (a mesa roda
+la, nao no PC). Ele entra nela como mestre desta mesma pasta e o que muda la volta pra ca. Da proxima vez volta
+na mesma mesa (codigo e senha de mestre em `nuvem.properties`, gerados sozinhos: nao passe esse arquivo). Os
+jogadores entram so com o codigo (programa ou navegador); o convite aparece no painel Rede. Sem chave, ate 40
+mesas assim no servidor. Desliga em Rede > "Senhas, criptografia e ponte" > "Pôr a mesa no servidor online sozinho
+ao abrir". Servidor com `PONTE_ABERTA=0` volta a pedir a chave (`PONTE_CHAVE`) pra tudo.
 
 ### Nova cena: imagem, geradores ou importar
 

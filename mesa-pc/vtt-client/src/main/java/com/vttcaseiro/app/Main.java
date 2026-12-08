@@ -383,7 +383,25 @@ public class Main extends Application {
         return true;
     }
 
-    /** O mestre abriu a mesa dele: abre pros jogadores e ja entra na ponte (online direto, enquanto ele estiver nela). */
+    /** A mesa deste mestre esta no servidor online e esta pasta e o espelho dela (grava aqui o que vem de la). */
+    boolean cloudOwn;
+    private Label cloudInfo;
+    private Button cloudCopyInvite;
+
+    /** Mesa que acabou de nascer no servidor (vazia): vai pra la a cena que estava aberta aqui e as fichas da mesa. */
+    void fillNewCloudMesa(String sceneName) {
+        if (!networkService.isConnected() || !networkService.isGm()) return;
+        if (sceneName != null && mesaService.listMaps().contains(sceneName)) openMapFromMesa(sceneName, false);
+        String me = networkService.getPlayerId();
+        List<String> party = partyService.getParty().getCharacterIds();
+        for (CharacterSheet s : characterService.all()) {
+            boolean fromPlayer = s.getOwnerPlayerId() != null && !s.getOwnerPlayerId().equals(me);
+            if (fromPlayer || party.contains(s.getId())) networkService.sendCharacterSync(s);
+        }
+        networkService.sendPartySync(partyService.getParty());
+    }
+
+    /** O mestre abriu a mesa dele: ela vai pro servidor online e ele entra nela (online direto, sem configurar nada). */
     private boolean onMesaChosen(MesaRepository mesa) {
         if (!openMesa(mesa)) return false;
         Platform.runLater(this::openForPlayersAlone);
@@ -398,8 +416,8 @@ public class Main extends Application {
     private void openForPlayersAlone() {
         if (Boolean.getBoolean("vtt.semAbrirSozinho") || hostTableButton == null || mesaRepository == null) return;
         if (inOnlineFolder() || networkService.isConnected() || networkService.getHostPort() > 0) return;
-        if (!RelaySettings.automatic() || RelaySettings.forHosting().isEmpty()) return;
-        hostTableButton.fire();
+        if (!RelaySettings.automatic() || RelaySettings.forHosting().isEmpty() || cloudInfo == null) return;
+        network.openOwnInCloud(RelaySettings.forHosting().get(), cloudInfo, cloudCopyInvite);
     }
 
     /** Abre a mesa nesta janela; false se ela ja esta aberta em outra (nao abre: as duas gravariam uma por cima da outra). */
@@ -2037,6 +2055,7 @@ public class Main extends Application {
 
     /** Esta pasta e a copia de uma mesa online? (entrar a partir de uma campanha minha nao pode mandar as fichas dela) */
     private boolean inOnlineFolder() {
+        if (cloudOwn) return true;
         java.nio.file.Path parent = mesaRepository.getRoot().toAbsolutePath().getParent();
         return parent != null && parent.getFileName() != null
                 && MesaSelectorView.ONLINE_DIR.equals(parent.getFileName().toString());
@@ -6505,7 +6524,7 @@ public class Main extends Application {
         relayKeyField.setPromptText("Chave da ponte (só pro servidor 24h; pra jogar não precisa)");
         relayKeyField.setTooltip(new Tooltip("Quem cuida da ponte passa essa chave só pra quem vai mestrar. Os jogadores não "
                 + "precisam dela. Fica guardada só neste computador."));
-        CheckBox relayAuto = new CheckBox("Entrar na ponte sozinho ao abrir a mesa");
+        CheckBox relayAuto = new CheckBox("Pôr a mesa no servidor online sozinho ao abrir");
         relayAuto.setSelected(RelaySettings.automatic());
         HBox.setHgrow(relayField, Priority.ALWAYS);
         Button relayButton = new Button("Abrir mesa na ponte", com.vttcaseiro.view.Icons.icon("network", 14));
@@ -6527,6 +6546,8 @@ public class Main extends Application {
             logEntries.add(LogEntry.system("Convite copiado: " + network.relayInvite));
         });
         initiative.showNode(copyInvite, false);
+        cloudInfo = relayInfo;
+        cloudCopyInvite = copyInvite;
         Runnable saveRelay = () -> RelaySettings.save(relayField.getText(), relayKeyField.getText(), relayAuto.isSelected());
         relayAuto.setOnAction(e -> saveRelay.run());
         relayButton.setOnAction(e -> {
@@ -6534,7 +6555,7 @@ public class Main extends Application {
             network.onOpenRelay(relayField.getText(), relayKeyField.getText(), false, relayInfo, copyInvite);
         });
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
-            if (networkService.getHostPort() > 0) return;
+            if (networkService.getHostPort() > 0 || cloudOwn && networkService.isConnected()) return;
             network.relayInvite = null; // a mesa fechou: o convite nao vale agora
             initiative.showNode(relayInfo, false);
             initiative.showNode(copyInvite, false);

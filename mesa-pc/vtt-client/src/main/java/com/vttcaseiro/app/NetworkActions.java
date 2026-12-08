@@ -301,6 +301,90 @@ final class NetworkActions {
      * pasta da mesa online (a biblioteca do mestre vai junto: cenas, monstros, fichas) e abre ela numa janela nova, ja
      * entrando como mestre. Esta pasta continua aqui como uma copia sem nuvem.
      */
+    /**
+     * O mestre abriu a mesa dele: ela vai pro servidor online do programa (a mesma mesa de antes, pelo codigo guardado em
+     * nuvem.properties, ou uma nova) e ele entra nela como mestre, desta pasta. Os jogadores entram so com o codigo,
+     * pelo programa ou pelo navegador. Sem chave (servidor aberto); se tiver a chave dos mestres, vai com ela.
+     */
+    void openOwnInCloud(com.vttcaseiro.relay.RelayInvite.Address server, Label info, Button copyInvite) {
+        java.util.Optional<com.vttcaseiro.relay.RelayInvite.Address> where = java.util.Optional.ofNullable(server);
+        if (where.isEmpty() || ui.mesaRepository == null) return;
+        java.nio.file.Path root = ui.mesaRepository.getRoot().toAbsolutePath();
+        java.nio.file.Path file = root.resolve("nuvem.properties");
+        java.util.Properties p = new java.util.Properties();
+        try {
+            if (java.nio.file.Files.exists(file)) {
+                try (var r = java.nio.file.Files.newBufferedReader(file)) { p.load(r); }
+            }
+            if (p.getProperty("dono") == null || p.getProperty("senhaMestre") == null) {
+                p.setProperty("dono", com.vttcaseiro.relay.RelayHostLink.newSecret());
+                p.setProperty("senhaMestre", com.vttcaseiro.relay.RelayHostLink.newSecret());
+                saveCloudFile(file, p);
+            }
+        } catch (IOException | IllegalArgumentException ex) {
+            ui.logEntries.add(LogEntry.system("Não deu pra ler ou gravar nuvem.properties: " + ex.getMessage()));
+            return;
+        }
+        String oldCode = p.getProperty("codigo");
+        String owner = p.getProperty("dono");
+        String masterPassword = p.getProperty("senhaMestre");
+        String key = RelaySettings.key();
+        String mesaName = root.getFileName().toString();
+        String player = ui.networkService.getPlayerName() == null || ui.networkService.getPlayerName().isBlank()
+                ? "Mestre" : ui.networkService.getPlayerName();
+        String sceneHere = ui.currentMapName;
+        ui.flushSceneAutosave();
+        ui.saveCampaignFile();
+        info.setText("Pondo a mesa no servidor online (" + where.get() + ")...");
+        ui.initiative.showNode(info, true);
+        Thread t = new Thread(() -> {
+            try {
+                com.vttcaseiro.relay.NuvemServer.Opened o = com.vttcaseiro.relay.NuvemServer.openMesa(where.get().host(),
+                        where.get().port(), key, oldCode, owner, mesaName, null, masterPassword,
+                        com.vttcaseiro.model.Campaign.load(root));
+                if (!o.code().equals(oldCode)) {
+                    p.setProperty("codigo", o.code());
+                    saveCloudFile(file, p);
+                }
+                com.vttcaseiro.relay.RelayInvite invite = new com.vttcaseiro.relay.RelayInvite(o.code(), where.get());
+                javafx.application.Platform.runLater(() -> {
+                    if (ui.mesaRepository == null || !ui.mesaRepository.getRoot().toAbsolutePath().equals(root)) return;
+                    if (ui.networkService.isConnected() || ui.networkService.getHostPort() > 0) return; // ja fez outra coisa
+                    ui.cloudOwn = true;
+                    ui.afterConnect = () -> {
+                        relayInvite = invite.text(RelaySettings.builtIn().orElse(null));
+                        info.setText("Mesa online no servidor!\n" + inviteText(invite));
+                        ui.initiative.showNode(info, true);
+                        ui.initiative.showNode(copyInvite, true);
+                        ui.logEntries.add(LogEntry.system("Mesa online no servidor. Convite pros jogadores: " + relayInvite));
+                        if (o.created()) { // acabou de nascer, vazia: vai pra la o que estava aberto aqui
+                            javafx.animation.PauseTransition later = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(1.5));
+                            later.setOnFinished(e -> ui.fillNewCloudMesa(sceneHere));
+                            later.play();
+                        }
+                    };
+                    ui.networkService.connectThroughRelay(o.code());
+                    ui.networkService.setJoinAsSpectator(false);
+                    onConnect(player, where.get().host(), String.valueOf(where.get().port()), "", true, masterPassword, false);
+                });
+            } catch (IOException | RuntimeException ex) {
+                javafx.application.Platform.runLater(() -> {
+                    info.setText("Não deu pra pôr a mesa no servidor online (" + ex.getMessage() + "). Ela continua aqui, "
+                            + "só neste PC.");
+                    ui.initiative.showNode(info, true);
+                });
+            }
+        }, "mesa-no-servidor");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void saveCloudFile(java.nio.file.Path file, java.util.Properties p) throws IOException {
+        java.io.StringWriter text = new java.io.StringWriter();
+        p.store(text, "Customizr - esta mesa no servidor online (nao passe pra ninguem: e o que faz voce ser o mestre dela)");
+        com.vttcaseiro.library.AtomicFiles.writeString(file, text.toString());
+    }
+
     void onSendToCloud() {
         java.util.Optional<com.vttcaseiro.relay.RelayInvite.Address> where = RelaySettings.forHosting();
         String key = RelaySettings.key();
@@ -386,7 +470,7 @@ final class NetworkActions {
 
     /** Copia a pasta da mesa (menos a trava, o codigo da ponte, a entrada salva e os backups). */
     static void copyMesa(java.nio.file.Path from, java.nio.file.Path to) throws java.io.IOException {
-        java.util.Set<String> skipRoot = java.util.Set.of(".aberta.trava", "ponte.properties", "entrada.json",
+        java.util.Set<String> skipRoot = java.util.Set.of(".aberta.trava", "ponte.properties", "nuvem.properties", "entrada.json",
                 com.vttcaseiro.library.AutoBackup.DIR);
         java.nio.file.Files.createDirectories(to);
         try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(from)) {

@@ -35,7 +35,10 @@ import java.util.stream.Stream;
  * e {@code PONTE_LIMITE_GB} (opcional).</p>
  */
 public final class NuvemServer implements Closeable {
-    static final int MAX_MESAS = 50;
+    static final int MAX_MESAS = 100;
+    /** Mesas abertas sem a chave (o mestre so abriu a mesa dele no programa). */
+    static final int MAX_OPEN_MESAS = 40;
+    private static final Pattern OWNER = Pattern.compile("[A-Za-z0-9]{16,64}");
     static final long SAVE_EVERY_MS = 10_000;
     private static final Pattern CODE = Pattern.compile("[A-Z0-9-]{4,16}");
 
@@ -47,6 +50,10 @@ public final class NuvemServer implements Closeable {
         String tablePassword;
         String masterPassword;
         long created;
+        /** De quem e: no pedido, o segredo do mestre; no mesa.json, so o resumo (SHA-256) dele. */
+        String owner;
+        /** Aberta sem a chave (conta no limite de {@link #MAX_OPEN_MESAS}). */
+        boolean open;
         /** So no pedido de criar: o diario do mestre (nao vai pro mesa.json). */
         com.vttcaseiro.model.Campaign campaign;
     }
@@ -111,6 +118,7 @@ public final class NuvemServer implements Closeable {
 
     private final RelayServer relay;
     private final String key;
+    private final boolean openHosting;
     private final Path data;
     private final Map<String, Mesa> mesas = new ConcurrentHashMap<>();
     private final Map<String, Integer> wrongTries = new ConcurrentHashMap<>();
@@ -123,6 +131,7 @@ public final class NuvemServer implements Closeable {
                     + "+ letras): sem ela qualquer um criaria mesas");
         }
         this.key = options.hostKey();
+        this.openHosting = options.openHosting();
         this.data = data.toAbsolutePath().normalize();
         Files.createDirectories(this.data.resolve("mesas"));
         relay = new RelayServer(port, options);
@@ -181,6 +190,10 @@ public final class NuvemServer implements Closeable {
     // ------------------------------------------------------------------ criar mesa
 
     private void extra(Socket s, InputStream in, String ip, String first) throws IOException {
+        if ("CUSTOMIZR-NUVEM ABRIR".equals(first)) {
+            openOwn(s, in, ip);
+            return;
+        }
         if (!"CUSTOMIZR-NUVEM CRIAR".equals(first)) {
             RelayServer.closeQuietly(s);
             return;
@@ -223,6 +236,75 @@ public final class NuvemServer implements Closeable {
         RelayServer.closeQuietly(s);
     }
 
+    /**
+     * O mestre abriu a mesa dele no programa: devolve a mesa dele aqui (a mesma de antes, pelo codigo e o segredo de
+     * dono) ou cria uma. Sem a chave so com o servidor aberto ({@code PONTE_ABERTA}), ate {@link #MAX_OPEN_MESAS}.
+     */
+    private void openOwn(Socket s, InputStream in, String ip) throws IOException {
+        if (wrongTries.getOrDefault(ip, 0) >= 5) {
+            refuse(s, "BUSY muitas tentativas erradas. Espere e tente de novo mais tarde");
+            return;
+        }
+        String challenge = RelayKey.newChallenge();
+        RelayServer.reply(s, "CHALLENGE " + challenge);
+        String proof = RelayServer.readLine(in, 256);
+        if (proof == null || !proof.startsWith("PROOF ")) {
+            RelayServer.closeQuietly(s);
+            return;
+        }
+        boolean keyed = RelayKey.same(proof.substring(6), RelayKey.prove(key, challenge, "NUVEM", "ABRIR"));
+        if (!keyed && !(openHosting && proof.equals("PROOF -"))) {
+            if (!proof.equals("PROOF -")) wrongTries.merge(ip, 1, Integer::sum);
+            refuse(s, proof.equals("PROOF -") ? "ERR este servidor pede a chave dos mestres" : "ERR a chave dos mestres está errada");
+            return;
+        }
+        if (keyed) wrongTries.remove(ip);
+        String json = RelayServer.readLineUtf8(in, 8 * 1024 * 1024);
+        Info asked;
+        try {
+            asked = json == null ? null : NetCodec.fromJson(json, Info.class);
+        } catch (RuntimeException ex) {
+            asked = null;
+        }
+        if (asked == null || asked.owner == null || !OWNER.matcher(asked.owner).matches()) {
+            refuse(s, "ERR pedido inválido");
+            return;
+        }
+        String owner = sha256(asked.owner);
+        try {
+            Mesa m;
+            synchronized (this) {
+                Mesa old = asked.code == null ? null : mesas.get(asked.code);
+                if (old != null && old.info.owner != null && RelayKey.same(old.info.owner, owner)) {
+                    m = old; // a mesma de antes: continua de onde parou
+                } else {
+                    if (!keyed && mesas.values().stream().filter(x -> x.info.open).count() >= MAX_OPEN_MESAS) {
+                        refuse(s, "BUSY o servidor está cheio agora. Tente mais tarde");
+                        return;
+                    }
+                    m = create(asked.name, asked.tablePassword, asked.masterPassword, owner, !keyed);
+                    if (asked.campaign != null) {
+                        m.game.setCampaign(asked.campaign);
+                        m.save(true);
+                    }
+                }
+            }
+            RelayServer.reply(s, "OK " + m.info.code + (m.info.code.equals(asked.code) ? "" : " NOVA"));
+        } catch (IOException | IllegalStateException ex) {
+            RelayServer.reply(s, "ERR " + ex.getMessage());
+        }
+        RelayServer.closeQuietly(s);
+    }
+
+    static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
     private static void refuse(Socket s, String line) throws IOException {
         RelayServer.reply(s, line);
         RelayServer.closeQuietly(s);
@@ -230,6 +312,11 @@ public final class NuvemServer implements Closeable {
 
     /** Cria e abre uma mesa nova (codigo sorteado). */
     synchronized Mesa create(String name, String tablePassword, String masterPassword) throws IOException {
+        return create(name, tablePassword, masterPassword, null, false);
+    }
+
+    synchronized Mesa create(String name, String tablePassword, String masterPassword, String ownerHash, boolean open)
+            throws IOException {
         if (mesas.size() >= MAX_MESAS) throw new IllegalStateException("o servidor já tem " + MAX_MESAS + " mesas");
         if (masterPassword == null || masterPassword.isBlank()) {
             throw new IllegalStateException("a mesa na nuvem precisa de senha de mestre (senão qualquer um entra como mestre)");
@@ -241,6 +328,8 @@ public final class NuvemServer implements Closeable {
         info.masterPassword = masterPassword;
         info.secret = RelayHostLink.newSecret();
         info.created = System.currentTimeMillis();
+        info.owner = ownerHash;
+        info.open = open;
         do {
             info.code = RelayHostLink.newCode();
         } while (mesas.containsKey(info.code) || Files.exists(data.resolve("mesas").resolve(info.code)));
@@ -301,6 +390,45 @@ public final class NuvemServer implements Closeable {
             if (done == null) throw new IOException("o servidor fechou a conexão sem responder");
             if (!done.startsWith("OK ")) throw new IOException(answer(done));
             return done.substring(3).strip();
+        }
+    }
+
+    /** O que {@link #openMesa} devolve: o codigo e se a mesa acabou de ser criada (vazia). */
+    public record Opened(String code, boolean created) {
+    }
+
+    /**
+     * A mesa deste mestre no servidor: a mesma de antes ({@code code} + {@code owner}) ou uma nova. {@code key} vazia =
+     * sem chave (servidor aberto).
+     */
+    public static Opened openMesa(String host, int port, String key, String code, String owner, String name,
+                                  String tablePassword, String masterPassword, com.vttcaseiro.model.Campaign campaign)
+            throws IOException {
+        try (Socket s = new Socket()) {
+            s.connect(new java.net.InetSocketAddress(host, port), 8000);
+            s.setSoTimeout(20_000);
+            var out = s.getOutputStream();
+            out.write("CUSTOMIZR-NUVEM ABRIR\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String first = RelayServer.readLineUtf8(s.getInputStream(), 512);
+            if (first == null) throw new IOException("o servidor fechou a conexão (ele é um servidor do Customizr atualizado?)");
+            if (!first.startsWith("CHALLENGE ")) throw new IOException(answer(first));
+            Info i = new Info();
+            i.code = code;
+            i.owner = owner;
+            i.name = name;
+            i.tablePassword = tablePassword;
+            i.masterPassword = masterPassword;
+            i.campaign = campaign;
+            String k = key == null ? "" : key.strip();
+            String proof = k.isEmpty() ? "-" : RelayKey.prove(k, first.substring(10), "NUVEM", "ABRIR");
+            out.write(("PROOF " + proof + "\n" + NetCodec.toJson(i) + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String done = RelayServer.readLineUtf8(s.getInputStream(), 512);
+            if (done == null) throw new IOException("o servidor fechou a conexão sem responder");
+            if (!done.startsWith("OK ")) throw new IOException(answer(done));
+            String[] parts = done.substring(3).strip().split(" ");
+            return new Opened(parts[0], parts.length > 1 && parts[1].equals("NOVA"));
         }
     }
 
