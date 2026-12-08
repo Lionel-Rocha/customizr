@@ -19,13 +19,20 @@ final class LoginGuard {
     private final Map<String, Deque<Long>> failures = new ConcurrentHashMap<>();
     private final Map<String, Long> blockedUntil = new ConcurrentHashMap<>();
     private final LongSupplier clock;
+    private final int maxFailures;
 
     LoginGuard() {
         this(System::currentTimeMillis);
     }
 
     LoginGuard(LongSupplier clock) {
+        this(clock, MAX_FAILURES);
+    }
+
+    /** Com outro limite (o teto por IP, mais alto: varios jogadores podem chegar pelo mesmo IP). */
+    LoginGuard(LongSupplier clock, int maxFailures) {
         this.clock = clock;
+        this.maxFailures = maxFailures;
     }
 
     boolean isBlocked(String ip) {
@@ -43,7 +50,7 @@ final class LoginGuard {
         Deque<Long> list = failures.computeIfAbsent(ip, k -> new ArrayDeque<>());
         list.addLast(now);
         while (!list.isEmpty() && now - list.peekFirst() > WINDOW_MS) list.removeFirst();
-        if (list.size() >= MAX_FAILURES) {
+        if (list.size() >= maxFailures) {
             blockedUntil.put(ip, now + BLOCK_MS);
             list.clear();
         }

@@ -30,6 +30,15 @@ public final class NetCodec {
         return GSON.fromJson(GSON.toJson(value), type);
     }
 
+    /** Qualquer objeto no mesmo JSON estrito da rede (o servidor 24h grava o estado da mesa assim). */
+    public static String toJson(Object value) {
+        return GSON.toJson(value);
+    }
+
+    public static <T> T fromJson(String json, Class<T> type) {
+        return GSON.fromJson(json, type);
+    }
+
     public static NetMessage decode(String line) {
         return GSON.fromJson(line, NetMessage.class);
     }

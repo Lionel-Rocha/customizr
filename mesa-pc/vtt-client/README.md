@@ -236,6 +236,12 @@ Painel **Fichas** > **"Importar..."**. Aceita:
 Antes de salvar aparece um resumo e o que conferir (ex.: CA que o D&D Beyond nao
 manda pronta). A ficha importada vira uma ficha nova, do jogador que importou.
 
+### Mesa na nuvem (24h)
+
+A mesa pode morar no servidor 24h (a ponte com as mesas dentro): os jogadores entram quando quiserem, mesmo com o PC
+do mestre desligado. Painel **Rede** > **"Levar esta mesa pra nuvem (24h)..."**. Como subir o servidor (Railway):
+`nuvem/LEIA-ME.md`.
+
 ### Nova cena: imagem, geradores ou importar
 
 Painel **Mapa** > **"Nova cena..."** (ou o cartao "Comece aqui" no mapa vazio) mostra tres caminhos:

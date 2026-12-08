@@ -139,6 +139,14 @@ public class GameServer {
     private final LoginGuard loginGuard = new LoginGuard();
     /** O mesmo, so pros chutes da senha de mestre. */
     private final LoginGuard masterGuard = new LoginGuard();
+    /**
+     * Teto por IP, acima do limite por jogador: atras de um proxy (servidor 24h no Railway) todo mundo chega com o
+     * mesmo IP, e um jogador errando a senha nao pode bloquear o grupo. Quem troca de identidade pra chutar senha
+     * para aqui.
+     */
+    static final int MAX_FAILURES_PER_IP = 30;
+    private final LoginGuard loginGuardIp = new LoginGuard(System::currentTimeMillis, MAX_FAILURES_PER_IP);
+    private final LoginGuard masterGuardIp = new LoginGuard(System::currentTimeMillis, MAX_FAILURES_PER_IP);
     private volatile Party sharedParty;
 
     /** Asset store da mesa de quem hospeda -- null quando o servidor e
@@ -427,6 +435,86 @@ public class GameServer {
         return ip.startsWith("127.") || ip.equals("0:0:0:0:0:0:0:1") || ip.equals("::1");
     }
 
+    /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
+    private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_ping", "away", "image_request",
+            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote");
+    private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
+
+    /** Conta as mudancas na mesa: quem guarda o estado (servidor 24h) grava quando o numero muda. */
+    public long changes() {
+        return changes.get();
+    }
+
+    /** O que a mesa guarda pra voltar igual depois de reiniciar (servidor 24h). */
+    public static final class Saved {
+        SceneModel scene;
+        String groupKey;
+        Map<String, CharacterSheet> characters;
+        Map<String, String> owners;
+        com.vttcaseiro.model.Campaign campaign;
+        Map<String, MobSheet> mobs;
+        Party party;
+        Map<String, com.vttcaseiro.model.Handout> handouts;
+        Map<String, com.vttcaseiro.model.Handout> notes;
+        List<com.vttcaseiro.model.Shop> shops;
+        Map<String, String> statusIcons;
+        List<String> sceneNames;
+    }
+
+    /** Estado da mesa agora, em JSON (cena do grupo, fichas, monstros, diario, notas, lojas...). */
+    public String snapshot() {
+        synchronized (lock) {
+            Saved s = new Saved();
+            s.scene = groupScene;
+            s.groupKey = groupKey;
+            s.characters = new java.util.LinkedHashMap<>(sharedCharacters);
+            s.owners = new java.util.LinkedHashMap<>(characterOwners);
+            s.campaign = sharedCampaign;
+            s.mobs = new java.util.LinkedHashMap<>(sharedMobs);
+            s.party = sharedParty;
+            s.handouts = new java.util.LinkedHashMap<>(sharedHandouts);
+            s.notes = new java.util.LinkedHashMap<>(groupNotes);
+            s.shops = sharedShops;
+            s.statusIcons = statusIcons;
+            s.sceneNames = sharedSceneNames;
+            return NetCodec.toJson(s);
+        }
+    }
+
+    /** Diario da mesa vindo de fora (servidor 24h: o do mestre, quando ele leva a mesa pra nuvem). */
+    public void setCampaign(com.vttcaseiro.model.Campaign campaign) {
+        synchronized (lock) {
+            sharedCampaign = campaign;
+            changes.incrementAndGet();
+        }
+    }
+
+    /** Volta o estado gravado por {@link #snapshot()} (antes de abrir a porta). */
+    public void restore(String json) {
+        Saved s = NetCodec.fromJson(json, Saved.class);
+        if (s == null) return;
+        synchronized (lock) {
+            if (s.scene != null) {
+                groupScene = s.scene;
+                scene = s.scene;
+            }
+            groupKey = s.groupKey;
+            sideScenes.clear();
+            if (s.characters != null) s.characters.forEach((k, v) -> { if (k != null && v != null) sharedCharacters.put(k, v); });
+            if (s.owners != null) s.owners.forEach((k, v) -> { if (k != null && v != null) characterOwners.put(k, v); });
+            sharedCampaign = s.campaign;
+            if (s.mobs != null) s.mobs.forEach((k, v) -> { if (k != null && v != null) sharedMobs.put(k, v); });
+            sharedParty = s.party;
+            if (s.handouts != null) s.handouts.forEach((k, v) -> { if (k != null && v != null) sharedHandouts.put(k, v); });
+            if (s.notes != null) s.notes.forEach((k, v) -> { if (k != null && v != null) groupNotes.put(k, v); });
+            sharedShops = s.shops == null ? List.of() : s.shops.stream().filter(Objects::nonNull).toList();
+            statusIcons = s.statusIcons == null ? Map.of() : s.statusIcons.entrySet().stream()
+                    .filter(e -> e.getKey() != null && e.getValue() != null)
+                    .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+            sharedSceneNames = s.sceneNames;
+        }
+    }
+
     private void handleInOrder(NetMessage msg, ClientHandler from) {
         synchronized (lock) {
             // Antes do "hello" aceito (senha conferida), a conexao nao pode
@@ -456,6 +544,7 @@ public class GameServer {
                 return;
             }
             if (from.sideScene != null && !sideScenes.containsKey(from.sideScene)) from.sideScene = null;
+            if (!NOT_SAVED.contains(msg.type)) changes.incrementAndGet();
             enter(from.sideScene);
             try {
             switch (msg.type) {
@@ -1025,15 +1114,20 @@ public class GameServer {
                     // Conexao local (a ponte do navegador, ou o proprio host) nao entra no
                     // limite por IP: a ponte faz o limite pelo IP REAL de cada navegador.
                     boolean local = isLocal(ip);
-                    if (!local && (loginGuard.isBlocked(ip)
-                            || (Boolean.TRUE.equals(msg.isGm) && masterGuard.isBlocked(ip)))) {
+                    // limite por jogador (IP + id) e um teto maior por IP
+                    String who = ip + "|" + (msg.playerId == null ? "" : msg.playerId);
+                    if (!local && (loginGuard.isBlocked(who) || loginGuardIp.isBlocked(ip)
+                            || (Boolean.TRUE.equals(msg.isGm) && (masterGuard.isBlocked(who) || masterGuardIp.isBlocked(ip))))) {
                         from.send(NetMessage.chat("servidor", "Muitas tentativas de senha erradas. Espere alguns "
                                 + "minutos e tente de novo."));
                         from.close();
                         break;
                     }
                     if (!PasswordProof.matches(tablePassword, from.getChallenge(), msg.passwordProof)) {
-                        if (!local) loginGuard.failed(ip);
+                        if (!local) {
+                            loginGuard.failed(who);
+                            loginGuardIp.failed(ip);
+                        }
                         from.wrongPassword = true;
                         from.send(NetMessage.chat("servidor", "Senha da mesa incorreta -- conexão encerrada."));
                         from.close();
@@ -1041,11 +1135,14 @@ public class GameServer {
                     }
                     boolean claimsGm = Boolean.TRUE.equals(msg.isGm);
                     boolean gmAccepted = claimsGm && PasswordProof.matches(masterPassword, from.getChallenge(), msg.masterProof);
-                    loginGuard.succeeded(ip);
+                    loginGuard.succeeded(who);
                     // contada a parte: entrar como jogador no meio nao zera os chutes da senha de mestre
-                    if (gmAccepted) masterGuard.succeeded(ip);
+                    if (gmAccepted) masterGuard.succeeded(who);
                     if (claimsGm && !gmAccepted) {
-                        if (!local) masterGuard.failed(ip);
+                        if (!local) {
+                            masterGuard.failed(who);
+                            masterGuardIp.failed(ip);
+                        }
                         from.wrongPassword = true;
                         log.warn(msg.player + " tentou entrar como mestre com senha de mestre incorreta -- "
                                 + "entrou como jogador comum.");

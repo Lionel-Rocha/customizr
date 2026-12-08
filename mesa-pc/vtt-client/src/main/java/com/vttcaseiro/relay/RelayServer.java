@@ -92,6 +92,17 @@ public final class RelayServer implements Closeable {
     private final Options options;
     private final RelayUsage usage;
     private final RelayLimits limits = new RelayLimits(System::currentTimeMillis);
+
+    /** Pedido a mais na mesma porta (servidor 24h: "CUSTOMIZR-NUVEM ..."). */
+    interface Extra {
+        void handle(Socket s, InputStream in, String ip, String firstLine) throws IOException;
+    }
+
+    private volatile Extra extra;
+
+    void setExtra(Extra extra) {
+        this.extra = extra;
+    }
     /** Quem conectou e ainda nao disse o que quer: desde quando (nanoTime) e de onde. */
     private final Map<Socket, Waiting> waiting = new ConcurrentHashMap<>();
     private final java.util.Set<Tunnel> tunnels = ConcurrentHashMap.newKeySet();
@@ -330,6 +341,9 @@ public final class RelayServer implements Closeable {
                 accept(s, parts);
             } else if (first.startsWith("CUSTOMIZR-JOIN2 ") || first.startsWith("CUSTOMIZR-JOIN ")) {
                 join(s, ip, parts);
+            } else if (first.startsWith("CUSTOMIZR-NUVEM ") && extra != null) {
+                doneWaiting(s);
+                extra.handle(s, in, ip, first);
             } else if (first.matches("^(GET|POST|HEAD|PUT|OPTIONS) \\S+ HTTP/1\\.[01]$")) {
                 web(s, in, ip, first);
             } else {
@@ -663,7 +677,7 @@ public final class RelayServer implements Closeable {
         return raw == null ? null : new String(raw.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
     }
 
-    private static void reply(Socket s, String line) throws IOException {
+    static void reply(Socket s, String line) throws IOException {
         raw(s, line + "\n");
     }
 

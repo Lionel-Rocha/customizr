@@ -1945,7 +1945,7 @@ public class Main extends Application {
         if (savesHere()) partyService.save();
     }
 
-    private void saveCampaignFile() {
+    void saveCampaignFile() {
         if (!savesHere()) return;
         try {
             campaign.save(mesaRepository.getRoot());
@@ -6561,7 +6561,14 @@ public class Main extends Application {
             hostMoreToggle.setText((show ? "▾" : "▸") + "  Senhas, criptografia e ponte");
         });
         javafx.scene.Node playit = network.buildPlayitSection();
-        box.getChildren().addAll(hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
+        Button cloudButton = new Button("Levar esta mesa pra nuvem (24h)...", com.vttcaseiro.view.Icons.icon("network", 14));
+        cloudButton.setTooltip(new Tooltip("A mesa passa a morar no servidor 24h: os jogadores entram quando quiserem, mesmo "
+                + "com este PC desligado. Usa o endereço e a chave da ponte (em \"Senhas, criptografia e ponte\")."));
+        cloudButton.setOnAction(e -> {
+            saveRelay.run();
+            network.onSendToCloud();
+        });
+        box.getChildren().addAll(cloudButton, hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
 
         box.getChildren().add(sectionLabel("Conectar"));
         Button joinButton = new Button("Entrar numa mesa online...", com.vttcaseiro.view.Icons.icon("network", 14));
