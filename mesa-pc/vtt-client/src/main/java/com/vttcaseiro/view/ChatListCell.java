@@ -170,6 +170,9 @@ public class ChatListCell extends ListCell<LogEntry> {
         }
 
         VBox textBox = new VBox(1, meta, text);
+        // o que a pessoa escreveu (e o nome dela) nao passa pela traducao do programa
+        if (entry.type() == LogEntry.Type.CHAT) text.getStyleClass().add(com.vttcaseiro.app.I18n.SKIP);
+        if (entry.author() != null) meta.getStyleClass().add(com.vttcaseiro.app.I18n.SKIP);
         if (entry.hasImage()) {
             if (entry.text() == null || entry.text().isBlank()) {
                 text.setVisible(false);

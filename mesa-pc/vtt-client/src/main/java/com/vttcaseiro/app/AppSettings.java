@@ -81,6 +81,14 @@ public final class AppSettings {
         savePrefs();
     }
 
+    /** Varias de uma vez (trazidas de outro computador), gravando uma vez so. */
+    public static void putAll(java.util.Properties values) {
+        synchronized (AppSettings.class) {
+            for (String k : values.stringPropertyNames()) prefs().setProperty(k, values.getProperty(k));
+        }
+        savePrefs();
+    }
+
     public static boolean getBool(String key, boolean def) {
         return Boolean.parseBoolean(prefs().getProperty(key, String.valueOf(def)));
     }

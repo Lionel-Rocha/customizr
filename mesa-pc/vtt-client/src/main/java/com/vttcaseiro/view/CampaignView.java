@@ -77,7 +77,7 @@ public final class CampaignView {
     /** Vai pra aba com esse nome (ex.: "PdMs"); nome que nao existe (jogador nao ve) fica onde esta. */
     public void showTab(String name) {
         for (Tab t : tabs.getTabs()) {
-            if (t.getText().equals(name)) {
+            if (t.getText().equals(name) || t.getText().equals(com.vttcaseiro.app.I18n.tr(name))) {
                 tabs.getSelectionModel().select(t);
                 return;
             }

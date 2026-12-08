@@ -369,6 +369,32 @@ public class NetworkService {
         return playerName;
     }
 
+    /** Estou hospedando a mesa neste computador? */
+    public boolean isHosting() {
+        return server != null;
+    }
+
+    /** Demora ida e volta ate quem hospeda, em ms (-1 = sem conexao ou ainda sem medida). */
+    public long roundTripMs() {
+        GameClient c = client;
+        return c == null ? -1 : c.lastRoundTripMs();
+    }
+
+    /** Mede a demora de novo agora (a resposta chega sozinha; leia {@link #roundTripMs()} logo depois). */
+    public void pingNow() {
+        GameClient c = client;
+        if (c != null) c.sendPing();
+    }
+
+    /** Host e porta da conexao direta (null quando entrou por ponte ou nao esta conectado). */
+    public String connectedHost() {
+        return connectedRelayCode != null && !connectedRelayCode.isBlank() ? null : connectedHost;
+    }
+
+    public int connectedPort() {
+        return connectedPort;
+    }
+
     /** @throws IllegalStateException se ja estiver conectado */
     /** Onde o servidor guarda as chaves dos jogadores (pasta da mesa). null = so na memoria. */
     private java.nio.file.Path playerKeysFile;

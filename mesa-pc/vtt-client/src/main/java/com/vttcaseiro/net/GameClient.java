@@ -319,6 +319,20 @@ public class GameClient {
     private volatile String pendingName;
     private volatile boolean pendingGm;
     private volatile long lastPongTime;
+    /** Quando saiu o ultimo ping (pra medir a demora ida e volta) e quanto ela deu (-1 = ainda nao medida). */
+    private volatile long pingSentAt;
+    private volatile long lastRoundTripMs = -1;
+
+    /** Manda um ping agora; a resposta atualiza {@link #lastRoundTripMs()}. */
+    public void sendPing() {
+        pingSentAt = System.currentTimeMillis();
+        send(NetMessage.ping());
+    }
+
+    /** Demora ida e volta do ultimo ping respondido, em ms (-1 = ainda nao deu pra medir). */
+    public long lastRoundTripMs() {
+        return lastRoundTripMs;
+    }
 
     public GameClient(Listener listener) {
         this(listener, null, null);
@@ -546,7 +560,7 @@ public class GameClient {
                     fail("Sem resposta do servidor por " + (HEARTBEAT_TIMEOUT_MS / 1000) + " segundos.");
                     return;
                 }
-                send(NetMessage.ping());
+                sendPing();
             }
         }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS);
     }
@@ -797,7 +811,11 @@ public class GameClient {
             }
             case "map_cursor" -> { if (msg.player != null) listener.onMapCursor(msg.player, msg.x, msg.y); }
             case "map_fx" -> { if (msg.effect != null && msg.effect.valid()) listener.onMapEffect(msg.effect); }
-            case "pong" -> lastPongTime = System.currentTimeMillis();
+            case "pong" -> {
+                lastPongTime = System.currentTimeMillis();
+                if (pingSentAt > 0) lastRoundTripMs = lastPongTime - pingSentAt;
+                pingSentAt = 0;
+            }
             case "challenge" -> {
                 challenged = true;
                 NetMessage hello = NetMessage.hello(pendingName, playerId, pendingGm, tablePassword, masterPassword, msg.challenge);

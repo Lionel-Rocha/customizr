@@ -314,11 +314,16 @@ public class Main extends Application {
             a.setContentText(String.valueOf(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage())
                     + "\n\nOs detalhes ficaram anotados no registro. Se repetir, mande o arquivo \"erro-...\" mais novo "
                     + "pra quem cuida do programa.");
+            javafx.scene.control.ButtonType copy = new javafx.scene.control.ButtonType("Copiar relatório");
             javafx.scene.control.ButtonType open = new javafx.scene.control.ButtonType("Abrir pasta de registros");
-            a.getButtonTypes().setAll(open, javafx.scene.control.ButtonType.CLOSE);
-            a.showAndWait().filter(b -> b == open).ifPresent(b -> openLogsFolder());
+            a.getButtonTypes().setAll(copy, open, javafx.scene.control.ButtonType.CLOSE);
+            a.showAndWait().ifPresent(b -> {
+                if (b == copy) copyErrorReport();
+                else if (b == open) openLogsFolder();
+            });
         }));
         Theme.install(); // caixas de dialogo e menus no tema escuro tambem
+        I18n.install(); // ingles/espanhol: troca os textos de toda janela que abrir (portugues = nao faz nada)
         NewWindow.Start direct = NewWindow.parse(getParameters() == null ? null : getParameters().getRaw());
         if (direct != null) {
             openDirect(direct);
@@ -521,6 +526,10 @@ public class Main extends Application {
         stage.setTitle("Customizr - " + mesaService.getName());
         com.vttcaseiro.view.Icons.applyTo(stage);
         stage.setScene(scene);
+        if (stage.getProperties().putIfAbsent("janela.lembrada", Boolean.TRUE) == null) {
+            WindowMemory.remember(stage, "mesa");
+            desktopAlert = new DesktopAlert(stage);
+        }
         stage.show();
 
         stage.setOnCloseRequest(e -> {
@@ -4419,7 +4428,8 @@ public class Main extends Application {
         HBox targetsGroup = toolGroup(targetsLabel, clearTargetsBtn);
         // alvos so aparecem quando tem alvo marcado (menos coisa na tela)
         Runnable showTargets = () -> {
-            boolean any = targetsLabel.getText() != null && !targetsLabel.getText().endsWith("nenhum");
+            boolean any = targetsLabel.getText() != null && !targetsLabel.getText().endsWith("nenhum")
+                    && !targetsLabel.getText().endsWith(I18n.tr("nenhum"));
             targetsGroup.setVisible(any);
             targetsGroup.setManaged(any);
         };
@@ -5205,6 +5215,10 @@ public class Main extends Application {
     }
 
     private Stage mesaSettingsWindow;
+    /** Aviso do Windows com o programa minimizado (sussurro, nome no chat, sua vez). */
+    DesktopAlert desktopAlert;
+    /** Ultimo turno avisado ("token#rodada"), pra nao avisar duas vezes o mesmo. */
+    private String lastTurnAlert;
 
     // ---------------- auras
 
@@ -6327,6 +6341,24 @@ public class Main extends Application {
             HBox scaleRow = new HBox(8, new Label("Tamanho da interface"), scaleBox);
             scaleRow.setAlignment(Pos.CENTER_LEFT);
             settings.getChildren().addAll(scaleRow, scaleHint);
+            ComboBox<String> langBox = new ComboBox<>();
+            java.util.List<String> langCodes = new java.util.ArrayList<>(I18n.LANGUAGES.keySet());
+            for (String code : langCodes) langBox.getItems().add(I18n.LANGUAGES.get(code));
+            langBox.getStyleClass().add(I18n.SKIP); // o nome de cada lingua fica na propria lingua
+            langBox.getSelectionModel().select(Math.max(0, langCodes.indexOf(I18n.chosen())));
+            Label langHint = new Label("Idioma do programa. Vale na próxima vez que o programa abrir. Nomes de magias, "
+                    + "talentos e habilidades continuam em inglês.");
+            langHint.getStyleClass().add("label-muted");
+            langHint.setWrapText(true);
+            langBox.setOnAction(e -> {
+                int i = langBox.getSelectionModel().getSelectedIndex();
+                if (i < 0) return;
+                AppSettings.setString(I18n.PREF, langCodes.get(i));
+                langHint.setText("Guardado: " + langBox.getValue() + ". Feche e abra o programa pra ver.");
+            });
+            HBox langRow = new HBox(8, new Label("Idioma"), langBox);
+            langRow.setAlignment(Pos.CENTER_LEFT);
+            settings.getChildren().addAll(langRow, langHint);
             CheckBox miniBox = new CheckBox("Minimapa no canto do mapa (aparece quando o mapa não cabe na tela)");
             miniBox.setSelected(AppSettings.getBool("minimapa", true));
             miniBox.setOnAction(e -> {
@@ -6357,6 +6389,12 @@ public class Main extends Application {
                 mapView.setSlideTokens(slide.isSelected());
             });
             settings.getChildren().addAll(shareCursor, showCursors, slide);
+            CheckBox winAlerts = new CheckBox("Aviso do Windows com o programa minimizado (sussurro, alguém chamando "
+                    + "pelo nome, a sua vez no combate)");
+            winAlerts.setWrapText(true);
+            winAlerts.setSelected(AppSettings.getBool(DesktopAlert.PREF, true));
+            winAlerts.setOnAction(e -> AppSettings.setBool(DesktopAlert.PREF, winAlerts.isSelected()));
+            settings.getChildren().add(winAlerts);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -6445,7 +6483,24 @@ public class Main extends Application {
                     + "erro-... (ou sessao-...) mais novo pra quem cuida do programa. " + ErrorLog.versionText() + ".");
             logsHint.getStyleClass().add("label-muted");
             logsHint.setWrapText(true);
-            settings.getChildren().addAll(sectionLabel("Registros de erro"), logsButton, logsHint,
+            Button reportButton = new Button("Copiar relatório de erro", com.vttcaseiro.view.Icons.icon("copy", 14));
+            reportButton.setTooltip(new Tooltip("Junta a versão, o último erro e o que aconteceu antes num texto pronto "
+                    + "pra colar no WhatsApp. Não leva senhas nem chaves."));
+            reportButton.setOnAction(e -> copyErrorReport());
+            Button netCheck = new Button("Testar minha conexão", com.vttcaseiro.view.Icons.icon("network", 14));
+            netCheck.setOnAction(e -> showConnectionCheck(mesaSettingsWindow));
+            settings.getChildren().addAll(sectionLabel("Registros de erro"),
+                    new javafx.scene.layout.FlowPane(6, 6, reportButton, logsButton, netCheck), logsHint);
+            Button personalOut = new Button("Levar pra outro computador...", com.vttcaseiro.view.Icons.icon("download", 14));
+            personalOut.setOnAction(e -> onExportPersonal(mesaSettingsWindow));
+            Button personalIn = new Button("Trazer de outro computador...", com.vttcaseiro.view.Icons.icon("upload", 14));
+            personalIn.setOnAction(e -> onImportPersonal(mesaSettingsWindow));
+            Label personalHint = new Label("Tema, atalhos, volume, idioma, cofre de personagens, ícones de condição, "
+                    + "figurinhas e GIFs num .zip só. As mesas têm o backup delas.");
+            personalHint.getStyleClass().add("label-muted");
+            personalHint.setWrapText(true);
+            settings.getChildren().addAll(sectionLabel("Minhas configurações"),
+                    new javafx.scene.layout.FlowPane(6, 6, personalOut, personalIn), personalHint,
                     sectionLabel("Créditos"), srdCredits);
 
             compactHints(settings);
@@ -6666,7 +6721,10 @@ public class Main extends Application {
             networkService.setJoinAsSpectator(req.spectator());
             network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());
         }));
-        box.getChildren().add(joinButton);
+        Button checkButton = new Button("Testar minha conexão", com.vttcaseiro.view.Icons.icon("tune", 14));
+        checkButton.setTooltip(new Tooltip("Confere a internet, o servidor online e a mesa, e diz o que está errado."));
+        checkButton.setOnAction(e -> showConnectionCheck(stage));
+        box.getChildren().addAll(joinButton, checkButton);
         joinTableButton = joinButton;
 
         hostButton.setOnAction(e -> {
@@ -11132,6 +11190,9 @@ public class Main extends Application {
             boolean sticker = networkService.lastChatSticker();
             onTable(() -> logEntries.add((sticker ? LogEntry.sticker(player, assetId, whisperTo)
                     : LogEntry.image(player, caption, assetId, whisperTo)).withChatId(id)));
+            if (whisperTo != null && !whisperTo.isBlank() && !isMe(player)) {
+                Platform.runLater(() -> alertIfAway("Sussurro de " + player, sticker ? "Mandou uma figurinha." : "Mandou uma imagem."));
+            }
         }
 
         @Override
@@ -11309,6 +11370,7 @@ public class Main extends Application {
         public void onWhisper(String player, String to, String text) {
             String id = networkService.lastChatId();
             onTable(() -> logEntries.add(LogEntry.whisper(player, to, text).withChatId(id)));
+            if (!isMe(player)) Platform.runLater(() -> alertIfAway("Sussurro de " + player, text));
         }
 
         @Override
@@ -11325,6 +11387,7 @@ public class Main extends Application {
                     logEntries.add(LogEntry.system(text));
                 } else {
                     logEntries.add(LogEntry.chat(player, text).withChatId(id));
+                    if (!isMe(player) && mentionsMe(text)) alertIfAway(player + " chamou você", text);
                 }
             });
         }
@@ -11816,6 +11879,198 @@ public class Main extends Application {
         String v = String.valueOf(Math.round(system * chosen * 100) / 100.0);
         System.setProperty("glass.win.uiScale", v);
         System.setProperty("glass.gtk.uiScale", v);
+    }
+
+    /** Fui eu que mandei? (nome desta conexao) */
+    boolean isMe(String player) {
+        String me = networkService.getPlayerName();
+        return player != null && me != null && player.trim().equalsIgnoreCase(me.trim());
+    }
+
+    /** O texto chama por mim: "@Nome" ou o nome como palavra solta. */
+    boolean mentionsMe(String text) {
+        String me = networkService.getPlayerName();
+        if (text == null || me == null || me.isBlank()) return false;
+        return java.util.regex.Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])@?" + java.util.regex.Pattern.quote(me.trim())
+                + "($|[^\\p{L}\\p{N}])").matcher(text).find();
+    }
+
+    void alertIfAway(String title, String text) {
+        if (desktopAlert != null) desktopAlert.notify(title, text);
+    }
+
+    /** Chamado quando a iniciativa muda: avisa quando chega a vez de um token meu. */
+    void checkMyTurnAlert() {
+        if (desktopAlert == null || !networkService.isConnected()) return;
+        var enc = sceneService.getScene().getEncounter();
+        java.util.Optional<TokenModel> t = table.currentTurnToken();
+        String key = t.map(tok -> tok.getId() + "#" + enc.getRound()).orElse(null);
+        if (java.util.Objects.equals(key, lastTurnAlert)) return;
+        lastTurnAlert = key;
+        String me = networkService.getPlayerId();
+        t.filter(tok -> me != null && me.equals(tok.getOwnerId()))
+                .ifPresent(tok -> desktopAlert.notify("Sua vez!", "É a vez de " + tok.getName() + " no combate."));
+    }
+
+    /** Junta o relatorio de erro e copia (pra colar no WhatsApp). */
+    void copyErrorReport() {
+        String text = ErrorReport.build(ErrorLog.folder(), ErrorLog.recentLines(ErrorReport.RECENT), null);
+        javafx.scene.input.ClipboardContent c = new javafx.scene.input.ClipboardContent();
+        c.putString(text);
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);
+        Alert done = new Alert(Alert.AlertType.INFORMATION, "Relatório copiado. Cole (Ctrl+V) numa conversa com quem cuida "
+                + "do programa. Ele não leva senhas, chaves nem o nome da sua pasta de usuário.");
+        if (stage != null && stage.isShowing()) done.initOwner(stage);
+        done.setHeaderText(null);
+        done.setTitle("Relatório de erro");
+        done.showAndWait();
+    }
+
+    /** "Testar minha conexão": roda os testes fora da tela e mostra o resultado. */
+    void showConnectionCheck(javafx.stage.Window owner) {
+        Stage win = new Stage();
+        if (owner != null) win.initOwner(owner);
+        win.setTitle("Testar minha conexão");
+        Label head = new Label("Testando... (até uns 15 segundos)");
+        head.getStyleClass().add("section-title");
+        head.setWrapText(true);
+        VBox list = new VBox(8);
+        Button again = new Button("Testar de novo");
+        Button copy = new Button("Copiar resultado");
+        copy.setDisable(true);
+        String[] lastText = {""};
+        Runnable[] run = new Runnable[1];
+        run[0] = () -> {
+            head.setText("Testando... (até uns 15 segundos)");
+            list.getChildren().clear();
+            again.setDisable(true);
+            copy.setDisable(true);
+            networkService.pingNow();
+            Thread th = new Thread(() -> {
+                try {
+                    Thread.sleep(1500); // da tempo do ping de agora voltar
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                ConnectionCheck.Status st = new ConnectionCheck.Status(networkService.isConnected(), networkService.isHosting(),
+                        networkService.connectedPlace(), networkService.connectedHost(), networkService.connectedPort(),
+                        networkService.roundTripMs());
+                java.util.List<ConnectionCheck.Item> items = ConnectionCheck.run(ConnectionCheck.NETWORK, RelaySettings.forCloud(), st);
+                Platform.runLater(() -> {
+                    head.setText(ConnectionCheck.summary(items));
+                    for (ConnectionCheck.Item i : items) {
+                        String mark = switch (i.level()) {
+                            case OK -> "✔";
+                            case AVISO -> "⚠";
+                            case FALHOU -> "✖";
+                            case INFO -> "•";
+                        };
+                        Label title = new Label(mark + "  " + i.title());
+                        title.setStyle("-fx-font-weight: bold;" + switch (i.level()) {
+                            case OK -> "-fx-text-fill: #4caf50;";
+                            case AVISO -> "-fx-text-fill: #e0a030;";
+                            case FALHOU -> "-fx-text-fill: #e05050;";
+                            case INFO -> "";
+                        });
+                        Label detail = new Label(i.detail());
+                        detail.setWrapText(true);
+                        detail.getStyleClass().add("label-muted");
+                        list.getChildren().add(new VBox(2, title, detail));
+                    }
+                    lastText[0] = ConnectionCheck.asText(items);
+                    again.setDisable(false);
+                    copy.setDisable(false);
+                });
+            }, "teste-de-conexao");
+            th.setDaemon(true);
+            th.start();
+        };
+        again.setOnAction(e -> run[0].run());
+        copy.setOnAction(e -> {
+            javafx.scene.input.ClipboardContent c = new javafx.scene.input.ClipboardContent();
+            c.putString("Teste de conexão do Customizr\n" + lastText[0]);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);
+            copy.setText("Copiado!");
+        });
+        VBox box = new VBox(12, head, list, new HBox(8, again, copy));
+        box.setPadding(new Insets(14));
+        ScrollPane sp = new ScrollPane(box);
+        sp.setFitToWidth(true);
+        Scene sc = new Scene(sp, 460, 440);
+        sc.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
+        win.setScene(sc);
+        com.vttcaseiro.view.Icons.applyTo(win);
+        win.show();
+        run[0].run();
+    }
+
+    /** Exporta configuracoes, cofre, icones de condicao, figurinhas e GIFs num .zip. */
+    void onExportPersonal(javafx.stage.Window owner) {
+        Alert ask = new Alert(Alert.AlertType.CONFIRMATION);
+        if (owner != null) ask.initOwner(owner);
+        ask.setTitle("Levar minhas coisas pra outro computador");
+        ask.setHeaderText("Vai junto: tema, atalhos, volume e outras configurações, o cofre de personagens, os ícones de "
+                + "condição, as figurinhas e os GIFs. As mesas não vão (use o backup da mesa).");
+        CheckBox identity = new CheckBox("Levar também a minha identidade (o outro computador entra nas mesas como sendo "
+                + "você; use só se este computador vai deixar de ser usado)");
+        identity.setWrapText(true);
+        identity.setMaxWidth(420);
+        ask.getDialogPane().setContent(identity);
+        if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
+        fc.setTitle("Salvar minhas configurações");
+        fc.setInitialFileName("customizr-minhas-configuracoes.zip");
+        fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Arquivo .zip", "*.zip"));
+        java.io.File f = fc.showSaveDialog(owner);
+        if (f == null) return;
+        try {
+            int n = PersonalBackup.export(stickerHome(), f.toPath(), identity.isSelected());
+            Alert ok = new Alert(Alert.AlertType.INFORMATION, "Pronto: " + n + " arquivos em " + f.getName()
+                    + ". No outro computador: Configurações > Minhas configurações > Trazer de outro computador."
+                    + (identity.isSelected() ? "\n\nEsse arquivo leva a sua identidade: não mande pra ninguém." : ""));
+            if (owner != null) ok.initOwner(owner);
+            ok.setHeaderText(null);
+            ok.showAndWait();
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra salvar: " + ex.getMessage());
+        }
+    }
+
+    /** Traz o .zip de outro computador. */
+    void onImportPersonal(javafx.stage.Window owner) {
+        javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
+        fc.setTitle("Trazer configurações de outro computador");
+        fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Arquivo .zip", "*.zip"));
+        java.io.File f = fc.showOpenDialog(owner);
+        if (f == null) return;
+        try {
+            boolean hasId = PersonalBackup.hasIdentity(f.toPath());
+            boolean takeId = false;
+            if (hasId) {
+                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "Esse arquivo traz a identidade do outro computador. "
+                        + "Trocar a deste pela de lá? Assim as mesas reconhecem você como lá (mestre continua mestre). "
+                        + "A identidade de agora deste computador se perde.");
+                if (owner != null) ask.initOwner(owner);
+                ask.setHeaderText(null);
+                javafx.scene.control.ButtonType yes = new javafx.scene.control.ButtonType("Trocar a identidade");
+                javafx.scene.control.ButtonType no = new javafx.scene.control.ButtonType("Manter a deste computador");
+                ask.getButtonTypes().setAll(yes, no, javafx.scene.control.ButtonType.CANCEL);
+                java.util.Optional<javafx.scene.control.ButtonType> b = ask.showAndWait();
+                if (b.isEmpty() || b.get() == javafx.scene.control.ButtonType.CANCEL) return;
+                takeId = b.get() == yes;
+            }
+            PersonalBackup.Result r = PersonalBackup.importFrom(f.toPath(), stickerHome(), takeId, AppSettings::putAll);
+            stickers = null; // relê as figurinhas e GIFs
+            gifs = null;
+            Alert ok = new Alert(Alert.AlertType.INFORMATION, "Trazido: " + r.prefs() + " configurações e " + r.files()
+                    + " arquivos" + (r.skipped() > 0 ? " (" + r.skipped() + " já existiam aqui e ficaram como estavam)" : "")
+                    + (r.identity() ? ", e a identidade" : "") + ".\n\nFeche e abra o programa pra tudo valer (tema, atalhos, idioma).");
+            if (owner != null) ok.initOwner(owner);
+            ok.setHeaderText(null);
+            ok.showAndWait();
+        } catch (IOException | RuntimeException ex) {
+            showError("Não deu pra trazer: " + ex.getMessage());
+        }
     }
 
     /** Abre a pasta dos registros no Explorer. */

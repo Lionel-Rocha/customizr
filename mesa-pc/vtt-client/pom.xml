@@ -147,6 +147,8 @@
                         <vtt.semBackupDeAbertura>true</vtt.semBackupDeAbertura>
                         <!-- os testes nao abrem a mesa pros jogadores sozinhos (nem saem pra internet) -->
                         <vtt.semAbrirSozinho>true</vtt.semAbrirSozinho>
+                        <!-- nem gravam tamanho de janela, avisos do Windows ou idioma nas preferencias de verdade -->
+                        <vtt.teste>true</vtt.teste>
                         <!-- igual ao programa (Main.main): sem isso o JavaFX dos testes reserva so 512 MB de video -->
                         <prism.maxvram>2G</prism.maxvram>
                     </systemPropertyVariables>

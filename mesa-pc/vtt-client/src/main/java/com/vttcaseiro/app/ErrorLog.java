@@ -106,6 +106,14 @@ public final class ErrorLog {
         @Override public void close() { }
     }
 
+    /** As ultimas {@code max} linhas desta sessao (pro relatorio de erro). */
+    static java.util.List<String> recentLines(int max) {
+        synchronized (recent) {
+            java.util.List<String> all = new java.util.ArrayList<>(recent);
+            return all.subList(Math.max(0, all.size() - max), all.size());
+        }
+    }
+
     /** Arquivo novo so desse erro (null se nao deu ou se ja tem demais nesta sessao). */
     static Path errorFile(Path folder, String where, Throwable error) {
         synchronized (recent) {
