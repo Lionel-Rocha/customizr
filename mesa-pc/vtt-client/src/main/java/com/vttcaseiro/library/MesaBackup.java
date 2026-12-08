@@ -37,6 +37,7 @@ public final class MesaBackup {
         Path root = mesaRoot.toAbsolutePath().normalize();
         Path target = zip.toAbsolutePath().normalize();
         int count = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
         Path tmp = target.resolveSibling(target.getFileName() + ".part");
         try (OutputStream fos = Files.newOutputStream(tmp); ZipOutputStream out = new ZipOutputStream(fos);
              Stream<Path> walk = Files.walk(root)) {
@@ -53,9 +54,20 @@ public final class MesaBackup {
                 }
                 String name = root.relativize(abs).toString().replace('\\', '/');
                 if (!include.test(name)) continue;
-                out.putNextEntry(new ZipEntry(name));
-                Files.copy(abs, out);
-                out.closeEntry();
+                // no Windows, um arquivo regravado (troca atomica) durante a varredura pode aparecer
+                // duas vezes, ou sumir no meio: fica so a primeira vez e pula o que sumiu
+                if (!seen.add(name)) continue;
+                InputStream in;
+                try {
+                    in = Files.newInputStream(abs);
+                } catch (java.nio.file.NoSuchFileException gone) {
+                    continue;
+                }
+                try (in) {
+                    out.putNextEntry(new ZipEntry(name));
+                    in.transferTo(out);
+                    out.closeEntry();
+                }
                 count++;
             }
         }

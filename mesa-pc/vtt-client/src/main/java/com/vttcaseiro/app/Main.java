@@ -3822,7 +3822,10 @@ public class Main extends Application {
         miniMap.setEnabled(AppSettings.getBool("minimapa", true));
         stack.getChildren().add(miniMap);
         StackPane.setAlignment(miniMap, Pos.BOTTOM_LEFT);
+        // ao lado da barra de ferramentas da esquerda (antes ficava por cima dela)
         StackPane.setMargin(miniMap, new Insets(0, 0, 14, 14));
+        toolbar.widthProperty().addListener((o, a, w) ->
+                StackPane.setMargin(miniMap, new Insets(0, 0, 14, w.doubleValue() + 10 + 10)));
         stack.getChildren().add(progressPanel);
         StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(progressPanel, new Insets(0, 14, 80, 0)); // acima da barra de acoes
