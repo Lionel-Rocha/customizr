@@ -239,7 +239,7 @@ manda pronta). A ficha importada vira uma ficha nova, do jogador que importou.
 ### Mesa na nuvem (24h)
 
 A mesa pode morar no servidor 24h (a ponte com as mesas dentro): os jogadores entram quando quiserem, mesmo com o PC
-do mestre desligado. Painel **Rede** > **"Levar esta mesa pra nuvem (24h)..."**. Como subir o servidor (Railway):
+do mestre desligado. Painel **Rede** > **"Pôr esta mesa no servidor online"** (ou so abrir a mesa). Como subir o servidor (Railway):
 `nuvem/LEIA-ME.md`.
 
 O servidor ja esta no ar no Railway (servico `mesa-24h`) e o endereco vem no programa.

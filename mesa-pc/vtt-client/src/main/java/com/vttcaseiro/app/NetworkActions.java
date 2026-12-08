@@ -297,11 +297,6 @@ final class NetworkActions {
     }
 
     /**
-     * "Levar esta mesa pra nuvem (24h)": cria a mesa no servidor 24h (a ponte com mesas dentro), copia esta mesa pra
-     * pasta da mesa online (a biblioteca do mestre vai junto: cenas, monstros, fichas) e abre ela numa janela nova, ja
-     * entrando como mestre. Esta pasta continua aqui como uma copia sem nuvem.
-     */
-    /**
      * O mestre abriu a mesa dele: ela vai pro servidor online do programa (a mesma mesa de antes, pelo codigo guardado em
      * nuvem.properties, ou uma nova) e ele entra nela como mestre, desta pasta. Os jogadores entram so com o codigo,
      * pelo programa ou pelo navegador. Sem chave (servidor aberto); se tiver a chave dos mestres, vai com ela.
@@ -369,8 +364,8 @@ final class NetworkActions {
                 });
             } catch (IOException | RuntimeException ex) {
                 javafx.application.Platform.runLater(() -> {
-                    info.setText("Não deu pra pôr a mesa no servidor online (" + ex.getMessage() + "). Ela continua aqui, "
-                            + "só neste PC.");
+                    info.setText("Não deu pra pôr a mesa no servidor online " + where.get() + " (" + ex.getMessage()
+                            + "). Ela continua aqui, só neste PC. Tente de novo no botão \"Pôr esta mesa no servidor online\".");
                     ui.initiative.showNode(info, true);
                 });
             }
@@ -383,89 +378,6 @@ final class NetworkActions {
         java.io.StringWriter text = new java.io.StringWriter();
         p.store(text, "Customizr - esta mesa no servidor online (nao passe pra ninguem: e o que faz voce ser o mestre dela)");
         com.vttcaseiro.library.AtomicFiles.writeString(file, text.toString());
-    }
-
-    void onSendToCloud() {
-        java.util.Optional<com.vttcaseiro.relay.RelayInvite.Address> where = RelaySettings.forHosting();
-        String key = RelaySettings.key();
-        if (where.isEmpty() || key.isBlank()) {
-            ui.showError("Falta o endereço e a chave do servidor 24h. Painel Rede > \"Senhas, criptografia e ponte\": "
-                    + "o endereço vai em \"endereço da ponte\" e a chave em \"Chave da ponte\" (quem cuida do servidor passa).");
-            return;
-        }
-        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
-        d.initOwner(ui.stage);
-        d.setTitle("Levar a mesa pra nuvem");
-        String mesaName = ui.mesaRepository.getRoot().getFileName().toString();
-        d.setHeaderText("\"" + mesaName + "\" vai morar no servidor 24h (" + where.get() + ").\n"
-                + "Os jogadores entram quando quiserem, mesmo com este PC desligado.");
-        javafx.scene.control.PasswordField table = new javafx.scene.control.PasswordField();
-        table.setPromptText("senha da mesa (opcional, pros jogadores)");
-        javafx.scene.control.PasswordField master = new javafx.scene.control.PasswordField();
-        master.setPromptText("senha de mestre (obrigatória)");
-        javafx.scene.control.Label info = new javafx.scene.control.Label("A senha de mestre é só sua: com ela você entra como "
-                + "mestre de qualquer computador. Ela fica guardada no servidor, não neste PC.");
-        info.setWrapText(true);
-        info.getStyleClass().add("label-muted");
-        javafx.scene.layout.VBox box = new javafx.scene.layout.VBox(8, table, master, info);
-        box.setPrefWidth(420);
-        d.getDialogPane().setContent(box);
-        javafx.scene.control.ButtonType go = new javafx.scene.control.ButtonType("Levar pra nuvem",
-                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(go, javafx.scene.control.ButtonType.CANCEL);
-        javafx.scene.Node goButton = d.getDialogPane().lookupButton(go);
-        goButton.disableProperty().bind(master.textProperty().isEmpty());
-        if (d.showAndWait().filter(b -> b == go).isEmpty()) return;
-        String tablePassword = ui.blankToNull(table.getText());
-        String masterPassword = master.getText();
-        ui.flushSceneAutosave();
-        ui.saveCampaignFile();
-        String player = ui.networkService.getPlayerName() == null || ui.networkService.getPlayerName().isBlank()
-                ? "Mestre" : ui.networkService.getPlayerName();
-        java.nio.file.Path from = ui.mesaRepository.getRoot().toAbsolutePath();
-        java.nio.file.Path base = from.getParent();
-        ui.logEntries.add(LogEntry.system("Levando a mesa pra nuvem (" + where.get() + ")..."));
-        Thread t = new Thread(() -> {
-            try {
-                String code = com.vttcaseiro.relay.NuvemServer.requestMesa(where.get().host(), where.get().port(), key,
-                        mesaName, tablePassword, masterPassword, com.vttcaseiro.model.Campaign.load(from));
-                java.nio.file.Path copy = base.resolve(MesaSelectorView.ONLINE_DIR)
-                        .resolve(com.vttcaseiro.library.MesaBackup.safeName("Nuvem - " + mesaName + " - " + code));
-                copyMesa(from, copy);
-                MesaSelectorView.JoinRequest asGm = new MesaSelectorView.JoinRequest(player, where.get().host(),
-                        String.valueOf(where.get().port()), code, tablePassword, false, true, masterPassword, false);
-                com.vttcaseiro.view.SavedJoins.save(copy, asGm);
-                com.vttcaseiro.view.SavedJoins.rename(copy, mesaName + " (nuvem 24h)");
-                String invite = new com.vttcaseiro.relay.RelayInvite(code, where.get()).text(null);
-                javafx.application.Platform.runLater(() -> {
-                    ui.logEntries.add(LogEntry.system("Mesa na nuvem: código " + code + ". Convite pros jogadores: " + invite));
-                    javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-                    cc.putString(invite);
-                    javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
-                    javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION,
-                            "Código da mesa: " + code + "\nConvite pros jogadores (já copiado): " + invite
-                                    + (tablePassword == null ? "" : "\n(mais a senha da mesa)")
-                                    + "\n\nAgora abre uma janela com a mesa da nuvem, já como mestre: mostre uma cena pros "
-                                    + "jogadores e pronto. Da próxima vez, é só clicar em \"" + mesaName + " (nuvem 24h)\" na "
-                                    + "tela inicial (pede a senha de mestre).\n\nEsta janela continua com a cópia daqui, "
-                                    + "sem nuvem.");
-                    a.initOwner(ui.stage);
-                    a.setHeaderText("A mesa já está online 24h");
-                    a.showAndWait();
-                    try {
-                        NewWindow.open(copy, asGm);
-                    } catch (java.io.IOException | RuntimeException ex) {
-                        ui.showError("A mesa está na nuvem, mas não deu pra abrir a janela: " + ex.getMessage()
-                                + ". Abra pela tela inicial, em \"Mesas online\".");
-                    }
-                });
-            } catch (java.io.IOException | RuntimeException ex) {
-                ErrorLog.problem("levar a mesa pra nuvem", ex);
-                javafx.application.Platform.runLater(() -> ui.showError("Não deu pra levar a mesa pra nuvem: " + ex.getMessage()));
-            }
-        }, "levar-pra-nuvem");
-        t.setDaemon(true);
-        t.start();
     }
 
     /** Copia a pasta da mesa (menos a trava, o codigo da ponte, a entrada salva e os backups). */

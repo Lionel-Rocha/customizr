@@ -19,10 +19,8 @@ A mesa mora aqui, não no PC do mestre: os jogadores entram quando quiserem, mes
 
 ## No programa
 
-- Mestre: painel Rede > "Levar esta mesa pra nuvem (24h)...". Pede a senha de mestre (obrigatória) e a da mesa
-  (opcional), cria a mesa no servidor, copia a mesa daqui pra ela e abre já como mestre. Depois é só clicar nela na tela
-  inicial, em "Mesas online".
-- Jogadores: "Entrar numa mesa online" com o convite (`CODIGO@endereço`). Da próxima vez, um clique na tela inicial.
+- Mestre: so abrir a mesa dele no programa (ou painel Rede > "Pôr esta mesa no servidor online"). Sem chave nem senha pra digitar.
+- Jogadores: "Entrar numa mesa online" só com o código. Da próxima vez, um clique na tela inicial.
 
 ## O que fica guardado
 

@@ -35,6 +35,14 @@ public final class RelaySettings {
         }
     }
 
+    /**
+     * O servidor online onde a mesa do mestre roda: o do programa (um endereco antigo digitado aqui nao vale, senao a
+     * mesa ia pra um lugar que nem existe mais); sem ele, o digitado.
+     */
+    public static Optional<RelayInvite.Address> forCloud() {
+        return builtIn().or(() -> RelayInvite.Address.parse(AppSettings.getString(ADDRESS, "")));
+    }
+
     /** Onde o mestre abre a mesa: o que ele digitou; senao, a do programa. */
     public static Optional<RelayInvite.Address> forHosting() {
         return RelayInvite.Address.parse(AppSettings.getString(ADDRESS, "")).or(RelaySettings::builtIn);

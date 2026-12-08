@@ -416,8 +416,8 @@ public class Main extends Application {
     private void openForPlayersAlone() {
         if (Boolean.getBoolean("vtt.semAbrirSozinho") || hostTableButton == null || mesaRepository == null) return;
         if (inOnlineFolder() || networkService.isConnected() || networkService.getHostPort() > 0) return;
-        if (!RelaySettings.automatic() || RelaySettings.forHosting().isEmpty() || cloudInfo == null) return;
-        network.openOwnInCloud(RelaySettings.forHosting().get(), cloudInfo, cloudCopyInvite);
+        if (!RelaySettings.automatic() || RelaySettings.forCloud().isEmpty() || cloudInfo == null) return;
+        network.openOwnInCloud(RelaySettings.forCloud().get(), cloudInfo, cloudCopyInvite);
     }
 
     /** Abre a mesa nesta janela; false se ela ja esta aberta em outra (nao abre: as duas gravariam uma por cima da outra). */
@@ -6601,12 +6601,20 @@ public class Main extends Application {
             hostMoreToggle.setText((show ? "▾" : "▸") + "  Senhas, criptografia e ponte");
         });
         javafx.scene.Node playit = network.buildPlayitSection();
-        Button cloudButton = new Button("Levar esta mesa pra nuvem (24h)...", com.vttcaseiro.view.Icons.icon("network", 14));
-        cloudButton.setTooltip(new Tooltip("A mesa passa a morar no servidor 24h: os jogadores entram quando quiserem, mesmo "
-                + "com este PC desligado. Usa o endereço e a chave da ponte (em \"Senhas, criptografia e ponte\")."));
+        Button cloudButton = new Button("Pôr esta mesa no servidor online", com.vttcaseiro.view.Icons.icon("network", 14));
+        cloudButton.setTooltip(new Tooltip("A mesa roda no servidor online do programa e você entra nela como mestre. Os "
+                + "jogadores entram só com o código (convite logo abaixo). Não precisa de chave nem de abrir porta."));
         cloudButton.setOnAction(e -> {
-            saveRelay.run();
-            network.onSendToCloud();
+            if (networkService.isConnected() || networkService.getHostPort() > 0) {
+                showError("A mesa já está aberta pros jogadores. Pra pôr no servidor online, desconecte antes.");
+                return;
+            }
+            java.util.Optional<com.vttcaseiro.relay.RelayInvite.Address> where = RelaySettings.forCloud();
+            if (where.isEmpty()) {
+                showError("Este programa não tem servidor online configurado.");
+                return;
+            }
+            network.openOwnInCloud(where.get(), relayInfo, copyInvite);
         });
         box.getChildren().addAll(cloudButton, hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
 
