@@ -555,6 +555,14 @@ public class NetworkService {
         pendingRelayCode = null;
         this.tls = tlsOn;
         this.hostFingerprint = null;
+        // o lugar ja vale ao entrar: a tela troca pra copia da mesa de la assim que o servidor aceita (connectedPlace),
+        // as vezes antes desta thread passar do awaitJoined
+        String oldHost = connectedHost;
+        int oldPort = connectedPort;
+        String oldCode = connectedRelayCode;
+        this.connectedHost = host;
+        this.connectedPort = port;
+        this.connectedRelayCode = relayCodeUsed;
         try {
             link.client.connect(host, port, playerName, isGm, tablePassword, masterPassword);
             // Conectar na porta nao e entrar: so vale quando o servidor aceita (senha certa, e uma mesa mesmo...)
@@ -569,11 +577,11 @@ public class NetworkService {
             log.warn("Não entrou em " + host + ":" + port + (relayCodeUsed != null ? " (ponte)" : "") + ": " + ex.getMessage());
             link.client.disconnect();
             if (client == link.client) client = null;
+            connectedHost = oldHost;
+            connectedPort = oldPort;
+            connectedRelayCode = oldCode;
             throw ex;
         }
-        this.connectedHost = host;
-        this.connectedPort = port;
-        this.connectedRelayCode = relayCodeUsed;
         lastConnect = new ConnectArgs(host, port, playerName, imageAssetStore, isGm, tablePassword, masterPassword, tlsOn,
                 prompt, listener, relayCodeUsed);
         setStatus("Conectado em " + host + ":" + port + (relayCodeUsed != null ? " (ponte, mesa " + relayCodeUsed + ")" : "")
@@ -1064,8 +1072,8 @@ public class NetworkService {
         return connectedRelayCode;
     }
 
-    private String connectedHost;
-    private int connectedPort;
+    private volatile String connectedHost;
+    private volatile int connectedPort;
 
     /** Onde estou conectado, do mesmo jeito que a tela inicial nomeia a copia local da mesa ("ponte X" ou "host porta"). */
     public String connectedPlace() {
