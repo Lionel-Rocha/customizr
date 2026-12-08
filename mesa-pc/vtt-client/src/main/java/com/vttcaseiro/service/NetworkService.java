@@ -167,6 +167,9 @@ public class NetworkService {
         default void onMapCursor(String player, Double x, Double y) {
         }
 
+        default void onTyping(String player, boolean on) {
+        }
+
         default void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
         }
 
@@ -900,6 +903,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onTyping(String player, boolean on) {
+                listener.onTyping(player, on);
+            }
+
+            @Override
             public void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
                 listener.onWallsSync(walls, visionOn, dark);
             }
@@ -1236,6 +1244,10 @@ public class NetworkService {
 
     public void sendMapCursor(Double x, Double y) {
         if (client != null) client.sendMapCursor(x, y);
+    }
+
+    public void sendTyping(boolean on) {
+        if (client != null) client.sendTyping(on);
     }
 
     public void sendMapPing(double x, double y) {

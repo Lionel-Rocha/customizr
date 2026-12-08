@@ -3316,6 +3316,10 @@ public class MapView extends Pane {
         }
 
         /** Mestre: nota so dele neste token (aparece ao passar o mouse). */
+        /** Mestre: as mudancas de PV do token. */
+        default void showHpHistory(TokenModel token) {
+        }
+
         /** O token caiu: rola o dano de queda e deixa Caído. */
         default void fall(TokenModel token, int feet) {
         }
@@ -3674,6 +3678,10 @@ public class MapView extends Pane {
         }
         menu.getItems().add(menuItem(isTargeted(token) ? "Tirar a mira" : "Mirar (alvo do ataque)  Ctrl+clique (com Shift: mais um)",
                 () -> toggleTarget(token)));
+        java.util.List<TokenModel> same = sameKind(token);
+        if (same.size() > 1) {
+            menu.getItems().add(menuItem("Selecionar todos iguais (" + same.size() + ")", () -> selectTokens(same)));
+        }
         if (canControl) {
             menu.getItems().addAll(
                     menuItem("Dano...", () -> askAmount(token, true)),
@@ -3728,6 +3736,7 @@ public class MapView extends Pane {
                 menu.getItems().add(menuItem("Dar controle a...", () -> tokenActions.giveControl(token)));
                 menu.getItems().add(menuItem("Ver o mapa como " + token.getName(), () -> tokenActions.viewAs(token)));
                 menu.getItems().add(menuItem("Nota do mestre...", () -> tokenActions.editGmNote(token)));
+                menu.getItems().add(menuItem("Histórico de PV...", () -> tokenActions.showHpHistory(token)));
                 menu.getItems().add(token.isHiddenFromPlayers()
                         ? menuItem("Revelar aos jogadores", () -> tokenActions.setHidden(token, false))
                         : menuItem("Esconder dos jogadores (camada do mestre)", () -> tokenActions.setHidden(token, true)));
@@ -4248,6 +4257,29 @@ public class MapView extends Pane {
         java.util.List<TokenModel> out = new java.util.ArrayList<>();
         for (String id : selectedIds) scene.findToken(id).ifPresent(out::add);
         return out;
+    }
+
+    /**
+     * Os tokens "iguais" a este na cena e no andar visto: do mesmo monstro (todos os goblins, mesmo com nomes
+     * sortidos) ou, sem ficha de monstro, com o mesmo nome tirando o numero do fim ("Lobo 2"). Os escondidos so
+     * entram pro mestre.
+     */
+    java.util.List<TokenModel> sameKind(TokenModel token) {
+        java.util.List<TokenModel> out = new java.util.ArrayList<>();
+        if (token.getCharacterSheetId() != null) return out;
+        String mob = token.getMobSheetId();
+        String base = baseName(token.getName());
+        boolean gm = isGmView();
+        for (TokenModel t : scene.onFloor(scene.getTokens(), viewFloor)) {
+            if (t.getCharacterSheetId() != null || (t.isHiddenFromPlayers() && !gm)) continue;
+            boolean match = mob != null ? mob.equals(t.getMobSheetId()) : t.getMobSheetId() == null && base.equals(baseName(t.getName()));
+            if (match) out.add(t);
+        }
+        return out;
+    }
+
+    private static String baseName(String name) {
+        return name == null ? "" : name.replaceAll("\\s*#?\\d+$", "").strip().toLowerCase(java.util.Locale.ROOT);
     }
 
     public void selectTokens(java.util.Collection<TokenModel> tokens) {

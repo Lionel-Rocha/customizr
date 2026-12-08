@@ -334,6 +334,25 @@ public final class CharacterBuilder {
         return out;
     }
 
+    /** Classes que conjuram (tem lista de magias), em ordem alfabetica. */
+    public static List<String> spellcastingClasses() {
+        return rules().classes.entrySet().stream()
+                .filter(en -> en.getValue() != null && en.getValue().spells != null && !en.getValue().spells.isEmpty())
+                .map(Map.Entry::getKey).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    /** A magia esta na lista da classe (SRD)? Classe desconhecida = false. */
+    public static boolean classHasSpell(String className, String spell) {
+        if (className == null || spell == null) return false;
+        for (Map.Entry<String, ClassRules> en : rules().classes.entrySet()) {
+            if (en.getKey().equalsIgnoreCase(className)) {
+                ClassRules r = en.getValue();
+                return r != null && r.spells != null && onList(r.spells, spell);
+            }
+        }
+        return false;
+    }
+
     /** O livro poe o nome de um mago na frente ("Alguem's Acid Arrow"); no SRD e so "Acid Arrow". */
     private static boolean onList(Collection<String> list, String spell) {
         String plain = spell.replaceFirst("^\\S+['’]s? ", "");

@@ -116,6 +116,31 @@ public final class EncounterService {
         return new TurnResult(current, e.getRound(), newRound, expired);
     }
 
+    /**
+     * Volta a vez (o mestre passou sem querer). Voltando pra rodada anterior, os efeitos com duracao ganham a rodada
+     * de volta; os que ja tinham acabado nao voltam. null = nao tem pra onde voltar.
+     */
+    public static TokenModel previous(SceneModel scene) {
+        Encounter e = scene.getEncounter();
+        List<TokenModel> order = order(scene);
+        if (!e.isActive() || order.isEmpty()) return null;
+        int idx = indexOf(order, e.getCurrentTokenId());
+        if (idx < 0) return null;
+        int prev = idx - 1;
+        if (prev < 0) {
+            if (e.getRound() <= 1) return null;
+            e.setRound(e.getRound() - 1);
+            for (Encounter.TimedEffect fx : e.getTimedEffects()) fx.setRemainingRounds(fx.getRemainingRounds() + 1);
+            prev = order.size() - 1;
+        }
+        if (e.isGroupMonsters()) {
+            while (prev > 0 && sameTurn(order.get(prev - 1), order.get(prev))) prev--; // comeco do grupo
+        }
+        TokenModel current = order.get(prev);
+        e.setCurrentTokenId(current.getId());
+        return current;
+    }
+
     public static void end(SceneModel scene) {
         Encounter e = scene.getEncounter();
         e.setActive(false);

@@ -75,6 +75,14 @@ final class InitiativePanel {
             turnQueue.getChildren().add(more);
         }
         TokenModel current = order.get(cur);
+        com.vttcaseiro.model.Encounter encNow = ui.sceneService.getScene().getEncounter();
+        if (ui.networkService.isGm() && (encNow.getRound() > 1 || cur > 0)) {
+            Button back = new Button(null, com.vttcaseiro.view.Icons.icon("back", 14));
+            back.getStyleClass().add("turn-next");
+            back.setTooltip(new Tooltip("Voltar a vez"));
+            back.setOnAction(e -> ui.table.previousTurn());
+            turnQueue.getChildren().add(back);
+        }
         if (ui.networkService.isGm() || ui.table.canControl(current)) {
             Button next = new Button(null, com.vttcaseiro.view.Icons.icon("next", 16));
             next.getStyleClass().addAll("button-primary", "turn-next");

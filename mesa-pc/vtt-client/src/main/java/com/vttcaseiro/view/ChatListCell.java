@@ -47,6 +47,11 @@ public class ChatListCell extends ListCell<LogEntry> {
             return null;
         }
 
+        /** Retrato do personagem de quem escreveu ("Lyra", "Lyra (Ana)" ou o nome do jogador); null = sem retrato. */
+        default javafx.scene.image.Image portraitFor(String author) {
+            return null;
+        }
+
         /** Abre a imagem grande. */
         default void openImage(String assetId) {
         }
@@ -312,6 +317,19 @@ public class ChatListCell extends ListCell<LogEntry> {
         HBox.setHgrow(textBox, Priority.ALWAYS);
 
         HBox row = new HBox(8, bar, textBox);
+        if (actions != null && entry.author() != null && entry.type() != LogEntry.Type.SYSTEM) {
+            javafx.scene.image.Image portrait = actions.portraitFor(entry.author());
+            if (portrait != null) {
+                javafx.scene.image.ImageView face = new javafx.scene.image.ImageView(portrait);
+                face.setFitWidth(28);
+                face.setFitHeight(28);
+                face.setPreserveRatio(false);
+                face.setSmooth(true);
+                face.setClip(new javafx.scene.shape.Circle(14, 14, 14));
+                row.getChildren().add(1, face);
+                if (text instanceof javafx.scene.text.TextFlow flow) flow.prefWidthProperty().bind(widthProperty().subtract(70));
+            }
+        }
         row.getStyleClass().add("chat-entry");
         if (entry.total() != null) row.getStyleClass().add("chat-roll-card");
         if (emote != null) row.getStyleClass().add("chat-entry-emote");

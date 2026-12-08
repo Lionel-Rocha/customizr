@@ -167,6 +167,10 @@ public class GameClient {
         default void onMapCursor(String player, Double x, Double y) {
         }
 
+        /** Alguem comecou (ou parou) de escrever no chat. */
+        default void onTyping(String player, boolean on) {
+        }
+
         default void onMapLights(java.util.List<com.vttcaseiro.model.MapLight> lights) {
         }
 
@@ -826,6 +830,7 @@ public class GameClient {
                 }
             }
             case "map_cursor" -> { if (msg.player != null) listener.onMapCursor(msg.player, msg.x, msg.y); }
+            case "typing" -> { if (msg.player != null) listener.onTyping(msg.player, Boolean.TRUE.equals(msg.typing)); }
             case "map_fx" -> { if (msg.effect != null && msg.effect.valid()) listener.onMapEffect(msg.effect); }
             case "pong" -> {
                 lastPongTime = System.currentTimeMillis();
@@ -998,6 +1003,10 @@ public class GameClient {
 
     public void sendMapCursor(Double x, Double y) {
         send(NetMessage.mapCursor(x, y));
+    }
+
+    public void sendTyping(boolean on) {
+        send(NetMessage.typing(on));
     }
 
     public void sendMapPing(double x, double y) {

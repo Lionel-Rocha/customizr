@@ -18,6 +18,7 @@ import com.vttcaseiro.service.EncounterService;
 import com.vttcaseiro.service.TableService;
 import com.vttcaseiro.compendium.Compendium;
 import com.vttcaseiro.compendium.CompendiumEntry;
+import com.vttcaseiro.compendium.CompendiumEntryType;
 import com.vttcaseiro.compendium.CompendiumReference;
 import com.vttcaseiro.service.ClassImportService;
 import com.vttcaseiro.service.CompendiumImportService;
@@ -194,6 +195,11 @@ public class Main extends Application {
     com.vttcaseiro.library.TableTrash trash;
     /** Notas do mestre nos tokens (so neste computador). */
     com.vttcaseiro.library.TokenNotes tokenNotes;
+    com.vttcaseiro.library.HpHistory hpHistory;
+    com.vttcaseiro.library.SceneNotes sceneNotes;
+    com.vttcaseiro.library.SceneMusic sceneMusic;
+    /** Recarrega a caixa de notas da cena (mesa nova ou cena nova). */
+    private Runnable sceneNotesReload;
     com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.RandomTable> tableStore;
     com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.CardDeck> deckStore;
     private com.vttcaseiro.library.JsonListStore<String> sceneQueueStore;
@@ -274,6 +280,11 @@ public class Main extends Application {
     private Label compendiumCountLabel;
     Label mobCountLabel;
     private ListView<CompendiumEntry> compendiumSearchListView;
+    private TextField compendiumSearchText;
+    private ComboBox<String> compendiumTypeFilter;
+    private ComboBox<String> compendiumLevelFilter;
+    private ComboBox<String> compendiumSchoolFilter;
+    private ComboBox<String> compendiumClassFilter;
     CharacterSheet lastOpenedCharacter;
     /** Salvamento automatico da cena: 2 s depois da ultima mudanca. */
     private final javafx.animation.PauseTransition sceneAutosave =
@@ -479,6 +490,13 @@ public class Main extends Application {
         this.handoutStore = new com.vttcaseiro.library.HandoutStore(mesa.getRoot());
         this.trash = new com.vttcaseiro.library.TableTrash(mesa.getRoot());
         this.tokenNotes = new com.vttcaseiro.library.TokenNotes(mesa.getRoot());
+        this.hpHistory = new com.vttcaseiro.library.HpHistory(mesa.getRoot());
+        this.sceneNotes = new com.vttcaseiro.library.SceneNotes(mesa.getRoot());
+        this.sceneMusic = new com.vttcaseiro.library.SceneMusic(mesa.getRoot());
+        if (sceneNotesReload != null) sceneNotesReload.run();
+        this.table.setHpListener((t, change, after, max, round) -> {
+            if (networkService.isGm() && hpHistory != null) hpHistory.add(t.getId(), change, after, max, round);
+        });
         reminders.useMesa(mesa.getRoot());
         com.vttcaseiro.view.TokenNode.setGmNotes(id -> networkService.isGm() && tokenNotes != null ? tokenNotes.get(id) : null);
         templatesUi.templateStore = new com.vttcaseiro.library.TemplateStore(mesa.getRoot());
@@ -1034,6 +1052,11 @@ public class Main extends Application {
         @Override
         public void editGmNote(TokenModel token) {
             Main.this.editTokenGmNote(token);
+        }
+
+        @Override
+        public void showHpHistory(TokenModel token) {
+            Main.this.showHpHistory(token);
         }
 
         @Override
@@ -3002,6 +3025,41 @@ public class Main extends Application {
     }
 
     /** Nota do mestre no token: so neste computador, aparece ao passar o mouse (jogador nunca recebe). */
+    /** Mestre: as mudancas de PV do token (do mais novo pro mais velho). */
+    void showHpHistory(TokenModel token) {
+        if (hpHistory == null || !networkService.isGm()) return;
+        List<com.vttcaseiro.library.HpHistory.Entry> list = new ArrayList<>(hpHistory.of(token.getId()));
+        java.util.Collections.reverse(list);
+        javafx.scene.control.ListView<String> view = new javafx.scene.control.ListView<>();
+        java.time.format.DateTimeFormatter hour = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        int dealt = 0;
+        int healed = 0;
+        for (com.vttcaseiro.library.HpHistory.Entry e : list) {
+            if (e.change() < 0) dealt -= e.change();
+            else healed += e.change();
+            String when = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(e.time()),
+                    java.time.ZoneId.systemDefault()).format(hour);
+            view.getItems().add(when + (e.round() > 0 ? "  ·  rodada " + e.round() : "") + "  ·  "
+                    + (e.change() < 0 ? e.change() + " (dano)" : "+" + e.change() + " (cura)")
+                    + "  ·  ficou com " + e.after() + (e.max() == null ? "" : " / " + e.max()));
+        }
+        view.setPlaceholder(new Label("Nenhuma mudança de PV anotada ainda."));
+        view.setPrefSize(460, 300);
+        Label total = new Label("Dano recebido: " + dealt + "   ·   Cura recebida: " + healed
+                + "\nSó o mestre vê. Conta o dano e a cura dados pelo mapa, pelo chat e pelo combate (não o que é mexido "
+                + "direto na janela da ficha).");
+        total.setWrapText(true);
+        total.getStyleClass().add("label-muted");
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Histórico de PV: " + token.getName());
+        javafx.scene.control.ButtonType clear = new javafx.scene.control.ButtonType("Limpar",
+                javafx.scene.control.ButtonBar.ButtonData.LEFT);
+        dialog.getDialogPane().getButtonTypes().addAll(clear, javafx.scene.control.ButtonType.CLOSE);
+        dialog.getDialogPane().setContent(new VBox(8, view, total));
+        dialog.showAndWait().filter(b -> b == clear).ifPresent(b -> hpHistory.clear(token.getId()));
+    }
+
     void editTokenGmNote(TokenModel token) {
         if (tokenNotes == null || !networkService.isGm()) return;
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
@@ -4901,6 +4959,7 @@ public class Main extends Application {
         sceneList.setMinHeight(120);
         box.getChildren().addAll(scenesHeader, sceneList, treeHint, sceneSaveStatus);
         box.getChildren().add(buildSceneQueue());
+        box.getChildren().add(buildSceneNotes());
 
         // grade, pes e tamanho: janela "Configurar cena" (montada uma vez; os campos continuam vivos)
         VBox config = new VBox(8);
@@ -5310,8 +5369,9 @@ public class Main extends Application {
         attachButton.getStyleClass().add("button-primary");
         attachButton.setOnAction(e -> onAttachSelectedCompendiumEntry());
         HBox.setHgrow(compendiumSearchField, Priority.ALWAYS);
-        compendium.getChildren().addAll(new HBox(6, compendiumSearchField, searchButton, favoritesButton), compendiumSearchListView,
-                attachButton);
+        compendiumSearchText = compendiumSearchField;
+        compendium.getChildren().addAll(new HBox(6, compendiumSearchField, searchButton, favoritesButton), buildCompendiumFilters(),
+                compendiumSearchListView, attachButton);
 
         Label compendiumSummary = new Label();
         compendiumSummary.getStyleClass().addAll("label-muted", "live-status");
@@ -7133,9 +7193,12 @@ public class Main extends Application {
         Button endButton = new Button("Encerrar");
         endButton.setTooltip(new Tooltip("Encerrar combate"));
         endButton.setOnAction(e -> table.endEncounter());
+        Button prevTurnButton = new Button("Voltar a vez", com.vttcaseiro.view.Icons.icon("back", 14));
+        prevTurnButton.setTooltip(new Tooltip("Passou sem querer? Volta pra vez anterior (efeitos que já acabaram não voltam)."));
+        prevTurnButton.setOnAction(e -> table.previousTurn());
         initiative.combatIdleButtons = List.of(rollAllButton, startButton);
-        initiative.combatActiveButtons = List.of(nextTurnButton, endButton);
-        box.getChildren().add(buttonGrid(rollAllButton, startButton, nextTurnButton, endButton));
+        initiative.combatActiveButtons = List.of(nextTurnButton, endButton, prevTurnButton);
+        box.getChildren().add(buttonGrid(rollAllButton, startButton, nextTurnButton, endButton, prevTurnButton));
         initiative.combatToolButtons = List.of(pullButton, editButton, initiative.turnTimerButton);
         CheckBox followTurnBox = new CheckBox("Levar a tela até quem está na vez");
         followTurnBox.setSelected(com.vttcaseiro.app.AppSettings.getBool("seguirVez", false));
@@ -7216,6 +7279,11 @@ public class Main extends Application {
             @Override
             public javafx.scene.image.Image chatImage(String assetId) {
                 return chatImageOf(assetId);
+            }
+
+            @Override
+            public javafx.scene.image.Image portraitFor(String author) {
+                return portraitOf(author);
             }
 
             @Override
@@ -7455,6 +7523,24 @@ public class Main extends Application {
         });
         HBox inputRow = new HBox(6, chatInput, stickerButton, imageButton, sendButton);
         HBox.setHgrow(chatInput, Priority.ALWAYS);
+        // "fulano esta digitando": avisa os outros (no maximo a cada 3 s) e para quando apaga ou manda
+        long[] typingSentAt = {0};
+        chatInput.textProperty().addListener((o, a, b) -> {
+            if (!networkService.isConnected()) return;
+            long now = System.currentTimeMillis();
+            boolean writing = b != null && !b.isBlank();
+            if (writing && now - typingSentAt[0] > 3000) {
+                typingSentAt[0] = now;
+                networkService.sendTyping(true);
+            } else if (!writing && typingSentAt[0] != 0) {
+                typingSentAt[0] = 0;
+                networkService.sendTyping(false);
+            }
+        });
+        typingLabel.getStyleClass().addAll("label-muted", I18n.SKIP);
+        typingLabel.setStyle("-fx-font-style: italic; -fx-font-size: 11px;");
+        typingLabel.setVisible(false);
+        typingLabel.setManaged(false);
         chatInput.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
             if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE && replyingTo != null) {
                 clearReply();
@@ -7536,7 +7622,7 @@ public class Main extends Application {
         searchButton.setTooltip(new Tooltip("Procura uma palavra ou uma pessoa em todo o histórico do chat desta mesa (Ctrl+F no chat)"));
         searchButton.setOnAction(e -> showChatSearch());
         quickRow.getChildren().add(searchButton);
-        box.getChildren().addAll(chatPinBar, chatUnreadBar, chatList, diceRow, quickRow, chatReplyBar, inputRow); // o titulo "Mesa" da barra ja diz o que e
+        box.getChildren().addAll(chatPinBar, chatUnreadBar, chatList, diceRow, quickRow, chatReplyBar, typingLabel, inputRow); // o titulo "Mesa" da barra ja diz o que e
         return box;
     }
 
@@ -7578,6 +7664,38 @@ public class Main extends Application {
 
     private com.vttcaseiro.library.ChatLogStore chatLogStore;
     private TextField chatInputField;
+
+    /** Quem esta escrevendo no chat agora (nome -> ate quando mostrar, se nao chegar mais nada). */
+    private final java.util.Map<String, Long> typingNow = new java.util.LinkedHashMap<>();
+    static final long TYPING_SHOWN_MS = 6000;
+    private final Label typingLabel = new Label();
+    private javafx.animation.Timeline typingTick;
+
+    /** "Ana está digitando..." / "Ana e Bia estão digitando..." embaixo do chat. */
+    private void refreshTyping() {
+        long now = System.currentTimeMillis();
+        typingNow.values().removeIf(until -> until < now);
+        java.util.List<String> names = new java.util.ArrayList<>(typingNow.keySet());
+        typingLabel.setText(typingText(names));
+        boolean show = !names.isEmpty();
+        typingLabel.setVisible(show);
+        typingLabel.setManaged(show);
+        if (show && typingTick == null) {
+            typingTick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> refreshTyping()));
+            typingTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+            typingTick.play();
+        } else if (!show && typingTick != null) {
+            typingTick.stop();
+            typingTick = null;
+        }
+    }
+
+    static String typingText(java.util.List<String> names) {
+        if (names.isEmpty()) return "";
+        if (names.size() == 1) return names.get(0) + " " + I18n.tr("está digitando...");
+        if (names.size() == 2) return names.get(0) + " " + I18n.tr("e") + " " + names.get(1) + " " + I18n.tr("estão digitando...");
+        return names.size() + " " + I18n.tr("pessoas estão digitando...");
+    }
     private final InputHistory chatHistory = new InputHistory();
     /** Mensagem que a proxima que eu mandar vai responder (null = nenhuma). */
     private LogEntry replyingTo;
@@ -8266,6 +8384,61 @@ public class Main extends Application {
         d.show();
     }
 
+    /** Retratos do chat por autor (refeito a cada 15 s: fichas novas, retrato trocado). */
+    private final java.util.Map<String, java.util.Optional<javafx.scene.image.Image>> portraitCache = new java.util.HashMap<>();
+    private long portraitCacheAt;
+    private java.util.Map<String, CharacterSheet> sheetsByName = java.util.Map.of();
+    private java.util.Map<String, CharacterSheet> sheetsByOwner = java.util.Map.of();
+
+    /** Retrato de quem escreveu: o personagem com esse nome ("Lyra" ou "Lyra (Ana)") ou a ficha do jogador. */
+    private javafx.scene.image.Image portraitOf(String author) {
+        if (author == null || characterService == null || !AppSettings.getBool("chat.retratos", true)) return null;
+        long now = System.currentTimeMillis();
+        if (now - portraitCacheAt > 15000) {
+            portraitCacheAt = now;
+            portraitCache.clear();
+            java.util.Map<String, CharacterSheet> byName = new java.util.HashMap<>();
+            java.util.Map<String, CharacterSheet> byOwner = new java.util.HashMap<>();
+            for (CharacterSheet s : characterService.all()) {
+                if (s.getName() != null) byName.putIfAbsent(s.getName().strip().toLowerCase(java.util.Locale.ROOT), s);
+                if (s.getOwnerPlayerId() != null) byOwner.putIfAbsent(s.getOwnerPlayerId(), s);
+            }
+            sheetsByName = byName;
+            sheetsByOwner = byOwner;
+        }
+        java.util.Optional<javafx.scene.image.Image> hit = portraitCache.get(author);
+        if (hit != null) return hit.orElse(null);
+        CharacterSheet sheet = null;
+        String name = author.strip();
+        String player = null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(.+?)\\s*\\((.+)\\)$").matcher(name);
+        if (m.matches()) {
+            name = m.group(1).strip();
+            player = m.group(2).strip();
+        }
+        sheet = sheetsByName.get(name.toLowerCase(java.util.Locale.ROOT));
+        if (sheet == null) {
+            String who = player != null ? player : name;
+            for (var p : networkService.getPlayers()) {
+                if (p.name != null && p.name.equalsIgnoreCase(who) && p.playerId != null) {
+                    sheet = sheetsByOwner.get(p.playerId);
+                    break;
+                }
+            }
+        }
+        javafx.scene.image.Image img = null;
+        if (sheet != null) {
+            if (sheet.getPortraitImageAssetId() != null) img = chatImageOf(sheet.getPortraitImageAssetId());
+            if (img == null && sheet.getPortraitImagePath() != null) {
+                java.io.File f = new java.io.File(sheet.getPortraitImagePath());
+                if (f.isFile()) img = new javafx.scene.image.Image(f.toURI().toString(), 64, 64, true, true, false);
+            }
+        }
+        // imagem que ainda nao chegou pela rede: tenta de novo na proxima volta do cache
+        if (img != null || sheet == null) portraitCache.put(author, java.util.Optional.ofNullable(img));
+        return img;
+    }
+
     private javafx.scene.image.Image chatImageOf(String assetId) {
         javafx.scene.image.Image cached = chatImages.get(assetId);
         if (cached != null) return cached;
@@ -8786,6 +8959,115 @@ public class Main extends Application {
             handoutStore.save(all);
             journalUi.refreshJournal();
         }
+    }
+
+    /** Toca a musica e o ambiente guardados pra cena (sem recomecar o que ja esta tocando). */
+    private void playSceneMusic(String scene) {
+        if (sceneMusic == null || soundIndex == null || scene == null) return;
+        com.vttcaseiro.library.SceneMusic.Pick p = sceneMusic.get(scene);
+        if (p.isEmpty()) return;
+        List<com.vttcaseiro.model.SoundEntry> all = soundIndex.load();
+        String[][] wanted = {{com.vttcaseiro.model.AudioCommand.MUSIC, p.music()}, {com.vttcaseiro.model.AudioCommand.AMBIENT, p.ambient()}};
+        for (String[] w : wanted) {
+            if (w[1] == null) continue;
+            all.stream().filter(x -> w[1].equals(x.getId())).findFirst().ifPresent(se -> {
+                if (se.getName().equals(soundPlayer.nowPlaying(w[0]))) return; // ja esta tocando
+                gmAudio(com.vttcaseiro.model.AudioCommand.play(w[0], se.getId(), se.getName()));
+            });
+        }
+    }
+
+    /** Notas do mestre da cena aberta (so neste computador; trocam junto com a cena). */
+    private javafx.scene.Node buildSceneNotes() {
+        javafx.scene.control.TextArea area = new javafx.scene.control.TextArea();
+        area.setWrapText(true);
+        area.setPrefRowCount(5);
+        area.setPromptText("O que acontece aqui, segredos, falas dos PdMs... Só você vê.");
+        area.getStyleClass().add(I18n.SKIP);
+        String[] shownFor = {null};
+        boolean[] loading = {false};
+        boolean[] dirty = {false};
+        Runnable flush = () -> {
+            if (dirty[0] && sceneNotes != null && shownFor[0] != null) sceneNotes.set(shownFor[0], area.getText());
+            dirty[0] = false;
+        };
+        javafx.animation.PauseTransition autosave = new javafx.animation.PauseTransition(javafx.util.Duration.millis(800));
+        autosave.setOnFinished(e -> flush.run());
+        area.textProperty().addListener((o, a, b) -> {
+            if (loading[0]) return;
+            dirty[0] = true;
+            autosave.playFromStart(); // grava sozinho logo depois de parar de digitar
+        });
+        area.focusedProperty().addListener((o, a, focused) -> {
+            if (!focused) flush.run();
+        });
+        Label hint = new Label("Fica só neste computador (nunca vai pros jogadores) e troca junto com a cena aberta.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        // som da cena: comeca sozinho quando o mestre abre a cena
+        ComboBox<com.vttcaseiro.model.SoundEntry> musicPick = new ComboBox<>();
+        ComboBox<com.vttcaseiro.model.SoundEntry> ambientPick = new ComboBox<>();
+        boolean[] filling = {false};
+        com.vttcaseiro.model.SoundEntry none = new com.vttcaseiro.model.SoundEntry(null, "(não muda)");
+        Runnable fillPicks = () -> {
+            filling[0] = true;
+            List<com.vttcaseiro.model.SoundEntry> all = new ArrayList<>();
+            all.add(none);
+            if (soundIndex != null) all.addAll(soundIndex.load());
+            com.vttcaseiro.library.SceneMusic.Pick p = sceneMusic == null ? new com.vttcaseiro.library.SceneMusic.Pick(null, null)
+                    : sceneMusic.get(currentMapName);
+            for (ComboBox<com.vttcaseiro.model.SoundEntry> c : List.of(musicPick, ambientPick)) {
+                c.getItems().setAll(all);
+                String want = c == musicPick ? p.music() : p.ambient();
+                c.setValue(all.stream().filter(x -> want != null && want.equals(x.getId())).findFirst().orElse(none));
+            }
+            filling[0] = false;
+        };
+        for (ComboBox<com.vttcaseiro.model.SoundEntry> c : List.of(musicPick, ambientPick)) {
+            c.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(c, Priority.ALWAYS);
+            c.setOnShowing(e -> fillPicks.run());
+            c.setOnAction(e -> {
+                if (filling[0] || sceneMusic == null || currentMapName == null) return;
+                com.vttcaseiro.model.SoundEntry m = musicPick.getValue();
+                com.vttcaseiro.model.SoundEntry a = ambientPick.getValue();
+                sceneMusic.set(currentMapName, new com.vttcaseiro.library.SceneMusic.Pick(
+                        m == null ? null : m.getId(), a == null ? null : a.getId()));
+            });
+        }
+        Label musicLabel = new Label("Música");
+        Label ambientLabel = new Label("Ambiente");
+        musicLabel.setMinWidth(64);
+        ambientLabel.setMinWidth(64);
+        Label musicHint = new Label("Começam sozinhas, pra todos, quando você abre esta cena (sons da aba Som).");
+        musicHint.getStyleClass().add("label-muted");
+        musicHint.setWrapText(true);
+        VBox box = new VBox(6, sectionLabel("Notas do mestre desta cena"), area, hint, sectionLabel("Som desta cena"),
+                new HBox(6, musicLabel, musicPick), new HBox(6, ambientLabel, ambientPick), musicHint);
+        sceneNotesReload = () -> {
+            flush.run();
+            boolean gm = networkService.isGm() && !visiting;
+            box.setVisible(gm);
+            box.setManaged(gm);
+            String key = currentMapName;
+            boolean changed = key == null ? shownFor[0] != null : !key.equals(shownFor[0]);
+            shownFor[0] = key;
+            loading[0] = true;
+            area.setText(sceneNotes == null || key == null ? "" : sceneNotes.get(key));
+            loading[0] = false;
+            dirty[0] = false;
+            fillPicks.run();
+            if (changed && gm) playSceneMusic(key);
+            if (changed && gm && !area.getText().isBlank()) {
+                String first = area.getText().strip();
+                if (first.length() > 160) first = first.substring(0, 160) + "...";
+                logEntries.add(LogEntry.system("Notas desta cena (só você vê): " + first));
+            }
+        };
+        currentSceneLabel.textProperty().addListener((o, a, b) -> sceneNotesReload.run());
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(sceneNotesReload));
+        sceneNotesReload.run();
+        return box;
     }
 
     /** Fila de cenas preparadas: a ordem da sessao, com "próxima cena" num clique. */
@@ -10989,10 +11271,78 @@ public class Main extends Application {
         return compendium.getEntries().size() + " entrada(s) no compêndio desta mesa.";
     }
 
+    private static final String FILTER_ALL = "Todos";
+    private static final String[] COMPENDIUM_TYPES = {"Classe", "Subclasse", "Antecedente", "Espécie", "Talento", "Item", "Magia"};
+
+    /** Linha de filtros da busca: tipo, nivel e escola da magia, classe. Mudar um filtro refaz a busca. */
+    private HBox buildCompendiumFilters() {
+        compendiumTypeFilter = new ComboBox<>();
+        compendiumTypeFilter.getItems().add(FILTER_ALL);
+        compendiumTypeFilter.getItems().addAll(COMPENDIUM_TYPES);
+        compendiumLevelFilter = new ComboBox<>();
+        compendiumLevelFilter.getItems().addAll(FILTER_ALL, "Truque", "1", "2", "3", "4", "5", "6", "7", "8", "9");
+        compendiumSchoolFilter = new ComboBox<>();
+        compendiumSchoolFilter.getItems().add(FILTER_ALL);
+        compendiumSchoolFilter.setOnShowing(e -> {
+            String keep = compendiumSchoolFilter.getValue();
+            List<String> schools = compendiumService.getCompendium().getEntries().stream()
+                    .map(CompendiumEntry::getSpellSchool).filter(s -> s != null && !s.isBlank())
+                    .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+            compendiumSchoolFilter.getItems().setAll(FILTER_ALL);
+            compendiumSchoolFilter.getItems().addAll(schools);
+            compendiumSchoolFilter.setValue(keep);
+        });
+        compendiumClassFilter = new ComboBox<>();
+        compendiumClassFilter.getItems().add(FILTER_ALL);
+        try {
+            compendiumClassFilter.getItems().addAll(com.vttcaseiro.service.CharacterBuilder.spellcastingClasses());
+        } catch (RuntimeException ex) {
+            ErrorLog.problem("Ler a lista de magias por classe", ex);
+        }
+        compendiumClassFilter.setTooltip(new Tooltip("Magias da lista da classe (SRD). Magias de outros livros podem não aparecer."));
+        HBox row = new HBox(6);
+        row.setAlignment(Pos.CENTER_LEFT);
+        for (ComboBox<String> box : List.of(compendiumTypeFilter, compendiumLevelFilter, compendiumSchoolFilter, compendiumClassFilter)) {
+            box.setValue(FILTER_ALL);
+            box.setMaxWidth(130);
+            box.valueProperty().addListener((o, a, b) -> onCompendiumSearch(compendiumSearchText.getText()));
+        }
+        Button clear = new Button("Limpar filtros");
+        clear.setOnAction(e -> {
+            for (ComboBox<String> box : List.of(compendiumTypeFilter, compendiumLevelFilter, compendiumSchoolFilter, compendiumClassFilter)) {
+                box.setValue(FILTER_ALL);
+            }
+        });
+        row.getChildren().addAll(new Label("Tipo"), compendiumTypeFilter, new Label("Nível"), compendiumLevelFilter,
+                new Label("Escola"), compendiumSchoolFilter, new Label("Classe"), compendiumClassFilter, clear);
+        return row;
+    }
+
+    private com.vttcaseiro.compendium.CompendiumFilter compendiumFilter() {
+        if (compendiumTypeFilter == null) return com.vttcaseiro.compendium.CompendiumFilter.NONE;
+        CompendiumEntryType type = null;
+        int t = java.util.Arrays.asList(COMPENDIUM_TYPES).indexOf(compendiumTypeFilter.getValue());
+        if (t >= 0) type = CompendiumEntryType.values()[t];
+        String lv = compendiumLevelFilter.getValue();
+        Integer level = lv == null || FILTER_ALL.equals(lv) ? null : "Truque".equals(lv) ? 0 : Integer.valueOf(lv);
+        String school = FILTER_ALL.equals(compendiumSchoolFilter.getValue()) ? null : compendiumSchoolFilter.getValue();
+        String cls = FILTER_ALL.equals(compendiumClassFilter.getValue()) ? null : compendiumClassFilter.getValue();
+        return new com.vttcaseiro.compendium.CompendiumFilter(type, level, school, cls);
+    }
+
     private void onCompendiumSearch(String text) {
         compendiumSearchListView.setPlaceholder(null);
+        com.vttcaseiro.compendium.CompendiumFilter filter = compendiumFilter();
+        List<CompendiumEntry> found = filter.apply(compendiumService.search(text == null ? "" : text),
+                com.vttcaseiro.service.CharacterBuilder::classHasSpell);
+        if (!filter.isEmpty()) {
+            found = found.stream().sorted(java.util.Comparator
+                    .comparing((CompendiumEntry en) -> en.getSpellLevel() == null ? 0 : en.getSpellLevel())
+                    .thenComparing(CompendiumEntry::getName, String.CASE_INSENSITIVE_ORDER)).toList();
+        }
         compendiumSearchListView.getItems().setAll(CompendiumFavorites.favoritesFirst(
-                compendiumService.search(text == null ? "" : text), CompendiumEntry::getId, CompendiumFavorites.load()));
+                found, CompendiumEntry::getId, CompendiumFavorites.load()));
+        if (found.isEmpty()) compendiumSearchListView.setPlaceholder(emptyHint("Nada com esses filtros."));
     }
 
     private void onCompendiumFavorites() {
@@ -11996,6 +12346,15 @@ public class Main extends Application {
         @Override
         public void onMapCursor(String player, Double x, Double y) {
             if (AppSettings.getBool("cursor.show", true)) Platform.runLater(() -> mapView.showCursor(player, x, y));
+        }
+
+        @Override
+        public void onTyping(String player, boolean on) {
+            Platform.runLater(() -> {
+                if (on) typingNow.put(player, System.currentTimeMillis() + TYPING_SHOWN_MS);
+                else typingNow.remove(player);
+                refreshTyping();
+            });
         }
 
         @Override

@@ -708,6 +708,8 @@ final class SheetFiles {
                 String oldSceneName = sceneNameOf(name);
                 String target = ui.mesaService.renameMap(name, n);
                 ui.sceneFolders.renameScene(name, target);
+                if (ui.sceneNotes != null) ui.sceneNotes.rename(name, target); // as notas do mestre vao junto
+                if (ui.sceneMusic != null) ui.sceneMusic.rename(name, target);
                 String newSceneName = sceneNameOf(target);
                 if (oldSceneName != null && newSceneName != null) { // as minhas marcas no mapa vao junto
                     ui.privateMarks().renameMap(ui.marksTable() + "|" + oldSceneName, ui.marksTable() + "|" + newSceneName);

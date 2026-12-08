@@ -179,8 +179,15 @@ final class WebSession implements TableService.Port {
             m.modifier = modifier;
         }
         if (hidden) m.hidden = true;
+        if (blindNow) { // as cegas: so o mestre ve o resultado
+            m.hidden = true;
+            m.blind = true;
+        }
         return m;
     }
+
+    /** O pedido do navegador que esta sendo atendido agora veio "as cegas". */
+    private boolean blindNow;
 
     private void send(NetMessage roll, Consumer<RollResult> after) {
         if (after != null && roll.label != null) pending.computeIfAbsent(roll.label, k -> new ArrayDeque<>()).add(after);
@@ -212,6 +219,15 @@ final class WebSession implements TableService.Port {
 
     /** Rolagem pela ficha: d20 com as regras; ataque com alvos compara a CA; dano cai nos acertados. */
     synchronized void webRoll(JsonObject o) {
+        blindNow = o.has("blind") && o.get("blind").getAsBoolean();
+        try {
+            webRollNow(o);
+        } finally {
+            blindNow = false;
+        }
+    }
+
+    private void webRollNow(JsonObject o) {
         Optional<CharacterSheet> maybe = mySheet(o);
         if (maybe.isEmpty()) return;
         CharacterSheet s = maybe.get();
@@ -232,6 +248,10 @@ final class WebSession implements TableService.Port {
         }
         NetMessage m = WebGateway.webRoll(o, Map.of(s.getId(), s));
         if (m == null) return;
+        if (blindNow) {
+            m.hidden = true;
+            m.blind = true;
+        }
         List<TokenModel> targets = targets(o);
         boolean attack = kind.equals("attack") || kind.equals("spellAttack");
         send(m, attack && !targets.isEmpty()

@@ -118,6 +118,7 @@ class ClientHandler implements Runnable {
     volatile boolean wrongPassword;
     /** Ultima posicao do mouse aceita (o servidor descarta as que chegam rapido demais). So na trava da mesa. */
     long lastCursorAt;
+    long lastTypingAt;
 
     boolean ownsToken(String tokenOwnerId) {
         return session != null && session.owns(tokenOwnerId);

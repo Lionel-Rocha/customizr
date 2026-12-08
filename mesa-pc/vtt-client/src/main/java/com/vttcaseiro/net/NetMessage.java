@@ -346,6 +346,16 @@ public class NetMessage {
     /** "away": {@code away} true = saiu um pouco (texto = recado, opcional); false = voltou. */
     public Boolean away;
 
+    /** "typing": true = esta escrevendo no chat; false = parou (mandou ou apagou). */
+    public Boolean typing;
+
+    public static NetMessage typing(boolean on) {
+        NetMessage m = new NetMessage();
+        m.type = "typing";
+        m.typing = on;
+        return m;
+    }
+
     public static NetMessage away(boolean on, String note) {
         NetMessage m = new NetMessage();
         m.type = "away";

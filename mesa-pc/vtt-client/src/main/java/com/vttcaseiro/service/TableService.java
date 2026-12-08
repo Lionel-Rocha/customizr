@@ -221,7 +221,39 @@ public class TableService {
         port.sheetChangedOutside(sheet);
     }
 
+    /** Quem quer saber das mudancas de PV (historico do mestre): token, quanto mudou, PV depois, maximo, rodada. */
+    public interface HpListener {
+        void changed(TokenModel token, int change, Integer after, Integer max, int round);
+    }
+
+    private HpListener hpListener;
+
+    public void setHpListener(HpListener listener) {
+        this.hpListener = listener;
+    }
+
+    /** PV atual (ficha ou token) e o maximo; null = sem PV. */
+    private Integer[] hpOf(TokenModel token) {
+        Optional<CharacterSheet> sheet = linkedSheet(token);
+        if (sheet.isPresent()) return new Integer[]{sheet.get().hpNow(), sheet.get().getHpMax()};
+        return new Integer[]{token.getCurrentHp(), token.getMaxHp()};
+    }
+
+    private void hpChanged(TokenModel token, Integer[] before) {
+        if (hpListener == null) return;
+        Integer[] after = hpOf(token);
+        if (before[0] == null || after[0] == null || before[0].equals(after[0])) return;
+        Encounter e = scene().getEncounter();
+        hpListener.changed(token, after[0] - before[0], after[0], after[1], e.isActive() ? e.getRound() : 0);
+    }
+
     public void damage(TokenModel token, int amount) {
+        Integer[] before = hpOf(token);
+        damageNoLog(token, amount);
+        hpChanged(token, before);
+    }
+
+    private void damageNoLog(TokenModel token, int amount) {
         Optional<CharacterSheet> sheet = linkedSheet(token);
         if (sheet.isPresent()) {
             CharacterSheet.DamageOutcome outcome = sheet.get().takeDamage(amount);
@@ -266,6 +298,12 @@ public class TableService {
     }
 
     public void heal(TokenModel token, int amount) {
+        Integer[] before = hpOf(token);
+        healNoLog(token, amount);
+        hpChanged(token, before);
+    }
+
+    private void healNoLog(TokenModel token, int amount) {
         Optional<CharacterSheet> sheet = linkedSheet(token);
         if (sheet.isPresent()) {
             int before = sheet.get().hpNow();
@@ -279,6 +317,12 @@ public class TableService {
     }
 
     public void setHp(TokenModel token, Integer current, Integer max, Integer temp) {
+        Integer[] before = hpOf(token);
+        setHpNoLog(token, current, max, temp);
+        hpChanged(token, before);
+    }
+
+    private void setHpNoLog(TokenModel token, Integer current, Integer max, Integer temp) {
         Optional<CharacterSheet> sheet = linkedSheet(token);
         if (sheet.isPresent()) {
             sheet.get().setHpCurrent(current);
@@ -688,6 +732,26 @@ public class TableService {
         if (token.isHiddenFromPlayers()) port.announceGm(text);
         else port.announce(text);
         afterSheetEditedOutside(sheet);
+    }
+
+    /** Volta pra vez anterior (passou sem querer). */
+    public void previousTurn() {
+        if (!port.isGm()) {
+            port.error("Só o mestre controla os turnos.");
+            return;
+        }
+        TokenModel back = EncounterService.previous(scene());
+        if (back == null) {
+            port.error("Não tem vez anterior pra voltar.");
+            return;
+        }
+        if (back.isHiddenFromPlayers()) {
+            port.announce("Voltou a vez: ???");
+            port.announceGm("Voltou a vez: " + back.getName() + " (oculto)");
+        } else {
+            port.announce("Voltou a vez: " + back.getName());
+        }
+        publishEncounter();
     }
 
     public void endEncounter() {

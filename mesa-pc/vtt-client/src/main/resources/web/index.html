@@ -313,8 +313,10 @@
             <button class="chip" data-mode="advantage">Vantagem</button>
             <button class="chip" data-mode="disadvantage">Desvantagem</button>
             <label class="muted"><input type="checkbox" id="hiddenRolls"> Escondida</label>
+            <label class="muted" title="Só o mestre vê o resultado (Insight, Perception...)"><input type="checkbox" id="blindRolls"> Às cegas</label>
           </div>
           <div id="replyBar"><span></span><button title="Não responder">✕</button></div>
+          <div id="typingLine" class="muted no-translate" style="display:none; font-style:italic; font-size:11px"></div>
           <div class="row">
             <input id="chatInput" placeholder="Mensagem ou /r 2d6+3  (/w Nome msg)" maxlength="2000">
             <button class="primary" id="send">Enviar</button>
@@ -702,6 +704,7 @@ function handle(m) {
     case 'objects_sync': if (S.scene) { S.scene.objects = m.objects || []; markDirty(); } break;
     case 'pins_sync': if (S.scene) { S.scene.pins = m.pins || []; if (S.openPin && !S.scene.pins.some(p => p.id === S.openPin)) closePinCard(); markDirty(); } break;
     case 'map_cursor': showCursor(m); break;
+    case 'typing': showTyping(m); break;
     case 'walls_sync': if (S.scene) { if (m.sounds) S.scene.sounds = m.sounds; S.scene.walls = m.walls || []; if (m.visionOn != null) S.scene.visionEnabled = m.visionOn; if (m.sceneDark != null) S.scene.dark = m.sceneDark; markDirty(); } break;
     case 'drawing_add': if (S.scene) { S.scene.drawings = (S.scene.drawings || []).filter(d => d.id !== m.drawing.id); S.scene.drawings.push(m.drawing); markDirty(); } break;
     case 'drawing_remove': if (S.scene) { S.scene.drawings = (S.scene.drawings || []).filter(d => d.id !== m.text); markDirty(); } break;
@@ -2234,11 +2237,11 @@ function addLog(e) {
 }
 for (const sides of [4, 6, 8, 10, 12, 20, 100]) {
   const b = el('button', { class: 'chip', title: 'Clique: 1d' + sides }, 'd' + sides);
-  b.onclick = () => send({ type: 'roll', expression: '1d' + sides, hidden: $('hiddenRolls').checked || undefined });
+  b.onclick = () => send({ type: 'roll', expression: '1d' + sides, hidden: $('hiddenRolls').checked || undefined, blind: $('blindRolls').checked || undefined });
   $('dice').append(b);
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () =>
-  send({ type: 'roll', expression: '1d20', rollMode: b.dataset.mode, modifier: 0, hidden: $('hiddenRolls').checked || undefined }));
+  send({ type: 'roll', expression: '1d20', rollMode: b.dataset.mode, modifier: 0, hidden: $('hiddenRolls').checked || undefined, blind: $('blindRolls').checked || undefined }));
 // seta pra cima no chat volta o que voce ja mandou (rolagens, comandos); pra baixo avanca ate o rascunho
 const CHAT_HIST = { lines: [], pos: 0, draft: '' };
 function chatHistAdd(t) {
@@ -2246,8 +2249,32 @@ function chatHistAdd(t) {
   if (CHAT_HIST.lines.length > 50) CHAT_HIST.lines.shift();
   CHAT_HIST.pos = CHAT_HIST.lines.length; CHAT_HIST.draft = '';
 }
+// "fulano esta digitando": avisa no maximo a cada 3 s e para quando apaga ou manda
+const TYPING = { sentAt: 0, who: {} };
+function typingInput() {
+  if (!S.joined) return;
+  const writing = !!$('chatInput').value.trim(), now = Date.now();
+  if (writing && now - TYPING.sentAt > 3000) { TYPING.sentAt = now; send({ type: 'typing', typing: true }); }
+  else if (!writing && TYPING.sentAt) { TYPING.sentAt = 0; send({ type: 'typing', typing: false }); }
+}
+function showTyping(m) {
+  if (!m.player) return;
+  if (m.typing) TYPING.who[m.player] = Date.now() + 6000; else delete TYPING.who[m.player];
+  renderTyping();
+}
+function renderTyping() {
+  const now = Date.now();
+  for (const k of Object.keys(TYPING.who)) if (TYPING.who[k] < now) delete TYPING.who[k];
+  const n = Object.keys(TYPING.who), el = $('typingLine');
+  if (!el) return;
+  el.textContent = n.length === 0 ? '' : n.length === 1 ? n[0] + ' ' + tr('está digitando...')
+    : n.length === 2 ? n[0] + ' ' + tr('e') + ' ' + n[1] + ' ' + tr('estão digitando...')
+    : n.length + ' ' + tr('pessoas estão digitando...');
+  el.style.display = n.length ? '' : 'none';
+}
+setInterval(renderTyping, 1000);
 function sendChat() {
-  const input = $('chatInput'), text = input.value.trim(); if (!text) return; input.value = '';
+  const input = $('chatInput'), text = input.value.trim(); if (!text) return; input.value = ''; typingInput();
   chatHistAdd(text);
   runChatLine(text);
 }
@@ -2275,7 +2302,7 @@ $('journalFilter').oninput = () => renderJournal();
 function runChatLine(text) {
   let m;
   if ((m = text.match(/^\/(r|roll|gr)\s+(.+)$/i))) {
-    send({ type: 'roll', expression: m[2].trim(), hidden: (m[1].toLowerCase() === 'gr' || $('hiddenRolls').checked) || undefined });
+    send({ type: 'roll', expression: m[2].trim(), hidden: (m[1].toLowerCase() === 'gr' || $('hiddenRolls').checked) || undefined, blind: $('blindRolls').checked || undefined });
   } else if ((m = text.match(/^\/w\s+(?:"([^"]+)"|(\S+))\s+(.+)$/i))) {
     send({ type: 'chat', text: m[3], whisperTo: m[1] || m[2] });
   } else if (/^\/me\s+\S/i.test(text)) {
@@ -2312,7 +2339,7 @@ $('chatInput').addEventListener('keydown', e => {
   input.value = t;
   input.setSelectionRange(t.length, t.length);
 });
-$('chatInput').addEventListener('input', () => { CHAT_HIST.pos = CHAT_HIST.lines.length; CHAT_HIST.draft = ''; });
+$('chatInput').addEventListener('input', () => { CHAT_HIST.pos = CHAT_HIST.lines.length; CHAT_HIST.draft = ''; typingInput(); });
 
 // =====================================================================
 // Abas
@@ -2326,14 +2353,14 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 // Ficha (numeros calculados pelo programa do mestre; rolagens com as regras dele)
 // =====================================================================
 function roll(sheet, kind, extra, stayOnMap) {
-  send(Object.assign({ type: 'web_roll', sheetId: sheet.id, rollKind: kind, mode: S.rollMode, hidden: $('hiddenRolls').checked,
+  send(Object.assign({ type: 'web_roll', sheetId: sheet.id, rollKind: kind, mode: S.rollMode, hidden: $('hiddenRolls').checked, blind: $('blindRolls').checked,
     targets: [...S.targets] }, extra || {}));
   if (!stayOnMap) document.querySelector('nav button[data-tab="chat"]').click();
 }
 const sign = n => (n >= 0 ? '+' : '') + n;
 // Ficha de Tormenta20 / Ordem Paranormal: o servidor manda cada teste ja montado (ex.: "3d20kh1+5").
 function renderSystemSheet(panel, s, v, mine) {
-  const rollIt = (label, expression) => send({ type: 'roll', expression, label: s.name + ': ' + label, hidden: $('hiddenRolls').checked || undefined });
+  const rollIt = (label, expression) => send({ type: 'roll', expression, label: s.name + ': ' + label, hidden: $('hiddenRolls').checked || undefined, blind: $('blindRolls').checked || undefined });
   if (mine.length > 1) {
     const sel = el('select', { onchange: e => { S.selectedSheet = e.target.value; renderSheet(); } });
     for (const x of mine) { const o = el('option', { value: x.id }, x.name); if (x.id === s.id) o.selected = true; sel.append(o); }

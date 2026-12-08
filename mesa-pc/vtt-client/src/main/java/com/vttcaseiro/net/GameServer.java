@@ -537,7 +537,7 @@ public class GameServer {
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
     static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "chat_edit", "chat_delete", "map_ping", "map_cursor",
-            "image_request", "away");
+            "image_request", "away", "typing");
 
     /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
     private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
@@ -731,7 +731,7 @@ public class GameServer {
     }
 
     /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
-    private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_ping", "away", "image_request",
+    private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_ping", "away", "typing", "image_request",
             "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote");
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -999,6 +999,16 @@ public class GameServer {
                 case "map_ping" -> {
                     if (!from.isGm()) msg.pull = null; // so o mestre puxa a tela dos outros
                     broadcastExcept(msg, from);
+                }
+                case "typing" -> {
+                    // "fulano esta digitando": no maximo um "comecei" por segundo e meio de cada um
+                    boolean on = Boolean.TRUE.equals(msg.typing);
+                    long now = System.currentTimeMillis();
+                    if (on && now - from.lastTypingAt < 1500) break;
+                    from.lastTypingAt = on ? now : 0;
+                    NetMessage out = NetMessage.typing(on);
+                    out.player = from.getSession().playerName();
+                    broadcastExcept(out, from);
                 }
                 case "map_cursor" -> {
                     // mouse ao vivo: no maximo ~16 por segundo de cada um (o resto e descartado, nao enfileira)

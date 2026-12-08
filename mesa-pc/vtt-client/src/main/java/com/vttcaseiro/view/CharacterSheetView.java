@@ -1758,14 +1758,20 @@ public class CharacterSheetView {
 
         HBox coins = new HBox(6);
         coins.setAlignment(Pos.CENTER_LEFT);
+        java.util.Map<Currency, TextField> coinFields = new java.util.EnumMap<>(Currency.class);
         for (Currency c : Currency.values()) {
             TextField field = intField(() -> sheet.getInventory().getMoney().get(c), v -> {
                 var money = sheet.getInventory().getMoney();
                 int diff = Math.max(0, v) - money.get(c);
                 if (diff > 0) money.add(c, diff); else if (diff < 0) money.subtract(c, -diff);
             }, 4);
+            coinFields.put(c, field);
             coins.getChildren().addAll(new Label(currencyAbbreviation(c)), field);
         }
+        Button exchange = new Button("Trocar...");
+        exchange.setTooltip(new Tooltip("Converter moedas (100 PC = 1 PO, 1 PO = 10 PP...) ou juntar tudo em ouro"));
+        exchange.setOnAction(e -> onExchangeCoins(coinFields));
+        coins.getChildren().add(exchange);
         Button fromCompendium = new Button("Do compêndio...");
         fromCompendium.setOnAction(e -> addFromCompendium(CompendiumEntryType.ITEM));
         return card(sectionLabel("EQUIPAMENTO"), list, row(itemName, qty, add, remove, fromCompendium),
@@ -2088,6 +2094,66 @@ public class CharacterSheetView {
             case WISDOM -> "Sabedoria";
             case CHARISMA -> "Carisma";
         };
+    }
+
+    /** Janela de trocar moedas: N de uma por outra, ou juntar o miudo em ouro. */
+    private void onExchangeCoins(java.util.Map<Currency, TextField> fields) {
+        var money = sheet.getInventory().getMoney();
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
+        d.setTitle("Trocar moedas: " + sheet.getName());
+        javafx.scene.control.Spinner<Integer> amount = new javafx.scene.control.Spinner<>(1, 1_000_000, 100);
+        amount.setEditable(true);
+        amount.setPrefWidth(110);
+        ComboBox<Currency> from = new ComboBox<>(javafx.collections.FXCollections.observableArrayList(Currency.values()));
+        ComboBox<Currency> to = new ComboBox<>(javafx.collections.FXCollections.observableArrayList(Currency.values()));
+        javafx.util.StringConverter<Currency> names = new javafx.util.StringConverter<>() {
+            @Override public String toString(Currency c) { return c == null ? "" : currencyAbbreviation(c); }
+            @Override public Currency fromString(String s) { return null; }
+        };
+        from.setConverter(names);
+        to.setConverter(names);
+        from.setValue(Currency.COPPER);
+        to.setValue(Currency.GOLD);
+        Label preview = new Label();
+        preview.setWrapText(true);
+        Runnable show = () -> {
+            Currency f = from.getValue(), t = to.getValue();
+            int n = amount.getValue() == null ? 0 : amount.getValue();
+            long units = f == null || t == null || f == t ? 0 : (long) n * f.copperValue() / t.copperValue();
+            preview.setText(f == null || t == null ? "" : "Você tem " + money.get(f) + " " + currencyAbbreviation(f)
+                    + (units > 0 ? ". Vira " + units + " " + currencyAbbreviation(t) + "." : ". Não fecha nenhuma moeda inteira."));
+        };
+        amount.valueProperty().addListener((o, a, b) -> show.run());
+        from.setOnAction(e -> show.run());
+        to.setOnAction(e -> show.run());
+        show.run();
+        javafx.scene.control.ButtonType swap = new javafx.scene.control.ButtonType("Trocar", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        javafx.scene.control.ButtonType gold = new javafx.scene.control.ButtonType("Juntar em PO", javafx.scene.control.ButtonBar.ButtonData.LEFT);
+        d.getDialogPane().getButtonTypes().addAll(gold, swap, javafx.scene.control.ButtonType.CANCEL);
+        Label hint = new Label("\"Juntar em PO\" troca o cobre, a prata e o electrum por ouro (a platina fica); o que sobra fica em PP e PC.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        hint.setMaxWidth(380);
+        d.getDialogPane().setContent(new VBox(8, new HBox(6, amount, from, new Label("→"), to), preview, hint));
+        var result = d.showAndWait();
+        if (result.isEmpty()) return;
+        String text = null;
+        if (result.get() == swap) {
+            int got = money.exchange(from.getValue(), amount.getValue(), to.getValue());
+            if (got == 0) {
+                actions.chat(sheet, sheet.getName() + ": não deu pra trocar (moedas a menos, ou não fecha nenhuma inteira).");
+                return;
+            }
+            text = sheet.getName() + " trocou moedas: +" + got + " " + currencyAbbreviation(to.getValue()) + ".";
+        } else if (result.get() == gold) {
+            int got = money.consolidateToGold();
+            if (got == 0) return;
+            text = sheet.getName() + " juntou as moedas pequenas: +" + got + " PO.";
+        }
+        if (text == null) return;
+        for (var e : fields.entrySet()) e.getValue().setText(String.valueOf(money.get(e.getKey())));
+        changed();
+        actions.chat(sheet, text);
     }
 
     private static String currencyAbbreviation(Currency c) {

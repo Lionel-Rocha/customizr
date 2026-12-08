@@ -45,6 +45,40 @@ public class Money {
         return true;
     }
 
+    /**
+     * Troca {@code amount} moedas de {@code from} por {@code to}, so em moedas inteiras (100 PC -> 1 PO; 1 PO -> 10 PP).
+     * Subindo, o que nao fecha uma moeda inteira fica como estava. Devolve quantas moedas de {@code to} entraram
+     * (0 = nada mudou: nao tinha, ou nao fecha nenhuma).
+     */
+    public int exchange(Currency from, int amount, Currency to) {
+        if (from == null || to == null || from == to || amount <= 0 || get(from) < amount) return 0;
+        long value = (long) amount * from.copperValue();
+        long units = value / to.copperValue();
+        if (units <= 0 || units > Integer.MAX_VALUE - get(to)) return 0;
+        long spent = units * to.copperValue() / from.copperValue(); // os valores sempre dividem um ao outro
+        amounts.put(from, get(from) - (int) spent);
+        amounts.merge(to, (int) units, Integer::sum);
+        return (int) units;
+    }
+
+    /**
+     * Junta o cobre, a prata e o electrum em ouro (a platina fica como esta); o que nao fecha uma PO fica em PP e PC.
+     * Devolve quantas PO entraram.
+     */
+    public int consolidateToGold() {
+        long small = (long) get(Currency.COPPER) * Currency.COPPER.copperValue()
+                + (long) get(Currency.SILVER) * Currency.SILVER.copperValue()
+                + (long) get(Currency.ELECTRUM) * Currency.ELECTRUM.copperValue();
+        long gold = small / Currency.GOLD.copperValue();
+        if (gold <= 0 || gold > Integer.MAX_VALUE - get(Currency.GOLD)) return 0;
+        long rest = small % Currency.GOLD.copperValue();
+        amounts.put(Currency.ELECTRUM, 0);
+        amounts.put(Currency.SILVER, (int) (rest / Currency.SILVER.copperValue()));
+        amounts.put(Currency.COPPER, (int) (rest % Currency.SILVER.copperValue()));
+        amounts.merge(Currency.GOLD, (int) gold, Integer::sum);
+        return (int) gold;
+    }
+
     public long totalInCopper() {
         long total = 0;
         for (Currency c : Currency.values()) {
