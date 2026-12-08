@@ -602,6 +602,30 @@ public class NetMessage {
         return m;
     }
 
+    /** Id que o servidor da a cada mensagem do chat (pras reacoes). */
+    public String chatId;
+    /** Imagem do chat e figurinha (aparece solta, maior, sem legenda). */
+    public Boolean sticker;
+
+    /** Reacoes que o chat aceita (uma de cada por pessoa; mandar de novo tira). */
+    public static final java.util.List<String> REACTIONS = java.util.List.of("👍", "❤️", "😂", "😮", "😢", "🔥");
+
+    /** Reagir (ou tirar a reacao) numa mensagem do chat. */
+    public static NetMessage chatReact(String chatId, String emoji) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_react";
+        m.chatId = chatId;
+        m.text = emoji;
+        return m;
+    }
+
+    /** Figurinha no chat (a imagem vai antes por image_data, igual a imagem). */
+    public static NetMessage chatSticker(String player, String assetId, String whisperTo) {
+        NetMessage m = chatImage(player, "", assetId, whisperTo);
+        m.sticker = true;
+        return m;
+    }
+
     /** Imagem no chat: os bytes vao antes por image_data; aqui so o id e a legenda. */
     public static NetMessage chatImage(String player, String caption, String assetId, String whisperTo) {
         NetMessage m = chat(player, caption == null ? "" : caption);

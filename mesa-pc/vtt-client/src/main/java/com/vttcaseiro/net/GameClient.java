@@ -217,6 +217,10 @@ public class GameClient {
         default void onChatImage(String player, String assetId, String caption, String whisperTo) {
         }
 
+        /** Alguem reagiu (ou tirou a reacao) numa mensagem do chat. */
+        default void onChatReaction(String chatId, String player, String emoji) {
+        }
+
         /** Ficha de personagem (de qualquer jogador) chegou/mudou --
          * inclui o inventario individual dela, porque Inventory vive
          * dentro de CharacterSheet. */
@@ -702,7 +706,10 @@ public class GameClient {
                 listener.onWelcome();
             }
             case "kicked" -> kickedReason = msg.text == null ? "O mestre tirou você da mesa." : msg.text;
+            case "chat_react" -> listener.onChatReaction(msg.chatId, msg.player, msg.text);
             case "chat" -> {
+                lastChatId = msg.chatId;
+                lastChatSticker = Boolean.TRUE.equals(msg.sticker);
                 if (!joined && "servidor".equals(msg.player) && msg.text != null) refusal = msg.text;
                 if (msg.assetId != null) {
                     requestImageIfMissing(msg.assetId);
@@ -806,7 +813,7 @@ public class GameClient {
     }
 
     /** Codifica agora (a tela pode mudar o objeto depois) e poe na fila: nao espera a rede. */
-    private void send(NetMessage message) {
+    void send(NetMessage message) {
         if (running) outbox.offer(NetCodec.encode(message));
     }
 
@@ -1009,6 +1016,30 @@ public class GameClient {
     public void sendChatImage(String player, String assetId, String caption, String whisperTo) {
         pushImageAssetIfNew(assetId);
         send(NetMessage.chatImage(player, caption, assetId, whisperTo));
+    }
+
+    public void sendChatSticker(String player, String assetId, String whisperTo) {
+        pushImageAssetIfNew(assetId);
+        send(NetMessage.chatSticker(player, assetId, whisperTo));
+    }
+
+    public void sendChatReaction(String chatId, String emoji) {
+        send(NetMessage.chatReact(chatId, emoji));
+    }
+
+    /**
+     * Id e "e figurinha?" da mensagem do chat que esta sendo entregue agora. Vale dentro do onChat/onWhisper/
+     * onChatImage (sao chamados nesta mesma thread, logo depois de gravar isto).
+     */
+    private volatile String lastChatId;
+    private volatile boolean lastChatSticker;
+
+    public String lastChatId() {
+        return lastChatId;
+    }
+
+    public boolean lastChatSticker() {
+        return lastChatSticker;
     }
 
     public void sendCharacterSync(CharacterSheet character) {

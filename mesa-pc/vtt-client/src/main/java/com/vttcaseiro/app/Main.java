@@ -3730,6 +3730,11 @@ public class Main extends Application {
         StackPane.setMargin(floorBar, new Insets(0, 14, 120, 0));
         refreshFloors();
         // relogios e desafios: canto de baixo a direita, longe das ferramentas, dos turnos e da barra de acoes
+        miniMap = new com.vttcaseiro.view.MiniMap(mapView);
+        miniMap.setEnabled(AppSettings.getBool("minimapa", true));
+        stack.getChildren().add(miniMap);
+        StackPane.setAlignment(miniMap, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(miniMap, new Insets(0, 0, 14, 14));
         stack.getChildren().add(progressPanel);
         StackPane.setAlignment(progressPanel, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(progressPanel, new Insets(0, 14, 80, 0)); // acima da barra de acoes
@@ -6322,6 +6327,13 @@ public class Main extends Application {
             HBox scaleRow = new HBox(8, new Label("Tamanho da interface"), scaleBox);
             scaleRow.setAlignment(Pos.CENTER_LEFT);
             settings.getChildren().addAll(scaleRow, scaleHint);
+            CheckBox miniBox = new CheckBox("Minimapa no canto do mapa (aparece quando o mapa não cabe na tela)");
+            miniBox.setSelected(AppSettings.getBool("minimapa", true));
+            miniBox.setOnAction(e -> {
+                AppSettings.setBool("minimapa", miniBox.isSelected());
+                if (miniMap != null) miniMap.setEnabled(miniBox.isSelected());
+            });
+            settings.getChildren().add(miniBox);
             CheckBox spellFx = new CheckBox("Efeitos visuais de magia no mapa (explosão, raio, brilho)");
             spellFx.setSelected(AppSettings.getBool("efeitosMagia", true));
             spellFx.setOnAction(e -> AppSettings.setBool("efeitosMagia", spellFx.isSelected()));
@@ -7019,6 +7031,48 @@ public class Main extends Application {
             }
 
             @Override
+            public java.util.Map<String, java.util.Set<String>> reactionsOf(LogEntry entry) {
+                var r = entry.chatId() == null ? null : chatReactions.get(entry.chatId());
+                return r == null ? java.util.Map.of() : r;
+            }
+
+            @Override
+            public boolean canReact(LogEntry entry) {
+                return entry.chatId() != null && networkService.isConnected();
+            }
+
+            @Override
+            public boolean reactedByMe(LogEntry entry, String emoji) {
+                var who = reactionsOf(entry).get(emoji);
+                return who != null && who.contains(networkService.getPlayerName());
+            }
+
+            @Override
+            public void react(LogEntry entry, String emoji) {
+                if (canReact(entry)) networkService.sendChatReaction(entry.chatId(), emoji);
+            }
+
+            @Override
+            public void saveSticker(String assetId) {
+                keepChatImage(assetId, stickers(), "figurinhas");
+            }
+
+            @Override
+            public void saveGif(String assetId) {
+                keepChatImage(assetId, gifs(), "GIFs");
+            }
+
+            @Override
+            public boolean isGif(String assetId) {
+                try {
+                    return imageAssetService.exists(assetId)
+                            && com.vttcaseiro.library.StickerStore.isGif(imageAssetService.readBytes(assetId));
+                } catch (IOException ex) {
+                    return false;
+                }
+            }
+
+            @Override
             public void openImage(String assetId) {
                 openChatImage(assetId);
             }
@@ -7162,7 +7216,19 @@ public class Main extends Application {
             e.setDropCompleted(ok);
             e.consume();
         });
-        HBox inputRow = new HBox(6, chatInput, imageButton, sendButton);
+        Button stickerButton = new Button("☺");
+        stickerButton.getStyleClass().add("sticker-button");
+        stickerButton.setMinWidth(Region.USE_PREF_SIZE);
+        stickerButton.setTooltip(new Tooltip("Figurinhas e GIFs guardados (valem em todas as mesas deste computador).\n"
+                + "Pra guardar: botão direito numa imagem do chat. Ctrl+V no chat cola imagem, GIF ou link de imagem."));
+        stickerButton.setOnAction(e -> showStickerPicker(stickerButton));
+        chatInput.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (e.isShortcutDown() && e.getCode() == javafx.scene.input.KeyCode.V && pasteImageInChat(chatInput.getText())) {
+                chatInput.clear();
+                e.consume();
+            }
+        });
+        HBox inputRow = new HBox(6, chatInput, stickerButton, imageButton, sendButton);
         HBox.setHgrow(chatInput, Priority.ALWAYS);
 
         // Todos os dados de D&D: clique rola 1, botao direito escolhe quantos.
@@ -7230,6 +7296,199 @@ public class Main extends Application {
         }
         sendChatAsset(assetId, caption);
         return true;
+    }
+
+    /** Minimapa no canto do mapa. */
+    com.vttcaseiro.view.MiniMap miniMap;
+
+    /** Reacoes de cada mensagem do chat (id -> emoji -> quem). */
+    private final java.util.Map<String, java.util.Map<String, java.util.Set<String>>> chatReactions = new java.util.HashMap<>();
+
+    /** Alguem reagiu: poe ou tira o nome dele naquele emoji. */
+    void applyChatReaction(String chatId, String player, String emoji) {
+        if (chatId == null || player == null || emoji == null) return;
+        if (chatReactions.size() > 3000) chatReactions.clear(); // o chat da tela tambem nao guarda tanto
+        var byEmoji = chatReactions.computeIfAbsent(chatId, k -> new java.util.LinkedHashMap<>());
+        var who = byEmoji.computeIfAbsent(emoji, k -> new java.util.LinkedHashSet<>());
+        if (!who.remove(player)) who.add(player);
+        if (who.isEmpty()) byEmoji.remove(emoji);
+        if (chatListView != null) chatListView.refresh();
+    }
+
+    private com.vttcaseiro.library.StickerStore stickers;
+    private com.vttcaseiro.library.StickerStore gifs;
+
+    /** Pasta das figurinhas deste computador (fora da mesa: valem em todas). */
+    static java.nio.file.Path stickerHome() {
+        return java.nio.file.Path.of(System.getProperty("user.home"), ".vttcaseiro");
+    }
+
+    com.vttcaseiro.library.StickerStore stickers() {
+        if (stickers == null) stickers = new com.vttcaseiro.library.StickerStore(stickerHome().resolve("figurinhas"), true);
+        return stickers;
+    }
+
+    com.vttcaseiro.library.StickerStore gifs() {
+        if (gifs == null) gifs = new com.vttcaseiro.library.StickerStore(stickerHome().resolve("gifs"), false);
+        return gifs;
+    }
+
+    /** Guarda a imagem do chat numa das minhas colecoes. */
+    private void keepChatImage(String assetId, com.vttcaseiro.library.StickerStore store, String where) {
+        try {
+            store.add(imageAssetService.readBytes(assetId));
+            logEntries.add(LogEntry.system("Guardada nos seus " + where + ". Fica no botão ☺ do chat."));
+        } catch (IOException ex) {
+            showError("Não deu pra guardar: " + ex.getMessage());
+        }
+    }
+
+    /** Manda uma figurinha guardada (vai pro banco de imagens da mesa e sai sem legenda, maior). */
+    void sendSticker(java.nio.file.Path file) {
+        String assetId;
+        try {
+            assetId = imageAssetService.importFile(file);
+        } catch (IOException ex) {
+            showError("Não deu pra mandar a figurinha: " + ex.getMessage());
+            return;
+        }
+        stickers().touch(file);
+        if (networkService.isConnected()) networkService.sendChatSticker(assetId, null);
+        else logEntries.add(LogEntry.sticker(networkService.getPlayerName(), assetId, null));
+    }
+
+    /** Janelinha do botao ☺: figurinhas e GIFs guardados; clique manda. */
+    private void showStickerPicker(javafx.scene.Node anchor) {
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+        javafx.scene.control.TabPane tabs = new javafx.scene.control.TabPane();
+        tabs.setTabClosingPolicy(javafx.scene.control.TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.setPrefSize(360, 300);
+        tabs.getTabs().add(new javafx.scene.control.Tab("Figurinhas", stickerGrid(menu, stickers(), true)));
+        tabs.getTabs().add(new javafx.scene.control.Tab("GIFs", stickerGrid(menu, gifs(), false)));
+        javafx.scene.control.CustomMenuItem item = new javafx.scene.control.CustomMenuItem(tabs, false);
+        item.getStyleClass().add("sticker-picker");
+        menu.getItems().add(item);
+        menu.show(anchor, javafx.geometry.Side.TOP, 0, -4);
+    }
+
+    private javafx.scene.Node stickerGrid(javafx.scene.control.ContextMenu menu, com.vttcaseiro.library.StickerStore store,
+                                          boolean sticker) {
+        javafx.scene.layout.FlowPane grid = new javafx.scene.layout.FlowPane(6, 6);
+        grid.setPadding(new Insets(6));
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            grid.getChildren().clear();
+            Button add = new Button("+");
+            add.getStyleClass().add("sticker-add");
+            add.setPrefSize(72, 72);
+            add.setTooltip(new Tooltip(sticker ? "Guardar uma figurinha (arquivo ou link)" : "Guardar um GIF (arquivo ou link)"));
+            add.setOnAction(e -> {
+                menu.hide();
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle(sticker ? "Nova figurinha" : "Novo GIF");
+                chooser.getExtensionFilters().add(com.vttcaseiro.view.ImageFiles.filter());
+                File file = com.vttcaseiro.view.ImagePicker.open(chooser, stage);
+                if (file == null) return;
+                try {
+                    store.add(java.nio.file.Files.readAllBytes(file.toPath()));
+                    logEntries.add(LogEntry.system(sticker ? "Figurinha guardada (botão ☺)." : "GIF guardado (botão ☺)."));
+                } catch (IOException ex) {
+                    showError("Não deu pra guardar: " + ex.getMessage());
+                }
+            });
+            grid.getChildren().add(add);
+            for (java.nio.file.Path p : store.list()) {
+                javafx.scene.image.Image img = new javafx.scene.image.Image(p.toUri().toString(), 144, 144, true, true, true);
+                javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(img);
+                view.setFitWidth(72);
+                view.setFitHeight(72);
+                view.setPreserveRatio(true);
+                StackPane cell = new StackPane(view);
+                cell.setPrefSize(72, 72);
+                cell.getStyleClass().add("sticker-cell");
+                cell.setCursor(javafx.scene.Cursor.HAND);
+                cell.setOnMouseClicked(e -> {
+                    if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+                    menu.hide();
+                    if (sticker) {
+                        sendSticker(p);
+                    } else {
+                        store.touch(p);
+                        sendChatImage(p, "");
+                    }
+                });
+                javafx.scene.control.ContextMenu del = new javafx.scene.control.ContextMenu();
+                javafx.scene.control.MenuItem remove = new javafx.scene.control.MenuItem("Tirar da coleção");
+                remove.setOnAction(e -> {
+                    try {
+                        store.remove(p);
+                        fill[0].run();
+                    } catch (IOException ex) {
+                        showError("Não deu pra tirar: " + ex.getMessage());
+                    }
+                });
+                del.getItems().add(remove);
+                cell.setOnContextMenuRequested(e -> {
+                    del.show(cell, e.getScreenX(), e.getScreenY());
+                    e.consume();
+                });
+                grid.getChildren().add(cell);
+            }
+            if (store.list().isEmpty()) {
+                Label hint = new Label(sticker ? "Nenhuma figurinha ainda. Use + ou o botão direito numa imagem do chat."
+                        : "Nenhum GIF ainda. Use + (arquivo ou link do Tenor/Giphy) ou o botão direito num GIF do chat.");
+                hint.setWrapText(true);
+                hint.setMaxWidth(320);
+                hint.getStyleClass().add("label-muted");
+                grid.getChildren().add(hint);
+            }
+        };
+        fill[0].run();
+        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(grid);
+        scroll.setFitToWidth(true);
+        return scroll;
+    }
+
+    /**
+     * Ctrl+V no chat: arquivo de imagem, imagem copiada ou link de imagem/GIF vira imagem no chat (o texto da caixa
+     * vai de legenda). Devolve false quando nao tem imagem nenhuma (a colagem normal de texto segue).
+     */
+    boolean pasteImageInChat(String caption) {
+        javafx.scene.input.Clipboard cb = javafx.scene.input.Clipboard.getSystemClipboard();
+        if (cb.hasFiles()) {
+            boolean any = false;
+            for (File f : cb.getFiles()) {
+                if (com.vttcaseiro.view.ImageFiles.accepts(f.getName())) any |= sendChatImage(f.toPath(), any ? "" : caption);
+            }
+            if (any) return true;
+        }
+        String text = cb.hasString() ? cb.getString().trim() : "";
+        if (com.vttcaseiro.view.ImagePicker.looksLikeImageLink(text)) {
+            Thread t = new Thread(() -> {
+                try {
+                    File f = com.vttcaseiro.view.ImagePicker.download(text, com.vttcaseiro.view.ImagePicker.defaultFolder());
+                    Platform.runLater(() -> sendChatImage(f.toPath(), caption));
+                } catch (IOException ex) {
+                    Platform.runLater(() -> showError("Não deu pra trazer a imagem do link: " + ex.getMessage()));
+                }
+            }, "colar-imagem");
+            t.setDaemon(true);
+            t.start();
+            return true;
+        }
+        if (cb.hasImage() && text.isEmpty()) {
+            byte[] png = com.vttcaseiro.view.ImageFiles.toPng(cb.getImage());
+            if (png == null) return false;
+            try {
+                String assetId = imageAssetService.storeBytes(png, "colada.png");
+                sendChatAsset(assetId, caption);
+                return true;
+            } catch (IOException ex) {
+                showError("Não deu pra mandar a imagem colada: " + ex.getMessage());
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Manda no chat uma imagem que ja esta no banco de imagens da mesa. */
@@ -10869,7 +11128,15 @@ public class Main extends Application {
 
         @Override
         public void onChatImage(String player, String assetId, String caption, String whisperTo) {
-            onTable(() -> logEntries.add(LogEntry.image(player, caption, assetId, whisperTo)));
+            String id = networkService.lastChatId();
+            boolean sticker = networkService.lastChatSticker();
+            onTable(() -> logEntries.add((sticker ? LogEntry.sticker(player, assetId, whisperTo)
+                    : LogEntry.image(player, caption, assetId, whisperTo)).withChatId(id)));
+        }
+
+        @Override
+        public void onChatReaction(String chatId, String player, String emoji) {
+            onTable(() -> applyChatReaction(chatId, player, emoji));
         }
 
         @Override
@@ -11040,7 +11307,8 @@ public class Main extends Application {
 
         @Override
         public void onWhisper(String player, String to, String text) {
-            onTable(() -> logEntries.add(LogEntry.whisper(player, to, text)));
+            String id = networkService.lastChatId();
+            onTable(() -> logEntries.add(LogEntry.whisper(player, to, text).withChatId(id)));
         }
 
         @Override
@@ -11051,11 +11319,12 @@ public class Main extends Application {
 
         @Override
         public void onChat(String player, String text) {
+            String id = networkService.lastChatId();
             onTable(() -> {
                 if ("servidor".equals(player)) {
                     logEntries.add(LogEntry.system(text));
                 } else {
-                    logEntries.add(LogEntry.chat(player, text));
+                    logEntries.add(LogEntry.chat(player, text).withChatId(id));
                 }
             });
         }

@@ -92,6 +92,36 @@ public final class ImagePicker {
         return new Choice(url.getText().trim());
     }
 
+    /**
+     * Link que vale trazer como imagem ao colar no chat: termina em .gif/.png/.jpg/.jpeg ou e do Tenor/Giphy (a pagina
+     * deles aponta pro GIF). Outro link qualquer cola como texto.
+     */
+    public static boolean looksLikeImageLink(String s) {
+        if (!looksLikeUrl(s)) return false;
+        try {
+            URI uri = URI.create(s.trim());
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            return ImageFiles.accepts(path) || host.equals("tenor.com") || host.endsWith(".tenor.com")
+                    || host.equals("giphy.com") || host.endsWith(".giphy.com");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /** Pagina de GIF (Tenor, Giphy...): o endereco da imagem que ela anuncia (og:image), se for GIF/PNG/JPG. */
+    static String pageImage(String html) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<meta[^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"'][^>]*content=[\"']([^\"']+)[\"']"
+                        + "|<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*(?:property|name)=[\"'](?:og:image|twitter:image)[\"']",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        while (m.find()) {
+            String url = (m.group(1) != null ? m.group(1) : m.group(2)).replace("&amp;", "&");
+            if (looksLikeUrl(url) && ImageFiles.accepts(URI.create(url.replace(" ", "%20")).getPath())) return url;
+        }
+        return null;
+    }
+
     static boolean looksLikeUrl(String s) {
         if (s == null) return false;
         String t = s.trim().toLowerCase(Locale.ROOT);
@@ -129,6 +159,10 @@ public final class ImagePicker {
      * JPG/PNG/GIF de verdade (pelo conteudo, nao pelo nome) e o que passar de {@link #MAX_BYTES}.
      */
     public static File download(String url, Path folder) throws IOException {
+        return download(url, folder, true);
+    }
+
+    private static File download(String url, Path folder, boolean followPage) throws IOException {
         if (!looksLikeUrl(url)) throw new IOException("o endereço precisa começar com https:// ou http://");
         URI uri;
         try {
@@ -163,6 +197,11 @@ public final class ImagePicker {
         if (ext == null) {
             String head = new String(bytes, 0, Math.min(bytes.length, 200), java.nio.charset.StandardCharsets.ISO_8859_1)
                     .toLowerCase(Locale.ROOT);
+            if (followPage && (head.contains("<html") || head.contains("<!doctype"))) {
+                String inner = pageImage(new String(bytes, 0, Math.min(bytes.length, 512 * 1024),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                if (inner != null) return download(inner, folder, false);
+            }
             if (head.contains("<html") || head.contains("<!doctype")) {
                 throw new IOException("o link abre uma página, não a imagem. Clique com o botão direito na imagem e "
                         + "use \"Copiar endereço da imagem\".");

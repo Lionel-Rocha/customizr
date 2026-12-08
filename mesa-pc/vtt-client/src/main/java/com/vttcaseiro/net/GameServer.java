@@ -533,7 +533,16 @@ public class GameServer {
     }
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
-    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "map_ping", "map_cursor", "image_request", "away");
+    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "map_ping", "map_cursor",
+            "image_request", "away");
+
+    /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
+    private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
+    private final java.util.concurrent.atomic.AtomicLong chatCount = new java.util.concurrent.atomic.AtomicLong();
+
+    String nextChatId() {
+        return chatPrefix + "-" + chatCount.incrementAndGet();
+    }
 
     /** Quanto de imagem um jogador manda por conexao (o mestre nao tem limite). */
     static final long MAX_PLAYER_IMAGE_BYTES = 200L * 1024 * 1024;
@@ -1031,6 +1040,9 @@ public class GameServer {
                     }
                     msg.assetBase64 = null;
                     if (msg.text == null) msg.text = "";
+                    msg.chatId = nextChatId();
+                    if (msg.assetId == null || !Boolean.TRUE.equals(msg.sticker)) msg.sticker = null;
+                    else msg.text = ""; // figurinha nao tem legenda
                     if (msg.assetId == null && imageShortcuts != null && msg.text.contains("::")) {
                         var hit = com.vttcaseiro.library.ImageShortcuts.match(msg.text, imageShortcuts.get());
                         if (hit.isPresent()) { // atalho do mestre (quem mandou nao tinha um com esse nome)
@@ -1065,6 +1077,7 @@ public class GameServer {
                             NetMessage copy = NetMessage.chat(msg.player, "[" + lang + "] "
                                     + (reads ? original : com.vttcaseiro.service.LanguageScramble.scramble(original, lang)));
                             copy.language = lang;
+                            copy.chatId = msg.chatId;
                             c.send(copy);
                         }
                     } else if (msg.whisperTo == null || msg.whisperTo.isBlank()) {
@@ -1319,6 +1332,13 @@ public class GameServer {
                     broadcastExcept(statusIconsMessage(), from);
                 }
                 case "set_role" -> setRole(msg, from);
+                case "chat_react" -> {
+                    if (msg.chatId == null || !msg.chatId.matches("[a-z0-9]{1,20}-\\d{1,12}")
+                            || !NetMessage.REACTIONS.contains(msg.text)) break;
+                    NetMessage out = NetMessage.chatReact(msg.chatId, msg.text);
+                    out.player = from.getSession().playerName();
+                    broadcast(out);
+                }
                 case "kick" -> {
                     if (!from.isGm()) {
                         from.send(NetMessage.chat("servidor", "Só o mestre tira alguém da mesa."));

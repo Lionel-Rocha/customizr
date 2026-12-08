@@ -53,6 +53,16 @@
   main { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
   .inline-roll { background: #6E4416; color: #FFE7BD; border: 1px solid var(--gold); border-radius: 5px; padding: 0 6px; font-weight: 700; cursor: help; }
   .msg.emote { font-style: italic; color: var(--gold); }
+  .msg { position: relative; }
+  .msg .chat-img { display: block; max-width: 220px; max-height: 200px; margin-top: 4px; border-radius: 6px; cursor: zoom-in; }
+  .msg .chat-sticker { display: block; max-width: 140px; max-height: 140px; margin-top: 2px; }
+  .msg .react-btn { position: absolute; top: 2px; right: 4px; display: none; background: none; border: 0; color: var(--gold); cursor: pointer; font-size: 13px; }
+  .msg:hover .react-btn { display: block; }
+  .msg .react-pick { display: flex; gap: 2px; margin-top: 4px; }
+  .msg .react-pick button { background: none; border: 0; font-size: 18px; cursor: pointer; padding: 0 3px; }
+  .msg .reactions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+  .msg .reactions:empty { display: none; }
+  .msg .reactions .chip.mine { outline: 1px solid var(--gold); }
   .msg.rollcard { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
   #pinCard { position: absolute; right: 12px; top: 60px; width: min(320px, calc(100% - 24px)); z-index: 6;
     background: var(--panel); border: 1px solid var(--gold); border-radius: 12px; padding: 12px 14px;
@@ -492,9 +502,19 @@ function handle(m) {
     case 'roll_result': animateDice(m.detail); addLog({ kind: 'roll', who: m.player, text: (m.label ? m.label + ': ' : '') + m.detail, total: m.total, nat: m.naturalD20, hidden: m.hidden }); break;
     case 'chat':
       if (!S.joined && /Senha da mesa incorreta|desatualizado|Muitas tentativas/.test(m.text || '')) { $('loginError').textContent = m.text; break; }
-      if (m.whisperTo) addLog({ kind: 'chat', who: m.player, text: m.text, private: 'sussurro para ' + m.whisperTo });
-      else addLog({ kind: m.player === 'servidor' ? 'system' : 'chat', who: m.player, text: m.text });
+      if (m.whisperTo) addLog({ kind: 'chat', who: m.player, text: m.text, private: 'sussurro para ' + m.whisperTo, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId });
+      else addLog({ kind: m.player === 'servidor' ? 'system' : 'chat', who: m.player, text: m.text, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId });
       break;
+    case 'chat_react': {
+      if (!m.chatId || !m.player || !REACTIONS.includes(m.text)) break;
+      const by = S.reactions[m.chatId] || (S.reactions[m.chatId] = {});
+      const who = by[m.text] || (by[m.text] = []);
+      const i = who.indexOf(m.player);
+      if (i >= 0) who.splice(i, 1); else who.push(m.player);
+      if (!who.length) delete by[m.text];
+      renderChatReactions(m.chatId);
+      break;
+    }
     case 'character_sync':
       if (m.character && m.character.id) { m.character.__derived = m.derived; S.sheets[m.character.id] = m.character; renderSheet(); renderActionBar(); renderShops(); markDirty(); }
       break;
@@ -1895,6 +1915,18 @@ function renderPoll(m) {
   });
   card.append(el('div', { class: 'muted', style: 'font-size:12px;margin-top:4px' }, total + (total === 1 ? ' voto' : ' votos') + ' · toque pra votar'));
 }
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+S.reactions = {};
+function renderChatReactions(chatId) {
+  const box = document.querySelector('#log .msg[data-chat="' + CSS.escape(chatId) + '"] .reactions');
+  if (!box) return;
+  box.replaceChildren();
+  for (const [r, who] of Object.entries(S.reactions[chatId] || {})) {
+    const b = el('button', { class: 'chip' + (who.includes(S.me.name) ? ' mine' : ''), title: who.join(', ') }, r + ' ' + who.length);
+    b.onclick = () => send({ type: 'chat_react', chatId, text: r });
+    box.append(b);
+  }
+}
 function addLog(e) {
   const log = $('log');
   const cls = ['msg', e.kind];
@@ -1915,7 +1947,32 @@ function addLog(e) {
     last = re.lastIndex;
   }
   if (last < raw.length) body.append(document.createTextNode(raw.slice(last)));
+  if (e.assetId && /^[a-f0-9]{64}\.(png|jpe?g|gif|webp)$/i.test(e.assetId)) {
+    if (!raw) body.replaceChildren();
+    const img = el('img', { class: e.sticker ? 'chat-sticker' : 'chat-img', alt: '', src: '/asset/' + e.assetId });
+    let tries = 0; // a imagem pode chegar no servidor um pouco depois da mensagem
+    img.onerror = () => { if (++tries <= 5 && img.isConnected) setTimeout(() => { img.src = '/asset/' + e.assetId + '?t=' + tries; }, 1000 * tries); };
+    if (!e.sticker) img.onclick = () => window.open(img.src, '_blank');
+    body.append(img);
+  }
   const box = el('div', { class: cls.join(' ') }, who, body);
+  if (e.chatId) {
+    box.dataset.chat = e.chatId;
+    const react = el('button', { class: 'react-btn', title: 'Reagir' }, '☺+');
+    react.onclick = ev => {
+      ev.stopPropagation();
+      const old = box.querySelector('.react-pick');
+      if (old) { old.remove(); return; }
+      const pick = el('div', { class: 'react-pick' });
+      for (const r of REACTIONS) {
+        const b = el('button', {}, r);
+        b.onclick = () => { send({ type: 'chat_react', chatId: e.chatId, text: r }); pick.remove(); };
+        pick.append(b);
+      }
+      box.append(pick);
+    };
+    box.append(react, el('div', { class: 'reactions' }));
+  }
   if (e.total != null) box.append(el('div', { class: 'total' }, e.total + (e.nat === 20 ? '  CRÍTICO!' : e.nat === 1 ? '  FALHA CRÍTICA' : '')));
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.append(box);

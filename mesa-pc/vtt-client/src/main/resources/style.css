@@ -1878,3 +1878,48 @@
     -fx-font-weight: bold;
     -fx-font-size: 14px;
 }
+
+/* ---------- Chat: figurinhas, GIFs guardados e reacoes ---------- */
+.chat-reaction, .chat-reaction-pick, .sticker-button {
+    -fx-font-family: "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji", "System";
+}
+.chat-reaction {
+    -fx-padding: 0 7 0 7;
+}
+.chat-reaction-pick {
+    -fx-background-color: transparent;
+    -fx-font-size: 18px;
+    -fx-padding: 2 4 2 4;
+    -fx-cursor: hand;
+}
+.chat-reaction-pick:hover {
+    -fx-background-color: -c-raised;
+    -fx-background-radius: 6;
+}
+.sticker-button {
+    -fx-font-size: 15px;
+    -fx-padding: 2 7 2 7;
+}
+.sticker-cell {
+    -fx-background-radius: 8;
+    -fx-padding: 2;
+}
+.sticker-cell:hover {
+    -fx-background-color: -c-raised;
+}
+.sticker-add {
+    -fx-font-size: 26px;
+    -fx-background-radius: 8;
+}
+.sticker-picker:focused, .sticker-picker:hover {
+    -fx-background-color: transparent;
+}
+.mini-map {
+    -fx-background-color: -c-surface;
+    -fx-background-radius: 6;
+    -fx-border-color: -c-border;
+    -fx-border-radius: 6;
+    -fx-padding: 4;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 8, 0, 0, 2);
+}

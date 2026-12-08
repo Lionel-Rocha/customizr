@@ -68,6 +68,38 @@ public class ChatListCell extends ListCell<LogEntry> {
         default Runnable undoFor(LogEntry entry) {
             return null;
         }
+
+        /** Reacoes desta linha: emoji -> quem reagiu (vazio = nenhuma). */
+        default java.util.Map<String, java.util.Set<String>> reactionsOf(LogEntry entry) {
+            return java.util.Map.of();
+        }
+
+        /** Da pra reagir nesta linha (veio da mesa online, com id)? */
+        default boolean canReact(LogEntry entry) {
+            return false;
+        }
+
+        /** Poe ou tira a minha reacao. */
+        default void react(LogEntry entry, String emoji) {
+        }
+
+        /** Eu ja reagi com este emoji? */
+        default boolean reactedByMe(LogEntry entry, String emoji) {
+            return false;
+        }
+
+        /** Guarda a imagem do chat nas minhas figurinhas. */
+        default void saveSticker(String assetId) {
+        }
+
+        /** Guarda o GIF do chat nos meus GIFs. */
+        default void saveGif(String assetId) {
+        }
+
+        /** A imagem e um GIF? */
+        default boolean isGif(String assetId) {
+            return false;
+        }
     }
 
     private final ChatActions actions;
@@ -143,7 +175,7 @@ public class ChatListCell extends ListCell<LogEntry> {
                 text.setVisible(false);
                 text.setManaged(false);
             }
-            textBox.getChildren().add(imageNode(entry.imageAssetId()));
+            textBox.getChildren().add(imageNode(entry.imageAssetId(), entry.sticker()));
         }
         if (emote != null) {
             // "/me saca a espada" -> "Ana saca a espada", sem cabecalho
@@ -215,6 +247,27 @@ public class ChatListCell extends ListCell<LogEntry> {
             javafx.scene.control.Button back = chip("Desfazer", "Volta os PV de antes nesses tokens", undo);
             textBox.getChildren().add(new HBox(4, back));
         }
+        if (actions != null) {
+            java.util.Map<String, java.util.Set<String>> reactions = actions.reactionsOf(entry);
+            if (!reactions.isEmpty()) {
+                HBox chips = new HBox(4);
+                for (var r : reactions.entrySet()) {
+                    if (r.getValue().isEmpty()) continue;
+                    javafx.scene.control.Button b = chip(r.getKey() + " " + r.getValue().size(), String.join(", ", r.getValue()),
+                            () -> actions.react(entry, r.getKey()));
+                    b.getStyleClass().add("chat-reaction");
+                    if (actions.reactedByMe(entry, r.getKey())) b.getStyleClass().add("roll-chip-primary");
+                    chips.getChildren().add(b);
+                }
+                if (!chips.getChildren().isEmpty()) textBox.getChildren().add(chips);
+            }
+            if (actions.canReact(entry)) {
+                ContextMenu menu = getContextMenu() != null ? getContextMenu() : new ContextMenu();
+                if (!menu.getItems().isEmpty()) menu.getItems().add(0, new SeparatorMenuItem());
+                menu.getItems().add(0, reactionItem(entry));
+                setContextMenu(menu);
+            }
+        }
         HBox.setHgrow(textBox, Priority.ALWAYS);
 
         HBox row = new HBox(8, bar, textBox);
@@ -237,7 +290,27 @@ public class ChatListCell extends ListCell<LogEntry> {
     static final double THUMB_WIDTH = 240;
     static final double THUMB_HEIGHT = 200;
 
-    private javafx.scene.Node imageNode(String assetId) {
+    /** Linha de emojis no topo do menu de botao direito: um clique reage. */
+    private javafx.scene.control.CustomMenuItem reactionItem(LogEntry entry) {
+        HBox emojis = new HBox(2);
+        javafx.scene.control.CustomMenuItem item = new javafx.scene.control.CustomMenuItem(emojis, true);
+        for (String emoji : com.vttcaseiro.net.NetMessage.REACTIONS) {
+            javafx.scene.control.Button b = new javafx.scene.control.Button(emoji);
+            b.getStyleClass().add("chat-reaction-pick");
+            b.setFocusTraversable(false);
+            b.setOnAction(e -> {
+                actions.react(entry, emoji);
+                if (getContextMenu() != null) getContextMenu().hide();
+            });
+            emojis.getChildren().add(b);
+        }
+        return item;
+    }
+
+    /** Lado da figurinha no chat. */
+    static final double STICKER_SIDE = 150;
+
+    private javafx.scene.Node imageNode(String assetId, boolean sticker) {
         javafx.scene.image.Image img = actions == null ? null : actions.chatImage(assetId);
         if (img == null || img.isError()) {
             Label wait = new Label(img != null && img.isError() ? "(imagem não pôde ser aberta)" : "(recebendo imagem...)");
@@ -249,17 +322,20 @@ public class ChatListCell extends ListCell<LogEntry> {
         view.setSmooth(true);
         double w = img.getWidth() > 0 ? img.getWidth() : THUMB_WIDTH;
         double h = img.getHeight() > 0 ? img.getHeight() : THUMB_HEIGHT;
-        double scale = Math.min(1, Math.min(THUMB_WIDTH / w, THUMB_HEIGHT / h));
+        double scale = sticker ? Math.min(STICKER_SIDE / w, STICKER_SIDE / h)
+                : Math.min(1, Math.min(THUMB_WIDTH / w, THUMB_HEIGHT / h));
         view.setFitWidth(w * scale);
         view.setFitHeight(h * scale);
         view.setCursor(javafx.scene.Cursor.HAND);
-        view.getStyleClass().add("chat-image");
+        view.getStyleClass().add(sticker ? "chat-sticker" : "chat-image");
         javafx.scene.control.Tooltip.install(view, new javafx.scene.control.Tooltip("Clique para ver grande; botão direito para salvar"));
         view.setOnMouseClicked(e -> {
             if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY) actions.openImage(assetId);
         });
         ContextMenu menu = new ContextMenu(item("Ver grande", () -> actions.openImage(assetId)),
-                item("Salvar imagem...", () -> actions.saveImage(assetId)));
+                item("Salvar imagem...", () -> actions.saveImage(assetId)),
+                item("Guardar nas minhas figurinhas", () -> actions.saveSticker(assetId)));
+        if (actions.isGif(assetId)) menu.getItems().add(item("Guardar nos meus GIFs", () -> actions.saveGif(assetId)));
         view.setOnContextMenuRequested(e -> {
             menu.show(view, e.getScreenX(), e.getScreenY());
             e.consume();

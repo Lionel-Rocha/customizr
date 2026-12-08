@@ -196,6 +196,10 @@ public class NetworkService {
         default void onChatImage(String player, String assetId, String caption, String whisperTo) {
         }
 
+        /** Alguem reagiu (ou tirou a reacao) numa mensagem do chat. */
+        default void onChatReaction(String chatId, String player, String emoji) {
+        }
+
         /** Metodo com corpo padrao (nao-obrigatorio) de proposito: quem
          * ja implementava GameListener antes desta ficha/monstro/party
          * sincronizarem pela rede continua compilando sem mudar nada --
@@ -958,6 +962,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onChatReaction(String chatId, String player, String emoji) {
+                listener.onChatReaction(chatId, player, emoji);
+            }
+
+            @Override
             public void onCharacterSync(CharacterSheet character) {
                 listener.onCharacterSync(character);
             }
@@ -1229,6 +1238,26 @@ public class NetworkService {
 
     public void sendChatImage(String assetId, String caption, String whisperTo) {
         if (client != null) client.sendChatImage(playerName, assetId, caption, whisperTo);
+    }
+
+    public void sendChatSticker(String assetId, String whisperTo) {
+        if (client != null) client.sendChatSticker(playerName, assetId, whisperTo);
+    }
+
+    public void sendChatReaction(String chatId, String emoji) {
+        if (client != null) client.sendChatReaction(chatId, emoji);
+    }
+
+    /** Id da mensagem do chat que esta chegando agora (so dentro do onChat/onWhisper/onChatImage do listener). */
+    public String lastChatId() {
+        com.vttcaseiro.net.GameClient c = client;
+        return c == null ? null : c.lastChatId();
+    }
+
+    /** A imagem do chat que esta chegando agora e figurinha (mesma regra do lastChatId). */
+    public boolean lastChatSticker() {
+        com.vttcaseiro.net.GameClient c = client;
+        return c != null && c.lastChatSticker();
     }
 
     public void sendCharacterSync(CharacterSheet character) {

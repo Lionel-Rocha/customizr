@@ -9,9 +9,25 @@ package com.vttcaseiro.app;
  * que a mesa toda viu.
  */
 public record LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy,
-                       String imageAssetId) {
+                       String imageAssetId, String chatId, boolean sticker) {
 
     public enum Type { SYSTEM, CHAT, ROLL, DAMAGE, HEAL, ERROR }
+
+    public LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy,
+                    String imageAssetId) {
+        this(type, author, text, total, naturalD20, privacy, imageAssetId, null, false);
+    }
+
+    /** A mesma linha com o id que o servidor deu a ela (pras reacoes). */
+    public LogEntry withChatId(String id) {
+        return id == null ? this : new LogEntry(type, author, text, total, naturalD20, privacy, imageAssetId, id, sticker);
+    }
+
+    /** Figurinha: imagem solta, maior, sem legenda. */
+    public static LogEntry sticker(String author, String assetId, String whisperTo) {
+        return new LogEntry(Type.CHAT, author, "", null, null,
+                whisperTo == null || whisperTo.isBlank() ? null : "sussurro para " + whisperTo, assetId, null, true);
+    }
 
     public LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy) {
         this(type, author, text, total, naturalD20, privacy, null);

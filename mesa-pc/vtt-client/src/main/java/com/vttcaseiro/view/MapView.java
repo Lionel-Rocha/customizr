@@ -1892,6 +1892,11 @@ public class MapView extends Pane {
         return zoom;
     }
 
+    /** O grupo com o mapa todo (fundo, tokens, neblina), com o zoom e o deslocamento da tela (pro minimapa). */
+    public javafx.scene.Node contentNode() {
+        return content;
+    }
+
     /** Ponto do mapa no meio da tela. */
     public double[] viewCenter() {
         Point2D p = content.parentToLocal(getWidth() / 2, getHeight() / 2);

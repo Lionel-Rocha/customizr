@@ -74,4 +74,22 @@ class ImagePickerTest {
         assertEquals(".jpg", ImagePicker.extensionOf(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0}));
         assertNull(ImagePicker.extensionOf("RIFF0000WEBP".getBytes()));
     }
+
+    @Test
+    void gifPagesAndImageLinks() {
+        assertTrue(ImagePicker.looksLikeImageLink("https://media1.tenor.com/m/abc/dancing.gif"));
+        assertTrue(ImagePicker.looksLikeImageLink("https://tenor.com/view/dancing-dog-gif-123"));
+        assertTrue(ImagePicker.looksLikeImageLink("https://giphy.com/gifs/cat-xyz"));
+        assertTrue(ImagePicker.looksLikeImageLink("https://exemplo.com/a/b/foto.PNG?x=1"));
+        assertFalse(ImagePicker.looksLikeImageLink("https://www.youtube.com/watch?v=1"), "link qualquer cola como texto");
+        assertFalse(ImagePicker.looksLikeImageLink("tenor.com/view/x"));
+        assertFalse(ImagePicker.looksLikeImageLink("https://nottenor.com/x"));
+        String tenor = "<html><head><meta property=\"og:title\" content=\"x\">"
+                + "<meta property=\"og:image\" content=\"https://media1.tenor.com/m/abc/dancing.gif\"></head>";
+        assertEquals("https://media1.tenor.com/m/abc/dancing.gif", ImagePicker.pageImage(tenor));
+        String giphy = "<meta content='https://media.giphy.com/media/xyz/giphy.gif?cid=1&amp;rid=2' name='twitter:image'>";
+        assertEquals("https://media.giphy.com/media/xyz/giphy.gif?cid=1&rid=2", ImagePicker.pageImage(giphy));
+        assertNull(ImagePicker.pageImage("<meta property=\"og:image\" content=\"https://x.com/a.webp\">"), "so GIF/PNG/JPG");
+        assertNull(ImagePicker.pageImage("<html>nada</html>"));
+    }
 }
