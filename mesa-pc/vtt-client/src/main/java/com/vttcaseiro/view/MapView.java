@@ -273,7 +273,7 @@ public class MapView extends Pane {
         // Desenhos ficam embaixo dos tokens e da neblina (nao revelam area escondida).
         // A mascara de visao fica por cima dos tokens (esconde o que o jogador nao ve).
         content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, flickerLayer, lightLayer, auraLayer, tokenLayer, fxLayer, visionLayer,
-                fogCanvas, pinLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup, cursorLayer);
+                fogCanvas, pinLayer, markLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup, cursorLayer);
         cursorLayer.setMouseTransparent(true);
         addEventFilter(MouseEvent.MOUSE_MOVED, this::reportCursor);
         addEventFilter(MouseEvent.MOUSE_DRAGGED, this::reportCursor);
@@ -2388,7 +2388,104 @@ public class MapView extends Pane {
         setCursor(on ? Cursor.CROSSHAIR : Cursor.DEFAULT);
     }
 
+    // ---------------- Marcas particulares (so de quem marcou, nunca vao pela rede) ----------------
+
+    /** Quem fornece e mexe nas marcas deste mapa (null = esta tela nao mostra marcas, ex.: TV). */
+    public interface MarkHandler {
+        java.util.List<com.vttcaseiro.library.PrivateMarks.Mark> marks();
+
+        void create(double x, double y);
+
+        void open(com.vttcaseiro.library.PrivateMarks.Mark mark);
+
+        void moved(com.vttcaseiro.library.PrivateMarks.Mark mark, double x, double y);
+    }
+
+    private final Group markLayer = new Group();
+    private MarkHandler markHandler;
+    private boolean markTool;
+
+    public void setMarkHandler(MarkHandler handler) {
+        this.markHandler = handler;
+        redrawMarks();
+    }
+
+    /** Ferramenta "Minha marca": clicar no mapa marca ali. */
+    public void setMarkTool(boolean on) {
+        this.markTool = on;
+        if (on) setCursor(Cursor.CROSSHAIR);
+        else if (!pinTool) setCursor(Cursor.DEFAULT);
+    }
+
+    public void redrawMarks() {
+        markLayer.getChildren().clear();
+        if (markHandler == null) return;
+        for (com.vttcaseiro.library.PrivateMarks.Mark m : markHandler.marks()) markLayer.getChildren().add(markNode(m));
+        updatePinScale();
+    }
+
+    private javafx.scene.Node markNode(com.vttcaseiro.library.PrivateMarks.Mark m) {
+        javafx.scene.shape.SVGPath flag = new javafx.scene.shape.SVGPath();
+        flag.setContent("M-1 -26 L-1 0 L1 0 L1 -14 L14 -19 L1 -26 Z");
+        flag.setFill(Color.web("#B48CFF"));
+        flag.setStroke(Color.web("#1B1411"));
+        flag.setStrokeWidth(1.2);
+        flag.setEffect(new javafx.scene.effect.DropShadow(5, Color.rgb(0, 0, 0, 0.6)));
+        javafx.scene.shape.Circle foot = new javafx.scene.shape.Circle(0, 0, 3, Color.web("#1B1411"));
+        Group node = new Group(foot, flag);
+        if (!m.getText().isBlank()) {
+            Label label = new Label(m.getText().length() > 40 ? m.getText().substring(0, 39) + "\u2026" : m.getText());
+            label.getStyleClass().add("no-translate");
+            label.setStyle("-fx-background-color: #2A2140E6; -fx-background-radius: 6; -fx-text-fill: #EDE4FF;"
+                    + " -fx-font-size: 11px; -fx-padding: 1 6 1 6;");
+            label.setMouseTransparent(true);
+            label.layoutBoundsProperty().addListener((o, a, b) -> {
+                label.setLayoutX(-b.getWidth() / 2);
+                label.setLayoutY(6);
+            });
+            node.getChildren().add(label);
+        }
+        node.setLayoutX(m.getX());
+        node.setLayoutY(m.getY());
+        node.setCursor(Cursor.HAND);
+        javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip((m.getText().isBlank() ? "(marca sem texto)" : m.getText())
+                + "\n(só você vê; clique pra editar, arraste pra mover)");
+        javafx.scene.control.Tooltip.install(flag, tip);
+        double[] press = new double[4];
+        boolean[] dragging = {false};
+        node.setOnMousePressed(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            press[0] = p.getX();
+            press[1] = p.getY();
+            press[2] = m.getX();
+            press[3] = m.getY();
+            dragging[0] = false;
+            e.consume();
+        });
+        node.setOnMouseDragged(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) return;
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            double dx = p.getX() - press[0], dy = p.getY() - press[1];
+            if (!dragging[0] && Math.hypot(dx, dy) * zoom < 5) return;
+            dragging[0] = true;
+            node.setLayoutX(press[2] + dx);
+            node.setLayoutY(press[3] + dy);
+            e.consume();
+        });
+        node.setOnMouseReleased(e -> {
+            if (e.getButton() != MouseButton.PRIMARY || markHandler == null) return;
+            if (dragging[0]) markHandler.moved(m, node.getLayoutX(), node.getLayoutY());
+            else markHandler.open(m);
+            dragging[0] = false;
+            e.consume();
+        });
+        node.setOnMouseClicked(javafx.scene.input.MouseEvent::consume);
+        return node;
+    }
+
     public void redrawPins() {
+        redrawMarks();
         pinLayer.getChildren().clear();
         boolean gm = isGmView();
         for (com.vttcaseiro.model.MapPin pin : here(scene.getPins())) {
@@ -2468,6 +2565,8 @@ public class MapView extends Pane {
      * setScaleX ela girava no meio do desenho + nome, e o pin saia do lugar com zoom grande.
      */
     public void updatePinScale() {
+        double markScale = PinView.pinScale() / zoom;
+        for (javafx.scene.Node n : markLayer.getChildren()) n.getTransforms().setAll(new javafx.scene.transform.Scale(markScale, markScale, 0, 0));
         for (javafx.scene.Node n : pinLayer.getChildren()) {
             boolean label = "rotulo".equals(n.getUserData());
             double own = n.getProperties().get("pin") instanceof com.vttcaseiro.model.MapPin p ? p.getScale() : 1;
@@ -4156,7 +4255,7 @@ public class MapView extends Pane {
     }
 
     private boolean noToolActive() {
-        return wallTool == null && drawTool == null && !measuring && !templating && fogTool == null && !pinTool;
+        return wallTool == null && drawTool == null && !measuring && !templating && fogTool == null && !pinTool && !markTool;
     }
 
     /** "Seguir outro token..." ou "Parar de seguir Fulano". */
@@ -4274,6 +4373,12 @@ public class MapView extends Pane {
         if (pinTool && e.getButton() == MouseButton.PRIMARY) {
             Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
             if (pinHandler != null) pinHandler.create(p.getX(), p.getY());
+            e.consume();
+            return;
+        }
+        if (markTool && e.getButton() == MouseButton.PRIMARY) {
+            Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
+            if (markHandler != null) markHandler.create(p.getX(), p.getY());
             e.consume();
             return;
         }

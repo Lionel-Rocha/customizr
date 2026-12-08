@@ -103,6 +103,9 @@ public class Main extends Application {
     final UpdateUi updateUi = new UpdateUi(this);
     final SheetTemplates templatesUi = new SheetTemplates(this);
     final JournalAndNotes journalUi = new JournalAndNotes(this);
+    final GmReminders reminders = new GmReminders(this);
+    final ListFolders characterFolders = new ListFolders(this, "pastas-fichas.json", this::refreshCharacterList);
+    final ListFolders mobFolders = new ListFolders(this, "pastas-monstros.json", this::refreshMobList);
     final AzgaarWorlds azgaarUi = new AzgaarWorlds(this);
     final SoundTools soundUi = new SoundTools(this);
     final QuickNpc quickNpc = new QuickNpc(this);
@@ -474,6 +477,7 @@ public class Main extends Application {
         this.handoutStore = new com.vttcaseiro.library.HandoutStore(mesa.getRoot());
         this.trash = new com.vttcaseiro.library.TableTrash(mesa.getRoot());
         this.tokenNotes = new com.vttcaseiro.library.TokenNotes(mesa.getRoot());
+        reminders.useMesa(mesa.getRoot());
         com.vttcaseiro.view.TokenNode.setGmNotes(id -> networkService.isGm() && tokenNotes != null ? tokenNotes.get(id) : null);
         templatesUi.templateStore = new com.vttcaseiro.library.TemplateStore(mesa.getRoot());
         this.tableStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "tabelas.json",
@@ -3892,6 +3896,16 @@ public class Main extends Application {
             }
         });
         mapView.setObjectEditing(objectEditMode && networkService.isGm());
+        mapView.setMarkHandler(new MapView.MarkHandler() {
+            @Override public List<com.vttcaseiro.library.PrivateMarks.Mark> marks() { return privateMarks().get(marksKey()); }
+            @Override public void create(double x, double y) { editPrivateMark(new com.vttcaseiro.library.PrivateMarks.Mark(x, y, ""), true); }
+            @Override public void open(com.vttcaseiro.library.PrivateMarks.Mark mark) { editPrivateMark(mark, false); }
+            @Override public void moved(com.vttcaseiro.library.PrivateMarks.Mark mark, double x, double y) {
+                mark.setPosition(x, y);
+                privateMarks().put(marksKey(), mark);
+                mapView.redrawMarks();
+            }
+        });
         mapView.setPinHandler(new MapView.PinHandler() {
             @Override public void create(double x, double y) { onCreatePin(x, y); }
             @Override public void open(com.vttcaseiro.model.MapPin pin) { showPinCard(pin); }
@@ -4243,6 +4257,10 @@ public class Main extends Application {
         sceneService.addListener(new SceneService.SceneChangeListener() {
             @Override public void onWallsChanged() { syncVisionBoxes.run(); }
         });
+        ToggleButton markBtn = new ToggleButton("Minha marca", com.vttcaseiro.view.Icons.icon("pin", 14));
+        markBtn.getStyleClass().add("tool-button");
+        tip(markBtn, "Clique no mapa pra deixar uma marca só sua (ex.: \"baú que não abrimos\"). Fica neste computador, "
+                + "ninguém mais vê. Clique na marca pra editar ou tirar; arraste pra mover.");
         ToggleButton pinBtn = new ToggleButton("Colocar pin", com.vttcaseiro.view.Icons.icon("pin", 14));
         pinBtn.getStyleClass().add("tool-button");
         tip(pinBtn, "Clique no mapa pra criar um pin (cidade, loja, perigo...). Pin pode abrir outra cena.");
@@ -4254,10 +4272,11 @@ public class Main extends Application {
                     : wallEraseBtn.isSelected() ? MapView.TOOL_WALL_ERASE
                     : zoneBtn.isSelected() ? MapView.TOOL_ZONE : null);
             mapView.setPinTool(pinBtn.isSelected());
+            mapView.setMarkTool(markBtn.isSelected());
         };
         // Todas as ferramentas de arrastar no mapa vazio sao exclusivas entre si.
         List<ToggleButton> allTools = List.of(measureBtn, templateBtn, fogRevealBtn, fogCoverBtn,
-                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, soundBtn, wallEraseBtn, zoneBtn, pinBtn);
+                penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn, wallBtn, doorBtn, windowBtn, veilBtn, lightBtn, soundBtn, wallEraseBtn, zoneBtn, pinBtn, markBtn);
         for (ToggleButton t : allTools) {
             t.addEventHandler(javafx.event.ActionEvent.ACTION, e -> {
                 if (t.isSelected()) for (ToggleButton o : allTools) if (o != t) o.setSelected(false);
@@ -4373,7 +4392,7 @@ public class Main extends Application {
         // Linha de cima: categorias. So a categoria aberta mostra os botoes dela (embaixo),
         // assim o mapa fica livre e cada coisa tem um lugar facil de achar.
         HBox tokenBox = toolGroup(addTokenBtn, addTokenFromGalleryBtn, npcBtn);
-        HBox measureBox = toolGroup(measureBtn, templateShapeCombo, templateBtn, clearTemplateBtn, effectImageBtn);
+        HBox measureBox = toolGroup(measureBtn, templateShapeCombo, templateBtn, clearTemplateBtn, effectImageBtn, markBtn);
         HBox drawBox = toolGroup(penBtn, rectBtn, circleBtn, arrowBtn, textBtn, eraserBtn, colorPicker, clearDrawBtn);
         drawLabel.setVisible(false);
         drawLabel.setManaged(false);
@@ -4453,7 +4472,7 @@ public class Main extends Application {
         refreshToolKeyTips.run();
         // Atalho de teclado (1-9) liga uma ferramenta: abre a categoria dela tambem.
         java.util.Map<ToggleButton, Integer> catOf = new java.util.HashMap<>();
-        for (ToggleButton t : List.of(measureBtn, templateBtn)) catOf.put(t, 1);
+        for (ToggleButton t : List.of(measureBtn, templateBtn, markBtn)) catOf.put(t, 1);
         for (ToggleButton t : List.of(penBtn, textBtn, eraserBtn, rectBtn, circleBtn, arrowBtn)) catOf.put(t, 2);
         catOf.put(pinBtn, 3);
         for (ToggleButton t : List.of(fogRevealBtn, fogCoverBtn)) catOf.put(t, 5);
@@ -5131,7 +5150,7 @@ public class Main extends Application {
         moreChar.setTooltip(new Tooltip("Exportar, salvar agora, modelos de ficha"));
         importCharButton.setText("Importar ficha (PDF ou JSON)...");
         box.getChildren().addAll(sectionHeader("Fichas desta mesa", iconize(newCharButton), iconize(guidedButton), iconize(importCharButton),
-                iconize(moreChar)), characterListView);
+                iconize(moreChar)), characterFolders.bar(), characterListView);
 
         // Tudo que e de preparar a campanha (importar, conteudo pronto, buscar no compendio) fica numa janela propria.
         VBox compendium = new VBox(8);
@@ -5241,7 +5260,7 @@ public class Main extends Application {
                 + "nasce com PV médio e bônus de iniciativa; o PV fica escondido dos jogadores.");
         mobHint.getStyleClass().add("label-muted");
         mobHint.setWrapText(true);
-        box.getChildren().addAll(mobListView, mobHint, divider());
+        box.getChildren().addAll(mobFolders.bar(), mobListView, mobHint, divider());
 
         compendium.getChildren().add(sectionLabel("Buscar e anexar na ficha aberta"));
         TextField compendiumSearchField = new TextField();
@@ -7136,7 +7155,10 @@ public class Main extends Application {
         gmScreenButton.setTooltip(new Tooltip("O grupo todo de uma vez: PV, CA, Percepção/Intuição/Investigação passivas, "
                 + "CD de magia, idiomas e condições"));
         gmScreenButton.setOnAction(e -> showGmScreen());
-        box.getChildren().add(buttonGrid(groupSaveButton, shortRestButton, longRestButton, calcButton, gmScreenButton));
+        Button remindersButton = new Button("Lembretes...", com.vttcaseiro.view.Icons.icon("timer", 14));
+        remindersButton.setTooltip(new Tooltip("Lembretes só seus: \"na rodada 3 chegam reforços\" ou \"daqui a 40 min, pausa\"."));
+        remindersButton.setOnAction(e -> reminders.show());
+        box.getChildren().add(buttonGrid(groupSaveButton, shortRestButton, longRestButton, calcButton, gmScreenButton, remindersButton));
         initiative.gmCombatCard = groupSaveButton;
         CheckBox groupBox = new CheckBox("Agrupar monstros iguais");
         groupBox.setTooltip(new Tooltip("Monstros da mesma ficha (4 Goblins) rolam uma iniciativa só, aparecem numa linha "
@@ -7351,7 +7373,7 @@ public class Main extends Application {
         chatInput.getStyleClass().add("chat-input");
         chatInput.setPromptText("Mensagem ou /r 2d6+3   (/ajuda)");
         chatInput.setTooltip(new Tooltip("/r 2d6+3  rola\n/gr 1d20  rolagem escondida (so voce e o mestre)\n"
-                + "/w Nome mensagem  sussurro\n/ajuda  todos os comandos"));
+                + "/w Nome mensagem  sussurro\n/ajuda  todos os comandos\n↑ / ↓  volta o que você já mandou"));
         Button sendButton = new Button("Enviar");
         sendButton.getStyleClass().add("button-primary");
         sendButton.setMinWidth(Region.USE_PREF_SIZE);
@@ -7359,6 +7381,7 @@ public class Main extends Application {
             String typed = chatInput.getText();
             if (typed == null || typed.isBlank()) return;
             if (replyingTo != null && networkService.isConnected()) networkService.setNextReply(replyingTo.chatId());
+            chatHistory.add(typed);
             onChatInput(typed);
             networkService.setNextReply(null);
             clearReply();
@@ -7427,8 +7450,17 @@ public class Main extends Application {
             } else if (e.isShortcutDown() && e.getCode() == javafx.scene.input.KeyCode.F) {
                 showChatSearch();
                 e.consume();
+            } else if (e.getCode() == javafx.scene.input.KeyCode.UP || e.getCode() == javafx.scene.input.KeyCode.DOWN) {
+                // seta pra cima: volta o que voce ja mandou (rolagens, comandos); pra baixo: avanca ate o rascunho
+                String t = e.getCode() == javafx.scene.input.KeyCode.UP ? chatHistory.up(chatInput.getText()) : chatHistory.down();
+                if (t != null) {
+                    chatInput.setText(t);
+                    chatInput.positionCaret(t.length());
+                }
+                e.consume();
             }
         });
+        chatInput.addEventHandler(javafx.scene.input.KeyEvent.KEY_TYPED, e -> chatHistory.reset());
         // barras em cima e embaixo da lista: fixadas, mensagens novas e "respondendo a"
         chatPinBar = new VBox(3);
         chatPinBar.getStyleClass().add("chat-pin-bar");
@@ -7534,6 +7566,7 @@ public class Main extends Application {
 
     private com.vttcaseiro.library.ChatLogStore chatLogStore;
     private TextField chatInputField;
+    private final InputHistory chatHistory = new InputHistory();
     /** Mensagem que a proxima que eu mandar vai responder (null = nenhuma). */
     private LogEntry replyingTo;
     /** Primeira mensagem que chegou enquanto eu estava fora da janela (a linha "mensagens novas"). */
@@ -7888,6 +7921,50 @@ public class Main extends Application {
     private com.vttcaseiro.library.StickerStore gifs;
 
     /** Pasta das figurinhas deste computador (fora da mesa: valem em todas). */
+    private com.vttcaseiro.library.PrivateMarks privateMarks;
+
+    com.vttcaseiro.library.PrivateMarks privateMarks() {
+        if (privateMarks == null) privateMarks = new com.vttcaseiro.library.PrivateMarks(stickerHome().resolve("minhas-marcas.json"));
+        return privateMarks;
+    }
+
+    /** De que mapa sao as marcas: mesa (a minha pasta, ou o endereco da mesa de outra pessoa) + nome da cena. */
+    String marksKey() {
+        String table = visiting && networkService.isConnected()
+                ? "online:" + networkService.connectedHost() + ":" + networkService.connectedPort()
+                : "mesa:" + (mesaRepository == null ? "" : mesaRepository.getRoot().toAbsolutePath().normalize());
+        // o nome guardado na propria cena (troca junto com ela, antes de o mapa redesenhar)
+        return table + "|" + sceneService.getScene().getName();
+    }
+
+    /** Marca particular: escrever o texto (nova) ou editar/tirar. */
+    void editPrivateMark(com.vttcaseiro.library.PrivateMarks.Mark mark, boolean fresh) {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle(fresh ? "Minha marca" : "Editar minha marca");
+        TextField text = new TextField(mark.getText());
+        text.setPromptText("Ex.: baú que não abrimos; porta trancada; o velho mentiu aqui");
+        text.getStyleClass().add(I18n.SKIP);
+        text.setPrefColumnCount(30);
+        Label hint = new Label("Só você vê: fica neste computador, não vai pros outros.");
+        hint.getStyleClass().add("label-muted");
+        javafx.scene.control.ButtonType remove = new javafx.scene.control.ButtonType("Tirar a marca",
+                javafx.scene.control.ButtonBar.ButtonData.LEFT);
+        dialog.getDialogPane().setContent(new VBox(8, text, hint));
+        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        if (!fresh) dialog.getDialogPane().getButtonTypes().add(remove);
+        Platform.runLater(text::requestFocus);
+        dialog.showAndWait().ifPresent(b -> {
+            if (b == remove) {
+                privateMarks().remove(marksKey(), mark.getId());
+            } else if (b == javafx.scene.control.ButtonType.OK) {
+                mark.setText(text.getText());
+                privateMarks().put(marksKey(), mark);
+            }
+            mapView.redrawMarks();
+        });
+    }
+
     static java.nio.file.Path stickerHome() {
         return java.nio.file.Path.of(System.getProperty("user.home"), ".vttcaseiro");
     }
@@ -9952,12 +10029,12 @@ public class Main extends Application {
 
     void refreshCharacterList() {
         searchNames.keySet().removeIf(k -> k.startsWith("F:")); // renomeou/salvou: le os nomes de novo
-        characterListView.getItems().setAll(characterService.list());
+        characterListView.getItems().setAll(characterFolders.filter(characterService.list()));
     }
 
     void refreshMobList() {
         searchNames.keySet().removeIf(k -> k.startsWith("M:"));
-        mobListView.getItems().setAll(mobService.list());
+        mobListView.getItems().setAll(mobFolders.filter(mobService.list()));
     }
 
     void onOpenMobFromMesa(String name) {

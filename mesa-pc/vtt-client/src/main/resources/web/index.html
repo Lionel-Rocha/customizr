@@ -2239,8 +2239,16 @@ for (const sides of [4, 6, 8, 10, 12, 20, 100]) {
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () =>
   send({ type: 'roll', expression: '1d20', rollMode: b.dataset.mode, modifier: 0, hidden: $('hiddenRolls').checked || undefined }));
+// seta pra cima no chat volta o que voce ja mandou (rolagens, comandos); pra baixo avanca ate o rascunho
+const CHAT_HIST = { lines: [], pos: 0, draft: '' };
+function chatHistAdd(t) {
+  if (CHAT_HIST.lines[CHAT_HIST.lines.length - 1] !== t) CHAT_HIST.lines.push(t);
+  if (CHAT_HIST.lines.length > 50) CHAT_HIST.lines.shift();
+  CHAT_HIST.pos = CHAT_HIST.lines.length; CHAT_HIST.draft = '';
+}
 function sendChat() {
   const input = $('chatInput'), text = input.value.trim(); if (!text) return; input.value = '';
+  chatHistAdd(text);
   runChatLine(text);
 }
 function loadMacros() { try { return JSON.parse(localStorage.getItem('vtt.macros') || '[]'); } catch (e) { return []; } }
@@ -2292,7 +2300,19 @@ function runChatLine(text) {
 }
 $('send').onclick = sendChat;
 $('replyBar').querySelector('button').onclick = () => setReply(null);
-$('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+$('chatInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { sendChat(); return; }
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  const H = CHAT_HIST, input = $('chatInput');
+  let t = null;
+  if (e.key === 'ArrowUp' && H.pos > 0) { if (H.pos === H.lines.length) H.draft = input.value; t = H.lines[--H.pos]; }
+  else if (e.key === 'ArrowDown' && H.pos < H.lines.length) { H.pos++; t = H.pos === H.lines.length ? H.draft : H.lines[H.pos]; }
+  if (t == null) return;
+  e.preventDefault();
+  input.value = t;
+  input.setSelectionRange(t.length, t.length);
+});
+$('chatInput').addEventListener('input', () => { CHAT_HIST.pos = CHAT_HIST.lines.length; CHAT_HIST.draft = ''; });
 
 // =====================================================================
 // Abas

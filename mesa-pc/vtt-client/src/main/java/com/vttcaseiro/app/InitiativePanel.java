@@ -325,6 +325,7 @@ final class InitiativePanel {
     void refreshInitiativeList() {
         refreshTurnQueue();
         ui.checkMyTurnAlert();
+        ui.reminders.check();
         if (ui.initiativeListView == null) {
             return; // ainda construindo a aba na primeira chamada
         }

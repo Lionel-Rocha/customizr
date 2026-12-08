@@ -237,7 +237,7 @@ final class SheetFiles {
         });
         javafx.scene.control.MenuItem history = new javafx.scene.control.MenuItem("Versões anteriores...");
         history.setOnAction(e -> onSheetHistory(name));
-        m.getItems().addAll(open, ren, dup, vaultItem, history);
+        m.getItems().addAll(open, ren, dup, ui.characterFolders.moveMenu(name), vaultItem, history);
         if (ui.networkService.isGm() || !ui.networkService.isConnected()) {
             boolean hidden = false;
             try {
@@ -334,6 +334,7 @@ final class SheetFiles {
         askNewName("Renomear ficha", current).ifPresent(n -> {
             try {
                 CharacterSheet sheet = ui.characterService.rename(name, n, view != null ? view.getSheet() : null);
+                ui.characterFolders.renamed(name, com.vttcaseiro.repository.MesaRepository.fileNameOf(sheet.getName()));
                 if (view != null) view.reload(sheet);
                 ui.refreshCharacterList();
                 ui.networkService.sendCharacterSync(sheet);
@@ -430,6 +431,7 @@ final class SheetFiles {
                 view.close();
             }
             ui.characterService.delete(name);
+            ui.characterFolders.deleted(name);
             if (ui.lastOpenedCharacter != null
                     && name.equals(com.vttcaseiro.repository.MesaRepository.fileNameOf(ui.lastOpenedCharacter.getName()))) {
                 ui.lastOpenedCharacter = null;
@@ -579,7 +581,7 @@ final class SheetFiles {
         img.setOnAction(e -> onMonsterImage(name));
         javafx.scene.control.MenuItem allImg = new javafx.scene.control.MenuItem("Imagens do 5etools pra todos sem imagem...");
         allImg.setOnAction(e -> onAllMonsterImages());
-        m.getItems().addAll(open, edit, dup, ren, place, new javafx.scene.control.SeparatorMenuItem(), img, allImg,
+        m.getItems().addAll(open, edit, dup, ren, ui.mobFolders.moveMenu(name), place, new javafx.scene.control.SeparatorMenuItem(), img, allImg,
                 new javafx.scene.control.SeparatorMenuItem());
         boolean hidden = false;
         try {
@@ -677,6 +679,7 @@ final class SheetFiles {
         askNewName("Renomear monstro", current).ifPresent(n -> {
             try {
                 MobSheet mob = ui.mobService.rename(name, n);
+                ui.mobFolders.renamed(name, com.vttcaseiro.repository.MesaRepository.fileNameOf(mob.getName()));
                 ui.refreshMobList();
                 ui.logEntries.add(LogEntry.system("Monstro renomeado: " + current + " → " + mob.getName()));
             } catch (IllegalArgumentException | IOException ex) {
@@ -690,6 +693,7 @@ final class SheetFiles {
                 + "estão no mapa continuam.")) return;
         try {
             ui.mobService.delete(name);
+            ui.mobFolders.deleted(name);
             ui.refreshMobList();
             refreshMobCount();
             ui.logEntries.add(LogEntry.system("Monstro apagado: " + name));

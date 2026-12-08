@@ -24,7 +24,12 @@ public final class SceneFolders {
     private Map<String, String> sceneFolder = new LinkedHashMap<>();
 
     public static SceneFolders load(Path mesaRoot) {
-        Path f = mesaRoot.resolve(FILE);
+        return load(mesaRoot, FILE);
+    }
+
+    /** As mesmas pastas, noutro arquivo (ex.: {@code pastas-fichas.json} pra lista de fichas). */
+    public static SceneFolders load(Path mesaRoot, String file) {
+        Path f = mesaRoot.resolve(file);
         try {
             if (Files.exists(f)) {
                 SceneFolders s = GSON.fromJson(Files.readString(f), SceneFolders.class);
@@ -43,7 +48,16 @@ public final class SceneFolders {
     }
 
     public void save(Path mesaRoot) throws IOException {
-        AtomicFiles.writeString(mesaRoot.resolve(FILE), GSON.toJson(this));
+        save(mesaRoot, FILE);
+    }
+
+    public void save(Path mesaRoot, String file) throws IOException {
+        AtomicFiles.writeString(mesaRoot.resolve(file), GSON.toJson(this));
+    }
+
+    /** Tirou a coisa da lista (apagou): esquece a pasta dela. */
+    public void forget(String item) {
+        sceneFolder.remove(item);
     }
 
     private static boolean validName(String name) {
