@@ -373,7 +373,7 @@ public class Main extends Application {
 
     /** Entrar na mesa de outra pessoa direto da tela inicial: abre a pasta local dessa mesa e conecta. */
     private boolean onJoinOnline(MesaRepository mesa, MesaSelectorView.JoinRequest req) {
-        if (!onMesaChosen(mesa)) return false;
+        if (!openMesa(mesa)) return false;
         // da proxima vez e so clicar nela na tela inicial; so guarda se conectar (endereco/senha errada nao vira cartao)
         java.nio.file.Path root = mesa.getRoot();
         afterConnect = () -> com.vttcaseiro.view.SavedJoins.save(root, req);
@@ -383,8 +383,27 @@ public class Main extends Application {
         return true;
     }
 
-    /** Abre a mesa nesta janela; false se ela ja esta aberta em outra (nao abre: as duas gravariam uma por cima da outra). */
+    /** O mestre abriu a mesa dele: abre pros jogadores e ja entra na ponte (online direto, enquanto ele estiver nela). */
     private boolean onMesaChosen(MesaRepository mesa) {
+        if (!openMesa(mesa)) return false;
+        Platform.runLater(this::openForPlayersAlone);
+        return true;
+    }
+
+    /**
+     * Abrir a mesa ja deixa ela online pela ponte do programa (sem chave, sem configurar nada). Desliga em Rede >
+     * "Senhas, criptografia e ponte" > "Entrar na ponte sozinho ao abrir a mesa". Nao vale pra copia de mesa de outro
+     * mestre (.online) nem nos testes automaticos.
+     */
+    private void openForPlayersAlone() {
+        if (Boolean.getBoolean("vtt.semAbrirSozinho") || hostTableButton == null || mesaRepository == null) return;
+        if (inOnlineFolder() || networkService.isConnected() || networkService.getHostPort() > 0) return;
+        if (!RelaySettings.automatic() || RelaySettings.forHosting().isEmpty()) return;
+        hostTableButton.fire();
+    }
+
+    /** Abre a mesa nesta janela; false se ela ja esta aberta em outra (nao abre: as duas gravariam uma por cima da outra). */
+    private boolean openMesa(MesaRepository mesa) {
         java.nio.file.Path lockFolder = mesa.getRoot();
         if (!MesaLock.acquire(lockFolder)) {
             Alert a = new Alert(Alert.AlertType.WARNING, "A mesa \"" + lockFolder.getFileName() + "\" já está aberta em outra "
@@ -6483,7 +6502,7 @@ public class Main extends Application {
         relayField.setPromptText("endereço da ponte, ex.: meuservidor.com");
         PasswordField relayKeyField = new PasswordField();
         relayKeyField.setText(RelaySettings.key());
-        relayKeyField.setPromptText("Chave da ponte (só dos mestres)");
+        relayKeyField.setPromptText("Chave da ponte (só pro servidor 24h; pra jogar não precisa)");
         relayKeyField.setTooltip(new Tooltip("Quem cuida da ponte passa essa chave só pra quem vai mestrar. Os jogadores não "
                 + "precisam dela. Fica guardada só neste computador."));
         CheckBox relayAuto = new CheckBox("Entrar na ponte sozinho ao abrir a mesa");
@@ -6595,7 +6614,7 @@ public class Main extends Application {
             if (routerBox.isSelected() && networkService.getHostPort() > 0) openRouterPort(routerInfo);
             if (networkService.getHostPort() > 0 && networkService.getRelayCode() == null) {
                 saveRelay.run();
-                if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent() && !relayKeyField.getText().isBlank()) {
+                if (relayAuto.isSelected() && RelaySettings.forHosting().isPresent()) {
                     network.onOpenRelay(RelaySettings.forHosting().get().toString(), relayKeyField.getText(), true, relayInfo, copyInvite);
                 }
             }

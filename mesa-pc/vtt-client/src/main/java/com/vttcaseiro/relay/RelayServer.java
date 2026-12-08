@@ -47,6 +47,8 @@ public final class RelayServer implements Closeable {
 
     public static final int DEFAULT_PORT = 55070;
     static final int MAX_MESAS = 300;
+    /** Ponte aberta: quantas mesas sem a chave dos mestres cabem ao mesmo tempo (o resto fica pra quem tem a chave). */
+    static final int MAX_OPEN_MESAS = 40;
     static final int MAX_PENDING_PER_MESA = 64;
     static final int MAX_TUNNELS_PER_MESA = 200;
     static final int HANDSHAKE_TIMEOUT_MS = 10_000;
@@ -72,8 +74,14 @@ public final class RelayServer implements Closeable {
      * @param hostKey           chave dos mestres (vazia = qualquer um abre mesa: so pra teste ou rede fechada)
      * @param monthlyLimitBytes limite de dados por mes (entrada + saida; 0 = sem limite)
      * @param usageFile         onde guarda o uso do mes (null = so na memoria)
+     * @param openHosting       com chave: quem nao tem a chave tambem abre mesa ao vivo (enquanto o mestre estiver
+     *                          nela; ate {@link #MAX_OPEN_MESAS}); a chave fica pro que precisa dela (servidor 24h)
      */
-    public record Options(String hostKey, long monthlyLimitBytes, java.nio.file.Path usageFile) {
+    public record Options(String hostKey, long monthlyLimitBytes, java.nio.file.Path usageFile, boolean openHosting) {
+        public Options(String hostKey, long monthlyLimitBytes, java.nio.file.Path usageFile) {
+            this(hostKey, monthlyLimitBytes, usageFile, false);
+        }
+
         public Options {
             hostKey = hostKey == null ? "" : hostKey.strip();
             if (!hostKey.isEmpty() && hostKey.length() < RelayKey.MIN_LENGTH) {
@@ -150,6 +158,8 @@ public final class RelayServer implements Closeable {
         final String code;
         final String secret;
         final boolean tls;
+        /** Abriu sem a chave (ponte aberta). */
+        boolean open;
         final Socket control;
         final OutputStream controlOut;
         final Map<String, Pending> pending = new ConcurrentHashMap<>();
@@ -369,6 +379,7 @@ public final class RelayServer implements Closeable {
             refuse(s, "BUSY " + BLOCKED);
             return;
         }
+        boolean open = false;
         if (proves) {
             String challenge = RelayKey.newChallenge();
             reply(s, "CHALLENGE " + challenge);
@@ -379,9 +390,13 @@ public final class RelayServer implements Closeable {
             }
             if (!options.hostKey().isEmpty() && !RelayKey.same(answer.substring(6),
                     RelayKey.prove(options.hostKey(), challenge, code, secret))) {
-                if (!answer.equals("PROOF -")) limits.wrongKey(ip); // sem chave nenhuma nao e chute
-                refuse(s, answer.equals("PROOF -") ? "ERR esta ponte pede a chave dos mestres" : "ERR a chave da ponte está errada");
-                return;
+                if (answer.equals("PROOF -") && options.openHosting()) {
+                    open = true; // ponte aberta: sem chave tambem abre, enquanto o mestre estiver la
+                } else {
+                    if (!answer.equals("PROOF -")) limits.wrongKey(ip); // sem chave nenhuma nao e chute
+                    refuse(s, answer.equals("PROOF -") ? "ERR esta ponte pede a chave dos mestres" : "ERR a chave da ponte está errada");
+                    return;
+                }
             }
         } else if (!options.hostKey().isEmpty()) {
             refuse(s, "ERR esta ponte pede a chave dos mestres. Atualize o Customizr");
@@ -392,6 +407,7 @@ public final class RelayServer implements Closeable {
             return;
         }
         Mesa m = new Mesa(code, secret, tls, s);
+        m.open = open;
         String refusal;
         synchronized (owners) { // conferir e registrar de uma vez: dois pedidos juntos nao pegam o mesmo codigo
             refusal = register(m);
@@ -427,6 +443,9 @@ public final class RelayServer implements Closeable {
                 : owner != null && now - owner.lastSeen() < RESERVED_MS && !RelayKey.same(owner.secret(), m.secret);
         if (taken) return "ERR esse código de mesa já está em uso por outro mestre";
         if (old == null && mesas.size() >= MAX_MESAS) return "BUSY a ponte está cheia";
+        if (m.open && (old == null || !old.open) && mesas.values().stream().filter(x -> x.open).count() >= MAX_OPEN_MESAS) {
+            return "BUSY a ponte está cheia";
+        }
         if (old != null) dropMesa(old); // o mesmo mestre reconectando
         mesas.put(m.code, m);
         owners.put(m.code, new Owner(m.secret, now));
@@ -707,8 +726,10 @@ public final class RelayServer implements Closeable {
         // numero errado nao pode virar "sem limite" sem ninguem perceber
         if (!Double.isFinite(gb) || gb < 0) throw new IllegalArgumentException("PONTE_LIMITE_GB inválido: " + limit);
         String dir = env.getOrDefault("STATE_DIRECTORY", "").split(":")[0];
+        String open = env.getOrDefault("PONTE_ABERTA", "").strip().toLowerCase(java.util.Locale.ROOT);
         return new Options(env.get("PONTE_CHAVE"), (long) (gb * 1_000_000_000L),
-                java.nio.file.Path.of(dir.isEmpty() ? "." : dir).resolve("uso-da-ponte.properties"));
+                java.nio.file.Path.of(dir.isEmpty() ? "." : dir).resolve("uso-da-ponte.properties"),
+                open.equals("1") || open.equals("sim") || open.equals("true"));
     }
 
     private static String gb(long bytes) {

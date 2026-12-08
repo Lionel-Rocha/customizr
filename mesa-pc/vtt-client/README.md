@@ -242,8 +242,13 @@ A mesa pode morar no servidor 24h (a ponte com as mesas dentro): os jogadores en
 do mestre desligado. Painel **Rede** > **"Levar esta mesa pra nuvem (24h)..."**. Como subir o servidor (Railway):
 `nuvem/LEIA-ME.md`.
 
-O servidor ja esta no ar no Railway (servico `mesa-24h`) e o endereco vem no programa. O mestre so precisa
-colar a chave (variavel `PONTE_CHAVE` do servico, no Railway) em Rede > "Senhas, criptografia e ponte".
+O servidor ja esta no ar no Railway (servico `mesa-24h`) e o endereco vem no programa.
+
+**Online direto, sem configurar nada:** o mestre abre a mesa dele e ela ja fica online pela ponte do Railway,
+enquanto ele estiver nela (sem chave; ate 40 mesas assim ao mesmo tempo). O convite aparece no painel Rede.
+Desliga em Rede > "Senhas, criptografia e ponte" > "Entrar na ponte sozinho ao abrir a mesa". Servidor com
+`PONTE_ABERTA=0` volta a pedir a chave pra tudo. So a mesa 24h (que fica la com o PC desligado) pede a chave
+(variavel `PONTE_CHAVE` do servico, colada em Rede > "Senhas, criptografia e ponte").
 
 ### Nova cena: imagem, geradores ou importar
 

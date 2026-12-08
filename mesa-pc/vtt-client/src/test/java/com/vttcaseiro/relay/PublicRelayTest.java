@@ -119,6 +119,51 @@ class PublicRelayTest {
     }
 
     @Test
+    void anOpenRelayLetsAMasterWithoutTheKeyPlayButNotStealACodeOrGuessTheKey() throws Exception {
+        RelayServer r = relay(new RelayServer.Options(KEY, 0, null, true));
+        r.start();
+        List<Socket> accepted = new CopyOnWriteArrayList<>();
+        // sem chave nenhuma: abre (a mesa fica online enquanto o mestre estiver nela)
+        assertTrue(link(r, "AAA-111", "", accepted).start(true));
+        waitFor(() -> r.mesaCount() == 1, "mesa aberta sem chave");
+        RelayHostLink.Joined player = RelayHostLink.joinTable("127.0.0.1", r.getPort(), "AAA-111");
+        open.add(player.socket());
+        // chave errada continua errada (nao vira "sem chave")
+        RelayHostLink.RefusedException wrong = assertThrows(RelayHostLink.RefusedException.class,
+                () -> link(r, "BBB-222", "outra-chave-qualquer-1234", accepted).start(true));
+        assertTrue(wrong.getMessage().contains("errada"), wrong.getMessage());
+        // o codigo de outro mestre nao muda de dono
+        RelayHostLink.RefusedException taken = assertThrows(RelayHostLink.RefusedException.class,
+                () -> link(r.getPort(), "AAA-111", "outroSegredoQualquer12345", "", false, accepted,
+                        new CopyOnWriteArrayList<>()).start(true));
+        assertTrue(taken.getMessage().contains("em uso"), taken.getMessage());
+        // com a chave tambem abre
+        assertTrue(link(r, "CCC-333", KEY, accepted).start(true));
+        waitFor(() -> r.mesaCount() == 2, "mesa com chave");
+    }
+
+    @Test
+    void anOpenRelayHasRoomOnlyForSomeTablesWithoutTheKey() throws Exception {
+        RelayServer r = relay(new RelayServer.Options(KEY, 0, null, true));
+        r.start();
+        List<Socket> accepted = new CopyOnWriteArrayList<>();
+        for (int i = 0; i < RelayServer.MAX_OPEN_MESAS; i++) {
+            assertTrue(link(r.getPort(), String.format("OPN-%03d", i), SECRET + i, "", false, accepted,
+                    new CopyOnWriteArrayList<>()).start(true));
+        }
+        waitFor(() -> r.mesaCount() == RelayServer.MAX_OPEN_MESAS, "mesas abertas");
+        IOException full = assertThrows(IOException.class, () -> link(r, "OPN-999", "", accepted).start(false));
+        assertTrue(full.getMessage().contains("cheia"), full.getMessage());
+        assertTrue(link(r, "KEY-001", KEY, accepted).start(true), "quem tem a chave ainda entra");
+    }
+
+    @Test
+    void theOpenRelayIsOffUnlessAsked() {
+        assertFalse(RelayServer.optionsFrom(Map.of("PONTE_CHAVE", KEY)).openHosting());
+        assertTrue(RelayServer.optionsFrom(Map.of("PONTE_CHAVE", KEY, "PONTE_ABERTA", "sim")).openHosting());
+    }
+
+    @Test
     void theKeyNeverTravelsAndAnOldProofIsWorthless() throws Exception {
         RelayServer r = relay(KEY);
         Socket first = raw(r, "CUSTOMIZR-HOST2 AAA-111 " + SECRET + " PLAIN");

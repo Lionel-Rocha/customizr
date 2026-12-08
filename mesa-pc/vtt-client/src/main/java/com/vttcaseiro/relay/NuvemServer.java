@@ -321,8 +321,10 @@ public final class NuvemServer implements Closeable {
         NuvemServer server;
         try {
             RelayServer.Options base = RelayServer.optionsFrom(env);
+            // ponte aberta por padrao: o mestre abre a mesa e ela ja fica online, sem chave (PONTE_ABERTA=0 desliga)
+            String open = env.getOrDefault("PONTE_ABERTA", "").strip().toLowerCase(java.util.Locale.ROOT);
             server = new NuvemServer(port, data, new RelayServer.Options(base.hostKey(), base.monthlyLimitBytes(),
-                    data.resolve("uso-da-ponte.properties")));
+                    data.resolve("uso-da-ponte.properties"), !java.util.List.of("0", "nao", "não", "false").contains(open)));
         } catch (IllegalArgumentException | IOException ex) {
             System.err.println("O servidor 24h não ligou: " + ex.getMessage());
             System.exit(2);
