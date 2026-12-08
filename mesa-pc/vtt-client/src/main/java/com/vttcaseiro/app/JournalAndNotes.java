@@ -58,7 +58,7 @@ final class JournalAndNotes {
                 }
                 boolean gm = ui.networkService.isGm();
                 String to = h.getRecipients().isEmpty() ? "" : "  \u2192 " + String.join(", ", h.getRecipients());
-                setText(gm ? (h.isRevealed() ? "\u25CF  " : "\u25CB  ") + h.getTitle() + to : h.getTitle());
+                setText((gm ? (h.isRevealed() ? "\u25CF  " : "\u25CB  ") + h.getTitle() + to : h.getTitle()) + tagSuffix(h));
                 setStyle(gm && h.isRevealed() ? "-fx-text-fill: -c-accent-text;" : "");
                 setTooltip(new Tooltip(gm ? (h.isRevealed() ? (h.getRecipients().isEmpty() ? "Revelada: todos os jogadores veem"
                         : "Revelada só pra " + String.join(", ", h.getRecipients())) : "Só você vê")
@@ -110,6 +110,7 @@ final class JournalAndNotes {
                 refreshJournal();
             });
         });
+        journalFilter = filterField(this::refreshJournal);
         HBox gmButtons = new HBox(4, ui.iconize(add), ui.iconize(sendImage), ui.iconize(edit), ui.iconize(reveal), ui.iconize(show), ui.iconize(remove));
         gmButtons.setAlignment(Pos.CENTER_RIGHT);
         Label hint = new Label();
@@ -133,7 +134,7 @@ final class JournalAndNotes {
             }
         }));
         byRole.run();
-        box.getChildren().addAll(ui.sectionHeader("Diário da mesa", gmButtons), ui.journalList, ui.journalViewer, hint,
+        box.getChildren().addAll(ui.sectionHeader("Diário da mesa", gmButtons), journalFilter, ui.journalList, ui.journalViewer, hint,
                 buildPlayerNotesSection(), ui.gmTools.buildTablesSection(), ui.gmTools.buildDecksSection());
         return new Tab("Diário", ui.wrapInScroll(box));
     }
@@ -154,14 +155,14 @@ final class JournalAndNotes {
                     return;
                 }
                 boolean shared = ui.groupNotes.containsKey(h.getId());
-                setText(shared ? (h.getAuthor() == null ? "?" : h.getAuthor()) + ": " + h.getTitle() : "(só eu) " + h.getTitle());
+                setText((shared ? (h.getAuthor() == null ? "?" : h.getAuthor()) + ": " + h.getTitle() : "(só eu) " + h.getTitle())
+                        + tagSuffix(h));
                 setTooltip(new Tooltip(shared ? "Compartilhada com o grupo" : "Só você vê (fica neste computador)"));
             }
         });
-        ui.playerNoteViewer = new Label();
-        ui.playerNoteViewer.setWrapText(true);
-        ui.playerNotesList.getSelectionModel().selectedItemProperty().addListener((o, a, h) ->
-                ui.playerNoteViewer.setText(h == null ? "" : h.getText()));
+        ui.playerNoteViewer = new VBox(6);
+        ui.playerNotesList.getSelectionModel().selectedItemProperty().addListener((o, a, h) -> showPlayerNote(h));
+        playerNotesFilter = filterField(this::refreshPlayerNotes);
         Button add = new Button("Nova anotação", com.vttcaseiro.view.Icons.icon("add", 14));
         add.setOnAction(e -> editPlayerNote(null));
         Button edit = new Button("Editar a escolhida", com.vttcaseiro.view.Icons.icon("edit", 14));
@@ -203,7 +204,7 @@ final class JournalAndNotes {
         }));
         refreshPlayerNotes();
         VBox box = new VBox(8, ui.sectionHeader("Anotações dos jogadores", ui.iconize(add), ui.iconize(edit), ui.iconize(remove)),
-                ui.playerNotesList, ui.playerNoteViewer, hint);
+                playerNotesFilter, ui.playerNotesList, ui.playerNoteViewer, hint);
         box.getStyleClass().add("panel-section");
         return box;
     }
@@ -219,24 +220,30 @@ final class JournalAndNotes {
                 : ui.playerNotesList.getSelectionModel().getSelectedItem().getId();
         List<com.vttcaseiro.model.Handout> all = new ArrayList<>(ui.myNotesStore == null ? List.of() : ui.myNotesStore.load());
         all.addAll(ui.groupNotes.values());
-        ui.playerNoteItems.setAll(all);
+        allPlayerNotes = all;
+        String f = playerNotesFilter == null ? "" : playerNotesFilter.getText();
+        ui.playerNoteItems.setAll(all.stream().filter(h -> com.vttcaseiro.model.JournalLinks.matches(h, f)).toList());
         ui.playerNotesList.refresh();
         for (com.vttcaseiro.model.Handout h : ui.playerNoteItems) {
             if (h.getId().equals(selected)) {
                 ui.playerNotesList.getSelectionModel().select(h);
-                ui.playerNoteViewer.setText(h.getText());
+                showPlayerNote(h);
                 return;
             }
         }
-        ui.playerNoteViewer.setText("");
+        showPlayerNote(null);
     }
 
     void editPlayerNote(com.vttcaseiro.model.Handout existing) {
+        editPlayerNote(existing, null);
+    }
+
+    void editPlayerNote(com.vttcaseiro.model.Handout existing, String presetTitle) {
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle(existing == null ? "Nova anotação" : "Editar anotação");
         dialog.setHeaderText(null);
         dialog.initOwner(ui.stage);
-        TextField title = new TextField(existing == null ? "" : existing.getTitle());
+        TextField title = new TextField(existing == null ? (presetTitle == null ? "" : presetTitle) : existing.getTitle());
         title.setPromptText("Pistas sobre o culto");
         javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(existing == null ? "" : existing.getText());
         text.setWrapText(true);
@@ -246,21 +253,29 @@ final class JournalAndNotes {
         share.setSelected(wasShared);
         share.setDisable(!ui.networkService.isConnected() && !wasShared);
         if (!ui.networkService.isConnected()) share.setTooltip(new Tooltip("Conecte numa mesa pra compartilhar."));
-        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text, share);
-        content.setPrefWidth(440);
+        TextField tags = new TextField(existing == null ? "" : String.join(", ", existing.getTags()));
+        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text, linkHint(),
+                tagsAndTemplates(existing == null, text, tags), share);
+        content.setPrefWidth(460);
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
         dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
             if (title.getText().isBlank() && text.getText().isBlank()) return;
-            savePlayerNote(existing, title.getText(), text.getText(), share.isSelected());
+            savePlayerNote(existing, title.getText(), text.getText(), share.isSelected(),
+                    com.vttcaseiro.model.Handout.parseTags(tags.getText()));
         });
     }
 
     /** Guarda (so minha) ou manda pro grupo; mudar de um pro outro tira do lugar antigo. */
     void savePlayerNote(com.vttcaseiro.model.Handout existing, String title, String text, boolean shared) {
+        savePlayerNote(existing, title, text, shared, existing == null ? List.of() : existing.getTags());
+    }
+
+    void savePlayerNote(com.vttcaseiro.model.Handout existing, String title, String text, boolean shared, List<String> tags) {
         com.vttcaseiro.model.Handout h = existing == null ? new com.vttcaseiro.model.Handout() : existing;
         h.setTitle(title);
         h.setText(text);
+        h.setTags(tags);
         boolean wasShared = existing != null && ui.groupNotes.containsKey(existing.getId());
         List<com.vttcaseiro.model.Handout> mine = ui.myNotesStore.load();
         if (shared && ui.networkService.isConnected()) {
@@ -311,8 +326,11 @@ final class JournalAndNotes {
         if (ui.journalList == null) return;
         String selected = ui.journalList.getSelectionModel().getSelectedItem() == null ? null
                 : ui.journalList.getSelectionModel().getSelectedItem().getId();
-        if (ui.networkService.isGm()) ui.journalItems.setAll(ui.handoutStore.load());
-        else ui.journalItems.setAll(ui.receivedHandouts.values());
+        List<com.vttcaseiro.model.Handout> all = ui.networkService.isGm() ? ui.handoutStore.load()
+                : new ArrayList<>(ui.receivedHandouts.values());
+        allJournal = all;
+        String f = journalFilter == null ? "" : journalFilter.getText();
+        ui.journalItems.setAll(all.stream().filter(h -> com.vttcaseiro.model.JournalLinks.matches(h, f)).toList());
         ui.journalList.refresh();
         for (com.vttcaseiro.model.Handout h : ui.journalItems) {
             if (h.getId().equals(selected)) {
@@ -353,9 +371,8 @@ final class JournalAndNotes {
         } else if (h.getImageAssetId() != null) {
             ui.journalViewer.getChildren().add(new Label("(imagem chegando... selecione de novo em instantes)"));
         }
-        Label text = new Label(h.getText());
-        text.setWrapText(true);
-        ui.journalViewer.getChildren().add(text);
+        ui.journalViewer.getChildren().add(renderText(h, 0, this::openLinked));
+        addTagsAndCitations(ui.journalViewer, h, this::openLinked);
     }
 
     /** Janela grande (pra imagem de mapa/carta e leitura confortavel). */
@@ -393,10 +410,8 @@ final class JournalAndNotes {
                 retry.play();
             }
         }
-        Label text = new Label(h.getText());
-        text.setWrapText(true);
-        text.setStyle("-fx-font-size: 14px;");
-        content.getChildren().add(text);
+        content.getChildren().add(renderText(h, 14, this::openHandoutWindow));
+        addTagsAndCitations(content, h, this::openHandoutWindow);
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         javafx.stage.Stage window = new javafx.stage.Stage();
@@ -508,7 +523,9 @@ final class JournalAndNotes {
         picks.disableProperty().bind(toSome.selectedProperty().not());
         CheckBox showNow = new CheckBox("Revelar e abrir agora na tela de quem recebe");
         showNow.setSelected(presetShow);
-        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text,
+        TextField tags = new TextField(existing == null ? "" : String.join(", ", existing.getTags()));
+        VBox content = new VBox(8, new Label("Título"), title, new Label("Texto"), text, linkHint(),
+                tagsAndTemplates(existing == null && presetAsset == null, text, tags),
                 new HBox(8, chooseImage, noImage, imageInfo), new Label("Pra quem"), new HBox(12, toAll, toSome), picks, showNow);
         content.setPrefWidth(460);
         dialog.getDialogPane().setContent(content);
@@ -521,6 +538,7 @@ final class JournalAndNotes {
                     : all.stream().filter(x -> x.getId().equals(existing.getId())).findFirst().orElse(existing);
             h.setTitle(title.getText());
             h.setText(text.getText());
+            h.setTags(com.vttcaseiro.model.Handout.parseTags(tags.getText()));
             h.setImageAssetId(assetId[0]);
             List<String> chosen = new ArrayList<>();
             if (toSome.isSelected()) for (CheckBox cb : pickBoxes) if (cb.isSelected()) chosen.add(cb.getText());
@@ -553,6 +571,294 @@ final class JournalAndNotes {
             break;
         }
         refreshJournal();
+    }
+
+    // ---------------- links [[Pagina]], quem cita, previa, etiquetas e modelos
+
+    private TextField journalFilter;
+    private TextField playerNotesFilter;
+    /** Tudo o que esta na lista (antes do filtro): o diario e as anotacoes dos jogadores. */
+    private List<com.vttcaseiro.model.Handout> allJournal = List.of();
+    private List<com.vttcaseiro.model.Handout> allPlayerNotes = List.of();
+
+    private TextField filterField(Runnable onChange) {
+        TextField f = new TextField();
+        f.setPromptText("Filtrar: palavra ou #etiqueta");
+        f.textProperty().addListener((o, a, b) -> onChange.run());
+        return f;
+    }
+
+    private static String tagSuffix(com.vttcaseiro.model.Handout h) {
+        if (h.getTags().isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("   ");
+        for (String t : h.getTags()) sb.append('#').append(t).append(' ');
+        return sb.toString().stripTrailing();
+    }
+
+    /** As paginas que eu posso ver: o diario (todo, pro mestre; o revelado, pro jogador) e as anotacoes. */
+    List<com.vttcaseiro.model.Handout> linkPool() {
+        List<com.vttcaseiro.model.Handout> pool = new ArrayList<>(ui.networkService.isGm() ? ui.handoutStore.load()
+                : new ArrayList<>(ui.receivedHandouts.values()));
+        if (ui.myNotesStore != null) pool.addAll(ui.myNotesStore.load());
+        pool.addAll(ui.groupNotes.values());
+        return pool;
+    }
+
+    private static Label linkHint() {
+        Label l = new Label("Dica: o título de outra anotação entre [[ ]] vira link pra ela.");
+        l.getStyleClass().add("label-muted");
+        return l;
+    }
+
+    /** Texto com os [[links]] clicaveis (previa ao passar o mouse). Link pra pagina que nao existe: clique cria. */
+    javafx.scene.Node renderText(com.vttcaseiro.model.Handout h, double fontSize,
+                                 java.util.function.Consumer<com.vttcaseiro.model.Handout> open) {
+        List<com.vttcaseiro.model.JournalLinks.Part> parts = com.vttcaseiro.model.JournalLinks.split(h.getText());
+        javafx.scene.text.TextFlow flow = new javafx.scene.text.TextFlow();
+        flow.getStyleClass().add(I18n.SKIP);
+        flow.setMinWidth(0);
+        flow.setPrefWidth(fontSize > 0 ? 760 : 330);
+        List<com.vttcaseiro.model.Handout> pool = parts.stream().anyMatch(com.vttcaseiro.model.JournalLinks.Part::isLink)
+                ? linkPool() : List.of();
+        String style = fontSize > 0 ? "-fx-font-size: " + fontSize + "px;" : "";
+        for (com.vttcaseiro.model.JournalLinks.Part p : parts) {
+            if (!p.isLink()) {
+                javafx.scene.text.Text t = new javafx.scene.text.Text(p.text());
+                t.getStyleClass().add("chat-flow-text");
+                t.setStyle(style);
+                flow.getChildren().add(t);
+                continue;
+            }
+            com.vttcaseiro.model.Handout target = com.vttcaseiro.model.JournalLinks.find(p.target(), pool);
+            javafx.scene.control.Hyperlink link = new javafx.scene.control.Hyperlink(p.text());
+            link.getStyleClass().add("journal-link");
+            link.setStyle(style);
+            if (target != null) {
+                link.setTooltip(previewTooltip(target));
+                link.setOnAction(e -> open.accept(target));
+            } else {
+                link.setStyle(style + "-fx-text-fill: -c-muted;");
+                link.setTooltip(new Tooltip("Ainda não tem anotação chamada \"" + p.target() + "\" (ou não foi revelada). "
+                        + "Clique pra criar."));
+                link.setOnAction(e -> createLinked(p.target()));
+            }
+            flow.getChildren().add(link);
+        }
+        return flow;
+    }
+
+    /** Previa: titulo, imagem pequena e o comeco do texto. */
+    private Tooltip previewTooltip(com.vttcaseiro.model.Handout h) {
+        Label title = new Label(h.getTitle());
+        title.setStyle("-fx-font-weight: bold;");
+        VBox box = new VBox(4, title);
+        javafx.scene.image.Image img = handoutImage(h);
+        if (img != null) {
+            javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(img);
+            view.setPreserveRatio(true);
+            view.setFitWidth(Math.min(180, img.getWidth()));
+            view.setFitHeight(Math.min(140, img.getHeight()));
+            box.getChildren().add(view);
+        }
+        String text = com.vttcaseiro.model.JournalLinks.preview(h, 240);
+        if (!text.isEmpty()) {
+            Label body = new Label(text);
+            body.setWrapText(true);
+            body.setMaxWidth(260);
+            box.getChildren().add(body);
+        }
+        if (!h.getTags().isEmpty()) {
+            Label tags = new Label(tagSuffix(h).strip());
+            tags.getStyleClass().add("label-muted");
+            box.getChildren().add(tags);
+        }
+        box.getStyleClass().add(I18n.SKIP);
+        Tooltip tip = new Tooltip();
+        tip.setGraphic(box);
+        tip.setShowDelay(javafx.util.Duration.millis(250));
+        tip.setShowDuration(javafx.util.Duration.seconds(20));
+        return tip;
+    }
+
+    /** Etiquetas (clique filtra) e "Citada em" (clique abre). */
+    private void addTagsAndCitations(javafx.scene.layout.Pane into, com.vttcaseiro.model.Handout h,
+                                     java.util.function.Consumer<com.vttcaseiro.model.Handout> open) {
+        if (!h.getTags().isEmpty()) {
+            javafx.scene.layout.FlowPane row = new javafx.scene.layout.FlowPane(4, 4);
+            for (String t : h.getTags()) {
+                Label chip = new Label("#" + t);
+                chip.getStyleClass().addAll("journal-tag", I18n.SKIP);
+                chip.setTooltip(new Tooltip("Mostrar só as anotações com esta etiqueta"));
+                chip.setOnMouseClicked(e -> filterByTag(t));
+                row.getChildren().add(chip);
+            }
+            into.getChildren().add(row);
+        }
+        List<com.vttcaseiro.model.Handout> cited = com.vttcaseiro.model.JournalLinks.citedBy(h, linkPool());
+        if (!cited.isEmpty()) {
+            javafx.scene.layout.FlowPane row = new javafx.scene.layout.FlowPane(4, 2);
+            Label label = new Label("Citada em:");
+            label.getStyleClass().add("label-muted");
+            row.getChildren().add(label);
+            for (com.vttcaseiro.model.Handout c : cited) {
+                javafx.scene.control.Hyperlink link = new javafx.scene.control.Hyperlink(c.getTitle());
+                link.getStyleClass().addAll("journal-link", I18n.SKIP);
+                link.setTooltip(previewTooltip(c));
+                link.setOnAction(e -> open.accept(c));
+                row.getChildren().add(link);
+            }
+            into.getChildren().add(row);
+        }
+    }
+
+    private void filterByTag(String tag) {
+        String f = "#" + tag.replace(' ', '-');
+        if (tag.contains(" ")) f = "#" + tag.split(" ")[0];
+        if (journalFilter != null) journalFilter.setText(f);
+        if (playerNotesFilter != null) playerNotesFilter.setText(f);
+    }
+
+    /** Abre a pagina do link onde ela mora: no diario, nas anotacoes ou numa janela. */
+    void openLinked(com.vttcaseiro.model.Handout target) {
+        if (selectIn(ui.journalList, journalFilter, allJournal, target, this::refreshJournal)) return;
+        if (selectIn(ui.playerNotesList, playerNotesFilter, allPlayerNotes, target, this::refreshPlayerNotes)) return;
+        openHandoutWindow(target);
+    }
+
+    private static boolean selectIn(ListView<com.vttcaseiro.model.Handout> list, TextField filter,
+                                    List<com.vttcaseiro.model.Handout> all, com.vttcaseiro.model.Handout target, Runnable refresh) {
+        if (list == null || all.stream().noneMatch(x -> x.getId().equals(target.getId()))) return false;
+        if (list.getItems().stream().noneMatch(x -> x.getId().equals(target.getId())) && filter != null) {
+            filter.clear();
+            refresh.run();
+        }
+        for (com.vttcaseiro.model.Handout x : list.getItems()) {
+            if (x.getId().equals(target.getId())) {
+                list.getSelectionModel().select(x);
+                list.scrollTo(x);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Link pra pagina que ainda nao existe: o mestre cria no diario; o jogador, nas anotacoes dele. */
+    private void createLinked(String title) {
+        if (ui.networkService.isGm()) editHandout(null, null, title, false);
+        else editPlayerNote(null, title);
+    }
+
+    private void showPlayerNote(com.vttcaseiro.model.Handout h) {
+        if (ui.playerNoteViewer == null) return;
+        ui.playerNoteViewer.getChildren().clear();
+        if (h == null) return;
+        ui.playerNoteViewer.getChildren().add(renderText(h, 0, this::openLinked));
+        addTagsAndCitations(ui.playerNoteViewer, h, this::openLinked);
+    }
+
+    private com.vttcaseiro.library.NoteTemplateStore templates() {
+        return new com.vttcaseiro.library.NoteTemplateStore(Main.stickerHome().resolve("modelos").resolve("anotacoes.json"));
+    }
+
+    /** Etiquetas (com as ja usadas pra clicar) e, em anotacao nova, os modelos. */
+    private VBox tagsAndTemplates(boolean isNew, javafx.scene.control.TextArea text, TextField tags) {
+        tags.setPromptText("pdm, lugar, pista");
+        tags.getStyleClass().add(I18n.SKIP);
+        javafx.scene.layout.FlowPane used = new javafx.scene.layout.FlowPane(4, 4);
+        for (String t : com.vttcaseiro.model.JournalLinks.allTags(linkPool())) {
+            Label chip = new Label("#" + t);
+            chip.getStyleClass().addAll("journal-tag", I18n.SKIP);
+            chip.setOnMouseClicked(e -> {
+                List<String> now = com.vttcaseiro.model.Handout.parseTags(tags.getText());
+                if (now.stream().noneMatch(x -> x.equalsIgnoreCase(t))) {
+                    now.add(t);
+                    tags.setText(String.join(", ", now));
+                }
+            });
+            used.getChildren().add(chip);
+        }
+        VBox box = new VBox(6, new Label("Etiquetas (separadas por vírgula)"), tags);
+        if (!used.getChildren().isEmpty()) box.getChildren().add(used);
+        ComboBox<com.vttcaseiro.library.NoteTemplateStore.Template> model = new ComboBox<>();
+        Runnable fill = () -> {
+            model.getItems().setAll(templates().all());
+        };
+        fill.run();
+        model.setPromptText("Começar de um modelo...");
+        model.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(com.vttcaseiro.library.NoteTemplateStore.Template t) {
+                return t == null ? "" : t.builtIn() ? I18n.tr(t.name()) : t.name() + " (meu)";
+            }
+
+            @Override
+            public com.vttcaseiro.library.NoteTemplateStore.Template fromString(String s) {
+                return null;
+            }
+        });
+        model.getStyleClass().add(I18n.SKIP);
+        Button delete = new Button("Apagar modelo");
+        delete.setDisable(true);
+        model.valueProperty().addListener((o, a, t) -> {
+            delete.setDisable(t == null || t.builtIn());
+            if (t == null) return;
+            if (!text.getText().isBlank() && !text.getText().equals(a == null ? "" : templateText(a))) {
+                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "Trocar o texto que já está escrito pelo do modelo?");
+                ask.setHeaderText(null);
+                ask.initOwner(ui.stage);
+                if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+            }
+            text.setText(templateText(t));
+            List<String> now = com.vttcaseiro.model.Handout.parseTags(tags.getText());
+            for (String tag : t.tags()) if (now.stream().noneMatch(x -> x.equalsIgnoreCase(tag))) now.add(tag);
+            tags.setText(String.join(", ", now));
+        });
+        delete.setOnAction(e -> {
+            var t = model.getValue();
+            if (t == null || t.builtIn()) return;
+            try {
+                templates().delete(t.name());
+                model.setValue(null);
+                fill.run();
+            } catch (IOException ex) {
+                ui.showError("Não deu pra apagar o modelo: " + ex.getMessage());
+            }
+        });
+        Button saveAs = new Button("Salvar como modelo...");
+        saveAs.setTooltip(new Tooltip("Guarda este texto e estas etiquetas como modelo (vale em todas as mesas deste computador)."));
+        saveAs.setOnAction(e -> {
+            javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog();
+            d.setTitle("Salvar como modelo");
+            d.setHeaderText("Nome do modelo");
+            d.initOwner(ui.stage);
+            d.showAndWait().map(String::strip).filter(n -> !n.isEmpty()).ifPresent(n -> {
+                try {
+                    templates().save(n, text.getText(), com.vttcaseiro.model.Handout.parseTags(tags.getText()));
+                    fill.run();
+                } catch (IOException ex) {
+                    ui.showError(ex.getMessage());
+                }
+            });
+        });
+        HBox row = new HBox(6, saveAs);
+        if (isNew) row.getChildren().add(0, model);
+        row.getChildren().add(delete);
+        delete.setVisible(isNew);
+        delete.setManaged(isNew);
+        row.setAlignment(Pos.CENTER_LEFT);
+        box.getChildren().add(row);
+        return box;
+    }
+
+    /** O texto do modelo (os prontos passam pela traducao do programa). */
+    private static String templateText(com.vttcaseiro.library.NoteTemplateStore.Template t) {
+        if (!t.builtIn()) return t.text();
+        StringBuilder sb = new StringBuilder();
+        for (String line : t.text().split("\n", -1)) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(line.isEmpty() ? "" : I18n.tr(line));
+        }
+        return sb.toString();
     }
 
     /** Dialogo da salvaguarda em grupo (CD, atributo, alvos, dano opcional). */

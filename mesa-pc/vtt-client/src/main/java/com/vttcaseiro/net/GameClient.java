@@ -221,6 +221,18 @@ public class GameClient {
         default void onChatReaction(String chatId, String player, String emoji) {
         }
 
+        /** Uma mensagem do chat mudou de texto (quem escreveu editou). */
+        default void onChatEdited(String chatId, String text) {
+        }
+
+        /** Uma mensagem do chat foi apagada. */
+        default void onChatDeleted(String chatId) {
+        }
+
+        /** As mensagens fixadas no topo do chat mudaram. */
+        default void onChatPins(java.util.List<NetMessage.ChatPin> pins) {
+        }
+
         /** Ficha de personagem (de qualquer jogador) chegou/mudou --
          * inclui o inventario individual dela, porque Inventory vive
          * dentro de CharacterSheet. */
@@ -721,8 +733,12 @@ public class GameClient {
             }
             case "kicked" -> kickedReason = msg.text == null ? "O mestre tirou você da mesa." : msg.text;
             case "chat_react" -> listener.onChatReaction(msg.chatId, msg.player, msg.text);
+            case "chat_edit" -> listener.onChatEdited(msg.chatId, msg.text);
+            case "chat_delete" -> listener.onChatDeleted(msg.chatId);
+            case "chat_pins" -> listener.onChatPins(msg.chatPins == null ? java.util.List.of() : msg.chatPins);
             case "chat" -> {
                 lastChatId = msg.chatId;
+                lastChat = msg;
                 lastChatSticker = Boolean.TRUE.equals(msg.sticker);
                 if (!joined && "servidor".equals(msg.player) && msg.text != null) refusal = msg.text;
                 if (msg.assetId != null) {
@@ -832,7 +848,31 @@ public class GameClient {
 
     /** Codifica agora (a tela pode mudar o objeto depois) e poe na fila: nao espera a rede. */
     void send(NetMessage message) {
+        if ("chat".equals(message.type)) {
+            String reply = nextReplyId;
+            nextReplyId = null;
+            if (reply != null && message.replyId == null) message.replyId = reply;
+        }
         if (running) outbox.offer(NetCodec.encode(message));
+    }
+
+    /** A proxima mensagem do chat que eu mandar responde esta (null = nenhuma). */
+    private volatile String nextReplyId;
+
+    public void setNextReply(String chatId) {
+        nextReplyId = chatId;
+    }
+
+    public void sendChatEdit(String chatId, String text) {
+        send(NetMessage.chatEdit(chatId, text));
+    }
+
+    public void sendChatDelete(String chatId) {
+        send(NetMessage.chatDelete(chatId));
+    }
+
+    public void sendChatPin(String chatId, boolean pin) {
+        send(NetMessage.chatPin(chatId, pin));
     }
 
     public void sendMoveToken(String tokenId, double x, double y) {
@@ -1051,6 +1091,12 @@ public class GameClient {
      */
     private volatile String lastChatId;
     private volatile boolean lastChatSticker;
+    /** A mensagem inteira (resposta, "e minha"), mesma regra do lastChatId. */
+    private volatile NetMessage lastChat;
+
+    public NetMessage lastChat() {
+        return lastChat;
+    }
 
     public String lastChatId() {
         return lastChatId;

@@ -196,7 +196,7 @@ public class Main extends Application {
     final java.util.Map<String, com.vttcaseiro.model.Handout> groupNotes = new java.util.LinkedHashMap<>();
     final ObservableList<com.vttcaseiro.model.Handout> playerNoteItems = FXCollections.observableArrayList();
     ListView<com.vttcaseiro.model.Handout> playerNotesList;
-    Label playerNoteViewer;
+    VBox playerNoteViewer;
     final SoundPlayer soundPlayer = new SoundPlayer();
     private com.vttcaseiro.view.DiceAnimator diceAnimator;
     /** Nome do arquivo da cena aberta (pra "próxima cena" da fila). */
@@ -556,9 +556,11 @@ public class Main extends Application {
             logEntries.addAll(history);
             logEntries.add(LogEntry.system("--- fim do histórico (sessões anteriores) ---"));
         }
+        chatLogStore = chatLog;
         logEntries.addListener((ListChangeListener<LogEntry>) change -> {
             while (change.next()) {
-                if (change.wasAdded()) change.getAddedSubList().forEach(chatLog::append);
+                // trocar uma linha (mensagem editada) nao e mensagem nova: o historico e atualizado a parte
+                if (change.wasAdded() && !change.wasReplaced()) change.getAddedSubList().forEach(chatLog::append);
             }
         });
         sessionStartIndex = logEntries.size(); // o resumo da sessao comeca aqui (o historico de antes fica fora)
@@ -7100,6 +7102,21 @@ public class Main extends Application {
             }
 
             @Override
+            public List<javafx.scene.control.MenuItem> messageMenu(LogEntry entry) {
+                return chatMessageMenu(entry);
+            }
+
+            @Override
+            public boolean unreadStartsAt(LogEntry entry) {
+                return entry != null && entry == unreadFirst;
+            }
+
+            @Override
+            public void jumpTo(String chatId) {
+                jumpToChat(chatId);
+            }
+
+            @Override
             public boolean reactedByMe(LogEntry entry, String emoji) {
                 var who = reactionsOf(entry).get(emoji);
                 return who != null && who.contains(networkService.getPlayerName());
@@ -7221,10 +7238,20 @@ public class Main extends Application {
         VBox.setVgrow(chatList, Priority.ALWAYS);
         chatList.setPlaceholder(emptyHint("Nada no chat ainda. Role um dado!"));
         logEntries.addListener((ListChangeListener<LogEntry>) c -> {
-            if (!logEntries.isEmpty()) {
+            boolean added = false;
+            while (c.next()) {
+                if (c.wasAdded() && !c.wasReplaced()) {
+                    added = true;
+                    noteUnread(c.getAddedSubList());
+                }
+            }
+            if (added && !logEntries.isEmpty()) {
                 chatList.scrollTo(logEntries.size() - 1);
             }
         });
+        if (stage != null) {
+            stage.focusedProperty().addListener((o, was, now) -> onChatWindowFocus(now));
+        }
 
         TextField chatInput = new TextField();
         chatInput.getStyleClass().add("chat-input");
@@ -7235,9 +7262,20 @@ public class Main extends Application {
         sendButton.getStyleClass().add("button-primary");
         sendButton.setMinWidth(Region.USE_PREF_SIZE);
         Runnable send = () -> {
-            onChatInput(chatInput.getText());
+            String typed = chatInput.getText();
+            if (typed == null || typed.isBlank()) return;
+            if (replyingTo != null && networkService.isConnected()) networkService.setNextReply(replyingTo.chatId());
+            onChatInput(typed);
+            networkService.setNextReply(null);
+            clearReply();
+            if (unreadFirst != null) { // respondeu: ja leu
+                unreadFirst = null;
+                refreshUnreadBanner();
+                chatList.refresh();
+            }
             chatInput.clear();
         };
+        chatInputField = chatInput;
         chatInput.setOnAction(e -> send.run());
         sendButton.setOnAction(e -> send.run());
         Button imageButton = new Button("", com.vttcaseiro.view.Icons.icon("image", 16));
@@ -7288,6 +7326,27 @@ public class Main extends Application {
         });
         HBox inputRow = new HBox(6, chatInput, stickerButton, imageButton, sendButton);
         HBox.setHgrow(chatInput, Priority.ALWAYS);
+        chatInput.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE && replyingTo != null) {
+                clearReply();
+                e.consume();
+            } else if (e.isShortcutDown() && e.getCode() == javafx.scene.input.KeyCode.F) {
+                showChatSearch();
+                e.consume();
+            }
+        });
+        // barras em cima e embaixo da lista: fixadas, mensagens novas e "respondendo a"
+        chatPinBar = new VBox(3);
+        chatPinBar.getStyleClass().add("chat-pin-bar");
+        chatUnreadBar = new HBox(6);
+        chatUnreadBar.getStyleClass().add("chat-banner");
+        chatUnreadBar.setAlignment(Pos.CENTER_LEFT);
+        chatReplyBar = new HBox(6);
+        chatReplyBar.getStyleClass().add("chat-banner");
+        chatReplyBar.setAlignment(Pos.CENTER_LEFT);
+        refreshPinBar();
+        refreshUnreadBanner();
+        clearReply();
 
         // Todos os dados de D&D: clique rola 1, botao direito escolhe quantos.
         javafx.scene.layout.FlowPane diceRow = new javafx.scene.layout.FlowPane(3, 4);
@@ -7335,7 +7394,11 @@ public class Main extends Application {
         statsButton.setTooltip(new Tooltip("Estatísticas do d20: rolagens, média, 20 e 1 naturais de cada um (sessão e histórico)"));
         statsButton.setOnAction(e -> showDiceStats());
         quickRow.getChildren().add(statsButton);
-        box.getChildren().addAll(chatList, diceRow, quickRow, inputRow); // o titulo "Mesa" da barra ja diz o que e
+        Button searchButton = new Button("Buscar", com.vttcaseiro.view.Icons.icon("search", 13));
+        searchButton.setTooltip(new Tooltip("Procura uma palavra ou uma pessoa em todo o histórico do chat desta mesa (Ctrl+F no chat)"));
+        searchButton.setOnAction(e -> showChatSearch());
+        quickRow.getChildren().add(searchButton);
+        box.getChildren().addAll(chatPinBar, chatUnreadBar, chatList, diceRow, quickRow, chatReplyBar, inputRow); // o titulo "Mesa" da barra ja diz o que e
         return box;
     }
 
@@ -7371,6 +7434,360 @@ public class Main extends Application {
         if (!who.remove(player)) who.add(player);
         if (who.isEmpty()) byEmoji.remove(emoji);
         if (chatListView != null) chatListView.refresh();
+    }
+
+    // ---------------- chat: responder, editar, apagar, fixar, mensagens novas e busca
+
+    private com.vttcaseiro.library.ChatLogStore chatLogStore;
+    private TextField chatInputField;
+    /** Mensagem que a proxima que eu mandar vai responder (null = nenhuma). */
+    private LogEntry replyingTo;
+    /** Primeira mensagem que chegou enquanto eu estava fora da janela (a linha "mensagens novas"). */
+    private LogEntry unreadFirst;
+    private boolean watchingUnread;
+    private List<com.vttcaseiro.net.NetMessage.ChatPin> chatPins = new ArrayList<>();
+    private VBox chatPinBar;
+    private HBox chatUnreadBar;
+    private HBox chatReplyBar;
+
+    /** A linha com o que o servidor disse dela (id, resposta, se fui eu). */
+    static LogEntry withChatMeta(LogEntry entry, String id, com.vttcaseiro.net.NetMessage meta) {
+        if (meta == null || id == null || !id.equals(meta.chatId)) return entry.withChatId(id);
+        return entry.withMeta(id, meta.replyId, meta.replyAuthor, meta.replyText, Boolean.TRUE.equals(meta.own));
+    }
+
+    /** A mensagem e minha (pra editar e apagar)? Online: o servidor marcou. Sozinho: escrita aqui com o meu nome. */
+    boolean isMyChat(LogEntry e) {
+        if (e == null || e.type() != LogEntry.Type.CHAT) return false;
+        if (e.chatId() != null) return e.own();
+        return !networkService.isConnected() && e.author() != null && isMe(e.author());
+    }
+
+    List<javafx.scene.control.MenuItem> chatMessageMenu(LogEntry e) {
+        List<javafx.scene.control.MenuItem> items = new ArrayList<>();
+        if (e == null || e.type() == LogEntry.Type.SYSTEM) return items;
+        boolean online = networkService.isConnected() && e.chatId() != null;
+        if (online) items.add(menuItem("Responder", () -> startReply(e)));
+        if (e.text() != null && !e.text().isBlank()) {
+            items.add(menuItem("Copiar texto", () -> {
+                javafx.scene.input.ClipboardContent c = new javafx.scene.input.ClipboardContent();
+                c.putString(e.text());
+                javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);
+            }));
+        }
+        boolean mine = isMyChat(e);
+        if (mine && !e.sticker() && (e.text() != null && !e.text().isBlank() || !e.hasImage())) {
+            items.add(menuItem("Editar minha mensagem", () -> editChatMessage(e)));
+        }
+        if (mine || (online && networkService.isGm())) {
+            items.add(menuItem(mine ? "Apagar minha mensagem" : "Apagar mensagem (mestre)", () -> deleteChatMessage(e)));
+        }
+        if (online && networkService.isGm() && !e.isPrivate()) {
+            boolean pinned = chatPins.stream().anyMatch(p -> p.chatId().equals(e.chatId()));
+            items.add(menuItem(pinned ? "Tirar do topo do chat" : "Fixar no topo do chat",
+                    () -> networkService.sendChatPin(e.chatId(), !pinned)));
+        }
+        return items;
+    }
+
+    private static javafx.scene.control.MenuItem menuItem(String text, Runnable action) {
+        javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem(text);
+        item.setOnAction(ev -> action.run());
+        return item;
+    }
+
+    void startReply(LogEntry e) {
+        replyingTo = e;
+        if (chatReplyBar == null) return;
+        String who = e.author() != null ? e.author() : "mensagem";
+        String text = e.text() == null || e.text().isBlank() ? (e.hasImage() ? "(imagem)" : "") : e.text().strip();
+        if (text.length() > 90) text = text.substring(0, 89) + "\u2026";
+        Label label = new Label("Respondendo a ");
+        Label quote = new Label(who + ": " + text);
+        quote.getStyleClass().add(I18n.SKIP);
+        quote.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(quote, Priority.ALWAYS);
+        Button cancel = new Button("\u2715");
+        cancel.getStyleClass().add("button-flat");
+        cancel.setTooltip(new Tooltip("Não responder (Esc)"));
+        cancel.setOnAction(ev -> clearReply());
+        chatReplyBar.getChildren().setAll(label, quote, cancel);
+        chatReplyBar.setVisible(true);
+        chatReplyBar.setManaged(true);
+        if (chatInputField != null) chatInputField.requestFocus();
+    }
+
+    void clearReply() {
+        replyingTo = null;
+        if (chatReplyBar == null) return;
+        chatReplyBar.getChildren().clear();
+        chatReplyBar.setVisible(false);
+        chatReplyBar.setManaged(false);
+    }
+
+    void editChatMessage(LogEntry e) {
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(e.text() == null ? "" : e.text());
+        d.setTitle("Editar mensagem");
+        d.setHeaderText(e.chatId() != null ? "Todo mundo que recebeu vê a mensagem nova, marcada como editada." : null);
+        d.initOwner(stage);
+        d.getEditor().setPrefColumnCount(40);
+        d.showAndWait().map(String::strip).filter(t -> !t.isEmpty() && !t.equals(e.text())).ifPresent(t -> {
+            if (e.chatId() != null) {
+                if (networkService.isConnected()) networkService.sendChatEdit(e.chatId(), t);
+                else showError("Conecte de novo na mesa pra editar.");
+            } else {
+                replaceChatEntry(e, e.withEditedText(t));
+            }
+        });
+    }
+
+    void deleteChatMessage(LogEntry e) {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, e.chatId() != null
+                ? "Apagar esta mensagem pra todo mundo que recebeu?" : "Apagar esta mensagem do seu chat?");
+        confirm.setHeaderText(null);
+        confirm.initOwner(stage);
+        confirm.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
+            if (e.chatId() != null) {
+                if (networkService.isConnected()) networkService.sendChatDelete(e.chatId());
+                else showError("Conecte de novo na mesa pra apagar.");
+            } else {
+                replaceChatEntry(e, null);
+            }
+        });
+    }
+
+    /** Troca (ou tira) uma linha do chat na tela e no historico. */
+    private void replaceChatEntry(LogEntry old, LogEntry replacement) {
+        int i = -1;
+        for (int k = logEntries.size() - 1; k >= 0; k--) {
+            if (logEntries.get(k) == old) {
+                i = k;
+                break;
+            }
+        }
+        if (i >= 0) {
+            if (replacement == null) logEntries.remove(i);
+            else logEntries.set(i, replacement);
+        }
+        if (unreadFirst == old) unreadFirst = replacement;
+        if (replyingTo == old) clearReply();
+        if (chatLogStore != null) chatLogStore.replace(old, replacement);
+    }
+
+    void applyChatEdit(String chatId, String text) {
+        if (chatId == null || text == null) return;
+        for (LogEntry e : new ArrayList<>(logEntries)) {
+            if (chatId.equals(e.chatId())) replaceChatEntry(e, e.withEditedText(text));
+        }
+    }
+
+    void applyChatDelete(String chatId) {
+        if (chatId == null) return;
+        boolean found = false;
+        for (LogEntry e : new ArrayList<>(logEntries)) {
+            if (chatId.equals(e.chatId())) {
+                replaceChatEntry(e, null);
+                found = true;
+            }
+        }
+        if (!found && chatLogStore != null) chatLogStore.replace(new LogEntry(LogEntry.Type.CHAT, null, "", null, null, null,
+                null, chatId, false), null);
+        chatReactions.remove(chatId);
+    }
+
+    void jumpToChat(String chatId) {
+        if (chatId == null || chatListView == null) return;
+        for (int i = logEntries.size() - 1; i >= 0; i--) {
+            if (chatId.equals(logEntries.get(i).chatId())) {
+                chatListView.scrollTo(i);
+                chatListView.getSelectionModel().select(i);
+                return;
+            }
+        }
+        showError("Essa mensagem não está mais no chat da tela. Use Buscar pra achar no histórico.");
+    }
+
+    void refreshPinBar() {
+        if (chatPinBar == null) return;
+        chatPinBar.getChildren().clear();
+        for (com.vttcaseiro.net.NetMessage.ChatPin p : chatPins) {
+            Label icon = new Label("\uD83D\uDCCC");
+            icon.getStyleClass().add("chat-reaction");
+            Label text = new Label((p.author() == null ? "" : p.author() + ": ") + p.text());
+            text.getStyleClass().addAll("chat-pin-text", I18n.SKIP);
+            text.setWrapText(true);
+            text.setMaxWidth(Double.MAX_VALUE);
+            text.setTooltip(new Tooltip("Mensagem fixada pelo mestre. Clique pra ir até ela no chat."));
+            text.setOnMouseClicked(ev -> jumpToChat(p.chatId()));
+            HBox.setHgrow(text, Priority.ALWAYS);
+            HBox row = new HBox(6, icon, text);
+            row.setAlignment(Pos.TOP_LEFT);
+            if (networkService.isGm()) {
+                Button off = new Button("\u2715");
+                off.getStyleClass().add("button-flat");
+                off.setTooltip(new Tooltip("Tirar do topo"));
+                off.setOnAction(ev -> networkService.sendChatPin(p.chatId(), false));
+                row.getChildren().add(off);
+            }
+            chatPinBar.getChildren().add(row);
+        }
+        boolean any = !chatPins.isEmpty();
+        chatPinBar.setVisible(any);
+        chatPinBar.setManaged(any);
+    }
+
+    /** Saiu da janela: a proxima mensagem que chegar marca onde comecam as novas. Voltou: mostra o aviso. */
+    void onChatWindowFocus(boolean focused) {
+        if (!focused) {
+            watchingUnread = true;
+            if (unreadFirst != null) {
+                unreadFirst = null;
+                if (chatListView != null) chatListView.refresh();
+            }
+        } else {
+            watchingUnread = false;
+        }
+        refreshUnreadBanner();
+    }
+
+    private void noteUnread(List<? extends LogEntry> added) {
+        if (!watchingUnread || unreadFirst != null) return;
+        for (LogEntry e : added) {
+            if (e.type() == LogEntry.Type.SYSTEM || e.own()) continue;
+            unreadFirst = e;
+            break;
+        }
+    }
+
+    void refreshUnreadBanner() {
+        if (chatUnreadBar == null) return;
+        int count = 0;
+        if (unreadFirst != null) {
+            int start = -1;
+            for (int i = logEntries.size() - 1; i >= 0; i--) {
+                if (logEntries.get(i) == unreadFirst) {
+                    start = i;
+                    break;
+                }
+            }
+            if (start < 0) unreadFirst = null;
+            else for (int i = start; i < logEntries.size(); i++) if (logEntries.get(i).type() != LogEntry.Type.SYSTEM) count++;
+        }
+        boolean show = unreadFirst != null && !watchingUnread && count > 0;
+        chatUnreadBar.getChildren().clear();
+        if (show) {
+            Label text = new Label(count == 1 ? "1 mensagem nova enquanto você estava fora" : count + " mensagens novas enquanto você estava fora");
+            text.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            Button go = new Button("Ir até elas");
+            go.setOnAction(ev -> {
+                int i = logEntries.indexOf(unreadFirst);
+                for (int k = logEntries.size() - 1; k >= 0; k--) if (logEntries.get(k) == unreadFirst) i = k;
+                if (i >= 0 && chatListView != null) chatListView.scrollTo(Math.max(0, i - 1));
+                chatUnreadBar.setVisible(false);
+                chatUnreadBar.setManaged(false);
+            });
+            Button close = new Button("\u2715");
+            close.getStyleClass().add("button-flat");
+            close.setTooltip(new Tooltip("Já li"));
+            close.setOnAction(ev -> {
+                unreadFirst = null;
+                refreshUnreadBanner();
+                if (chatListView != null) chatListView.refresh();
+            });
+            chatUnreadBar.getChildren().addAll(text, go, close);
+        }
+        chatUnreadBar.setVisible(show);
+        chatUnreadBar.setManaged(show);
+        if (chatListView != null) chatListView.refresh();
+    }
+
+    /** Janela de busca no historico do chat desta mesa. */
+    void showChatSearch() {
+        List<com.vttcaseiro.library.ChatLogStore.Line> lines = chatLogStore == null ? List.of()
+                : chatLogStore.loadLastLines(100_000);
+        Stage window = new Stage();
+        window.initOwner(stage);
+        window.setTitle("Buscar no chat");
+        TextField query = new TextField();
+        query.setPromptText("Palavra, frase ou nome");
+        javafx.scene.control.ComboBox<String> who = new javafx.scene.control.ComboBox<>();
+        java.util.TreeSet<String> authors = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (var l : lines) if (l.entry().author() != null) authors.add(l.entry().author());
+        who.getItems().add("Todos");
+        who.getItems().addAll(authors);
+        who.getSelectionModel().selectFirst();
+        who.getStyleClass().add(I18n.SKIP);
+        ListView<com.vttcaseiro.library.ChatLogStore.Line> results = new ListView<>();
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        results.setCellFactory(lv -> new javafx.scene.control.ListCell<>() {
+            @Override
+            protected void updateItem(com.vttcaseiro.library.ChatLogStore.Line l, boolean empty) {
+                super.updateItem(l, empty);
+                if (empty || l == null) {
+                    setText(null);
+                    return;
+                }
+                String when = java.time.Instant.ofEpochMilli(l.time()).atZone(java.time.ZoneId.systemDefault()).format(fmt);
+                String text = l.entry().text() == null ? "" : l.entry().text().replaceAll("\\s+", " ");
+                if (text.isBlank() && l.entry().hasImage()) text = "(imagem)";
+                if (text.length() > 160) text = text.substring(0, 159) + "\u2026";
+                setText(when + "   " + (l.entry().author() == null ? "" : l.entry().author() + ": ") + text);
+                setWrapText(true);
+                setPrefWidth(0);
+            }
+        });
+        results.getStyleClass().add(I18n.SKIP);
+        Label count = new Label();
+        count.getStyleClass().add("label-muted");
+        Runnable run = () -> {
+            String q = ChatSearch.normalize(query.getText());
+            String author = who.getSelectionModel().getSelectedIndex() <= 0 ? null : who.getValue();
+            List<com.vttcaseiro.library.ChatLogStore.Line> found = ChatSearch.find(lines, q, author, 500);
+            results.getItems().setAll(found);
+            count.setText(q.isEmpty() && author == null ? "Digite pra procurar (" + lines.size() + " mensagens guardadas nesta mesa)."
+                    : found.isEmpty() ? "Nada encontrado." : found.size() >= 500 ? "Mostrando as 500 mais recentes."
+                    : found.size() + (found.size() == 1 ? " mensagem." : " mensagens."));
+        };
+        query.textProperty().addListener((o, a, b) -> run.run());
+        who.valueProperty().addListener((o, a, b) -> run.run());
+        javafx.scene.control.TextArea detail = new javafx.scene.control.TextArea();
+        detail.setEditable(false);
+        detail.setWrapText(true);
+        detail.setPrefRowCount(4);
+        detail.getStyleClass().add(I18n.SKIP);
+        Runnable open = () -> {
+            var l = results.getSelectionModel().getSelectedItem();
+            if (l == null) return;
+            detail.setText((l.entry().author() == null ? "" : l.entry().author() + ":\n") + (l.entry().text() == null ? "" : l.entry().text()));
+            int at = -1;
+            for (int i = logEntries.size() - 1; i >= 0 && at < 0; i--) {
+                LogEntry e = logEntries.get(i);
+                if (l.entry().chatId() != null ? l.entry().chatId().equals(e.chatId()) : l.entry().equals(e)) at = i;
+            }
+            if (at >= 0 && chatListView != null) {
+                chatListView.scrollTo(Math.max(0, at - 1));
+                chatListView.getSelectionModel().select(at);
+            }
+        };
+        results.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> open.run());
+        HBox top = new HBox(6, query, who);
+        HBox.setHgrow(query, Priority.ALWAYS);
+        VBox.setVgrow(results, Priority.ALWAYS);
+        Label hint = new Label("Clique num resultado: se ele ainda estiver no chat da tela, o chat vai até ele.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        VBox root = new VBox(8, top, count, results, detail, hint);
+        root.setPadding(new Insets(12));
+        Scene scene = new Scene(root, 560, 520);
+        scene.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
+        scene.setOnKeyPressed(ev -> {
+            if (ev.getCode() == javafx.scene.input.KeyCode.ESCAPE) window.close();
+        });
+        window.setScene(scene);
+        run.run();
+        window.show();
+        query.requestFocus();
     }
 
     private com.vttcaseiro.library.StickerStore stickers;
@@ -11187,12 +11604,31 @@ public class Main extends Application {
         @Override
         public void onChatImage(String player, String assetId, String caption, String whisperTo) {
             String id = networkService.lastChatId();
+            com.vttcaseiro.net.NetMessage meta = networkService.lastChat();
             boolean sticker = networkService.lastChatSticker();
-            onTable(() -> logEntries.add((sticker ? LogEntry.sticker(player, assetId, whisperTo)
-                    : LogEntry.image(player, caption, assetId, whisperTo)).withChatId(id)));
+            onTable(() -> logEntries.add(withChatMeta((sticker ? LogEntry.sticker(player, assetId, whisperTo)
+                    : LogEntry.image(player, caption, assetId, whisperTo)), id, meta)));
             if (whisperTo != null && !whisperTo.isBlank() && !isMe(player)) {
                 Platform.runLater(() -> alertIfAway("Sussurro de " + player, sticker ? "Mandou uma figurinha." : "Mandou uma imagem."));
             }
+        }
+
+        @Override
+        public void onChatEdited(String chatId, String text) {
+            onTable(() -> applyChatEdit(chatId, text));
+        }
+
+        @Override
+        public void onChatDeleted(String chatId) {
+            onTable(() -> applyChatDelete(chatId));
+        }
+
+        @Override
+        public void onChatPins(List<com.vttcaseiro.net.NetMessage.ChatPin> pins) {
+            onTable(() -> {
+                chatPins = new ArrayList<>(pins);
+                refreshPinBar();
+            });
         }
 
         @Override
@@ -11369,7 +11805,8 @@ public class Main extends Application {
         @Override
         public void onWhisper(String player, String to, String text) {
             String id = networkService.lastChatId();
-            onTable(() -> logEntries.add(LogEntry.whisper(player, to, text).withChatId(id)));
+            com.vttcaseiro.net.NetMessage meta = networkService.lastChat();
+            onTable(() -> logEntries.add(withChatMeta(LogEntry.whisper(player, to, text), id, meta)));
             if (!isMe(player)) Platform.runLater(() -> alertIfAway("Sussurro de " + player, text));
         }
 
@@ -11382,11 +11819,12 @@ public class Main extends Application {
         @Override
         public void onChat(String player, String text) {
             String id = networkService.lastChatId();
+            com.vttcaseiro.net.NetMessage meta = networkService.lastChat();
             onTable(() -> {
                 if ("servidor".equals(player)) {
                     logEntries.add(LogEntry.system(text));
                 } else {
-                    logEntries.add(LogEntry.chat(player, text).withChatId(id));
+                    logEntries.add(withChatMeta(LogEntry.chat(player, text), id, meta));
                     if (!isMe(player) && mentionsMe(text)) alertIfAway(player + " chamou você", text);
                 }
             });

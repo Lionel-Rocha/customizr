@@ -9,19 +9,41 @@ package com.vttcaseiro.app;
  * que a mesa toda viu.
  */
 public record LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy,
-                       String imageAssetId, String chatId, boolean sticker) {
+                       String imageAssetId, String chatId, boolean sticker,
+                       String replyId, String replyAuthor, String replyText, boolean own, boolean edited) {
 
     public enum Type { SYSTEM, CHAT, ROLL, DAMAGE, HEAL, ERROR }
 
     public LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy,
                     String imageAssetId) {
-        this(type, author, text, total, naturalD20, privacy, imageAssetId, null, false);
+        this(type, author, text, total, naturalD20, privacy, imageAssetId, null, false, null, null, null, false, false);
+    }
+
+    public LogEntry(Type type, String author, String text, Integer total, Integer naturalD20, String privacy,
+                    String imageAssetId, String chatId, boolean sticker) {
+        this(type, author, text, total, naturalD20, privacy, imageAssetId, chatId, sticker, null, null, null, false, false);
     }
 
     /** A mesma linha com o id que o servidor deu a ela (pras reacoes). */
     public LogEntry withChatId(String id) {
-        return id == null ? this : new LogEntry(type, author, text, total, naturalD20, privacy, imageAssetId, id, sticker);
+        return id == null ? this : new LogEntry(type, author, text, total, naturalD20, privacy, imageAssetId, id, sticker,
+                replyId, replyAuthor, replyText, own, edited);
     }
+
+    /** A mesma linha com o que o servidor disse dela: a mensagem que ela responde e se fui eu que mandei. */
+    public LogEntry withMeta(String id, String replyId, String replyAuthor, String replyText, boolean own) {
+        return new LogEntry(type, author, text, total, naturalD20, privacy, imageAssetId, id == null ? chatId : id, sticker,
+                replyId, replyAuthor, replyText, own, edited);
+    }
+
+    /** O texto novo, marcado como editado. */
+    public LogEntry withEditedText(String newText) {
+        return new LogEntry(type, author, newText, total, naturalD20, privacy, imageAssetId, chatId, sticker,
+                replyId, replyAuthor, replyText, own, true);
+    }
+
+    /** Esta linha responde outra? */
+    public boolean isReply() { return replyId != null && replyAuthor != null; }
 
     /** Figurinha: imagem solta, maior, sem legenda. */
     public static LogEntry sticker(String author, String assetId, String whisperTo) {

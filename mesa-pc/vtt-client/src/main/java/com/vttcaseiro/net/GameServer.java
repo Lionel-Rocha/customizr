@@ -405,6 +405,8 @@ public class GameServer {
         playerKeys = new PlayerKeys(file);
         rolesFile = file == null ? null : file.resolveSibling("papeis.properties");
         loadRoles();
+        pinsFile = file == null ? null : file.resolveSibling("chat-fixadas.json");
+        loadPins();
     }
 
     /** Papel que o mestre deu a cada jogador (por id): "mestre" (co-mestre), "jogador" ou "espectador". */
@@ -518,6 +520,7 @@ public class GameServer {
             from.send(NetMessage.partySync(sharedParty));
         }
         if (!statusIcons.isEmpty()) from.send(statusIconsMessage());
+        if (!chatPins.isEmpty()) from.send(NetMessage.chatPins(chatPins));
     }
 
     static String roleName(String role) {
@@ -533,12 +536,172 @@ public class GameServer {
     }
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
-    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "map_ping", "map_cursor",
+    static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "chat_edit", "chat_delete", "map_ping", "map_cursor",
             "image_request", "away");
 
     /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
     private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
     private final java.util.concurrent.atomic.AtomicLong chatCount = new java.util.concurrent.atomic.AtomicLong();
+
+    /** O que o servidor lembra de cada mensagem recente: de quem e, quem recebeu (null = todos) e se da pra editar. */
+    record ChatRecord(String authorId, String author, String text, java.util.Set<ClientHandler> audience, boolean editable) {
+        ChatRecord withText(String t) {
+            return new ChatRecord(authorId, author, t, audience, editable);
+        }
+    }
+
+    static final int MAX_RECENT_CHATS = 1000;
+    static final int MAX_PINS = 5;
+    static final int MAX_CHAT_TEXT = 4000;
+    /** Tamanho do pedaco da mensagem respondida que vai junto. */
+    static final int REPLY_SNIPPET = 140;
+
+    private final java.util.Map<String, ChatRecord> recentChats = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(256, 0.75f, false) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, ChatRecord> e) {
+                    return size() > MAX_RECENT_CHATS;
+                }
+            });
+    private final java.util.List<NetMessage.ChatPin> chatPins = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private java.nio.file.Path pinsFile;
+
+    private void loadPins() {
+        chatPins.clear();
+        if (pinsFile == null || !java.nio.file.Files.isRegularFile(pinsFile)) return;
+        try {
+            NetMessage.ChatPin[] read = NetCodec.fromJson(java.nio.file.Files.readString(pinsFile), NetMessage.ChatPin[].class);
+            if (read == null) return;
+            for (NetMessage.ChatPin p : read) {
+                if (p != null && p.chatId() != null && chatPins.size() < MAX_PINS) chatPins.add(p);
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            log.warn("Nao li as mensagens fixadas: " + e.getMessage());
+        }
+    }
+
+    private void savePins() {
+        if (pinsFile == null) return;
+        try {
+            com.vttcaseiro.library.AtomicFiles.writeString(pinsFile, NetCodec.toJson(chatPins));
+        } catch (java.io.IOException e) {
+            log.warn("Nao gravei as mensagens fixadas: " + e.getMessage());
+        }
+    }
+
+    /** Pedaco curto do texto (pra resposta). */
+    static String snippet(String text) {
+        String t = text == null ? "" : text.strip().replaceAll("\\s+", " ");
+        if (t.isEmpty()) return "(imagem)";
+        return t.length() > REPLY_SNIPPET ? t.substring(0, REPLY_SNIPPET - 1) + "\u2026" : t;
+    }
+
+    /** Resposta so vale pra mensagem que quem responde recebeu; quem escreveu e o texto vem do servidor (nada forjado). */
+    private void resolveReply(NetMessage msg, ClientHandler from) {
+        ChatRecord rec = msg.replyId == null ? null : recentChats.get(msg.replyId);
+        if (rec == null || (rec.audience() != null && !rec.audience().contains(from))) {
+            msg.replyId = null;
+            msg.replyAuthor = null;
+            msg.replyText = null;
+            return;
+        }
+        msg.replyAuthor = rec.author();
+        msg.replyText = snippet(rec.text());
+    }
+
+    /** Manda a mensagem do chat pra quem deve (null = todos); a copia de quem mandou vai marcada como dela. */
+    private void deliverChat(NetMessage msg, ClientHandler from, java.util.Collection<ClientHandler> audience) {
+        String line = NetCodec.encode(msg);
+        msg.own = Boolean.TRUE;
+        String mine = NetCodec.encode(msg);
+        msg.own = null;
+        for (ClientHandler c : clients) {
+            if (c.getSession() == null || (audience != null && !audience.contains(c))) continue;
+            c.sendEncoded(c == from ? mine : line);
+        }
+    }
+
+    private void sendToAudience(NetMessage msg, java.util.Collection<ClientHandler> audience) {
+        String line = NetCodec.encode(msg);
+        for (ClientHandler c : clients) {
+            if (c.getSession() != null && (audience == null || audience.contains(c))) c.sendEncoded(line);
+        }
+    }
+
+    private static String playerIdOf(ClientHandler c) {
+        return c.getSession() == null ? null : c.getSession().playerId();
+    }
+
+    private void editChat(NetMessage msg, ClientHandler from) {
+        ChatRecord rec = msg.chatId == null ? null : recentChats.get(msg.chatId);
+        if (rec == null || !rec.editable() || rec.authorId() == null || !rec.authorId().equals(playerIdOf(from))) {
+            from.send(NetMessage.chat("servidor", "Essa mensagem não dá pra editar (é de outra pessoa, tem rolagem ou já é antiga)."));
+            return;
+        }
+        String t = msg.text == null ? "" : msg.text.strip();
+        if (t.isEmpty()) return;
+        if (t.length() > MAX_CHAT_TEXT) t = t.substring(0, MAX_CHAT_TEXT);
+        recentChats.put(msg.chatId, rec.withText(t));
+        sendToAudience(NetMessage.chatEdit(msg.chatId, t), rec.audience());
+        boolean changed = false;
+        for (int i = 0; i < chatPins.size(); i++) {
+            NetMessage.ChatPin p = chatPins.get(i);
+            if (p.chatId().equals(msg.chatId)) {
+                chatPins.set(i, new NetMessage.ChatPin(p.chatId(), p.author(), snippetLong(t)));
+                changed = true;
+            }
+        }
+        if (changed) {
+            savePins();
+            broadcast(NetMessage.chatPins(chatPins));
+        }
+    }
+
+    private void deleteChat(NetMessage msg, ClientHandler from) {
+        if (msg.chatId == null || !msg.chatId.matches("[a-z0-9]{1,20}-\\d{1,12}")) return;
+        ChatRecord rec = recentChats.get(msg.chatId);
+        boolean mine = rec != null && rec.authorId() != null && rec.authorId().equals(playerIdOf(from));
+        if (!mine && !from.isGm()) {
+            from.send(NetMessage.chat("servidor", "Só quem escreveu (ou o mestre) apaga a mensagem."));
+            return;
+        }
+        recentChats.remove(msg.chatId);
+        sendToAudience(NetMessage.chatDelete(msg.chatId), rec == null ? null : rec.audience());
+        if (chatPins.removeIf(p -> p.chatId().equals(msg.chatId))) {
+            savePins();
+            broadcast(NetMessage.chatPins(chatPins));
+        }
+    }
+
+    private void pinChat(NetMessage msg, ClientHandler from) {
+        if (!from.isGm()) {
+            from.send(NetMessage.chat("servidor", "Só o mestre fixa mensagens."));
+            return;
+        }
+        if (msg.chatId == null) return;
+        if (Boolean.TRUE.equals(msg.locked)) {
+            ChatRecord rec = recentChats.get(msg.chatId);
+            if (rec == null || rec.audience() != null) {
+                from.send(NetMessage.chat("servidor", rec == null ? "Essa mensagem já é antiga demais pra fixar."
+                        : "Sussurro não dá pra fixar (todo mundo veria)."));
+                return;
+            }
+            if (chatPins.stream().anyMatch(p -> p.chatId().equals(msg.chatId))) return;
+            while (chatPins.size() >= MAX_PINS) chatPins.remove(0);
+            chatPins.add(new NetMessage.ChatPin(msg.chatId, rec.author(), snippetLong(rec.text())));
+        } else if (!chatPins.removeIf(p -> p.chatId().equals(msg.chatId))) {
+            return;
+        }
+        savePins();
+        broadcast(NetMessage.chatPins(chatPins));
+    }
+
+    /** Texto da fixada: ate 400 letras. */
+    static String snippetLong(String text) {
+        String t = text == null ? "" : text.strip();
+        if (t.isEmpty()) return "(imagem)";
+        return t.length() > 400 ? t.substring(0, 399) + "\u2026" : t;
+    }
 
     String nextChatId() {
         return chatPrefix + "-" + chatCount.incrementAndGet();
@@ -1065,7 +1228,12 @@ public class GameServer {
                     }
                     msg.speakAs = null;
                     // [[1d20+5]] no texto: quem rola e o servidor (e ninguem forja o resultado).
+                    String typed = msg.text;
                     msg.text = com.vttcaseiro.dice.InlineRolls.expand(msg.text);
+                    if (msg.text.length() > MAX_CHAT_TEXT) msg.text = msg.text.substring(0, MAX_CHAT_TEXT);
+                    boolean editable = typed.equals(msg.text) && msg.sticker == null;
+                    resolveReply(msg, from);
+                    msg.own = null;
                     if (msg.language != null && !msg.language.isBlank() && (msg.whisperTo == null || msg.whisperTo.isBlank())) {
                         // idioma do jogo: quem conhece le; os outros recebem embaralhado (o texto certo nem sai)
                         String lang = msg.language.strip();
@@ -1078,12 +1246,22 @@ public class GameServer {
                                     + (reads ? original : com.vttcaseiro.service.LanguageScramble.scramble(original, lang)));
                             copy.language = lang;
                             copy.chatId = msg.chatId;
+                            copy.replyId = msg.replyId;
+                            copy.replyAuthor = msg.replyAuthor;
+                            copy.replyText = msg.replyText;
+                            if (c == from) copy.own = Boolean.TRUE;
                             c.send(copy);
                         }
+                        // idioma: quem responde ve so o idioma (o texto certo nao vaza pela resposta)
+                        recentChats.put(msg.chatId, new ChatRecord(playerIdOf(from), msg.player, "[" + lang + "]", null, false));
                     } else if (msg.whisperTo == null || msg.whisperTo.isBlank()) {
-                        broadcast(msg);
+                        deliverChat(msg, from, null);
+                        recentChats.put(msg.chatId, new ChatRecord(playerIdOf(from), msg.player, msg.text, null, editable));
                     } else {
-                        deliverWhisper(msg, from);
+                        java.util.Set<ClientHandler> got = deliverWhisper(msg, from);
+                        if (got != null) {
+                            recentChats.put(msg.chatId, new ChatRecord(playerIdOf(from), msg.player, msg.text, got, editable));
+                        }
                     }
                 }
                 case "character_sync" -> {
@@ -1332,6 +1510,9 @@ public class GameServer {
                     broadcastExcept(statusIconsMessage(), from);
                 }
                 case "set_role" -> setRole(msg, from);
+                case "chat_edit" -> editChat(msg, from);
+                case "chat_delete" -> deleteChat(msg, from);
+                case "chat_pin" -> pinChat(msg, from);
                 case "chat_react" -> {
                     if (msg.chatId == null || !msg.chatId.matches("[a-z0-9]{1,20}-\\d{1,12}")
                             || !NetMessage.REACTIONS.contains(msg.text)) break;
@@ -1618,7 +1799,8 @@ public class GameServer {
 
     /** Sussurro: so quem mandou e o(s) destinatario(s) recebem. Ninguem com
      * esse nome = avisa so quem mandou (nada vaza pra mesa). */
-    private void deliverWhisper(NetMessage msg, ClientHandler from) {
+    /** Entrega o sussurro; devolve quem recebeu (com quem mandou), ou null se ninguem. */
+    private java.util.Set<ClientHandler> deliverWhisper(NetMessage msg, ClientHandler from) {
         String target = msg.whisperTo.trim();
         List<ClientHandler> targets = clients.stream()
                 .filter(c -> c != from && c.getSession() != null)
@@ -1627,10 +1809,13 @@ public class GameServer {
         if (targets.isEmpty()) {
             from.send(NetMessage.chat("servidor", "Ninguém conectado chamado \"" + target
                     + "\" -- o sussurro não foi entregue."));
-            return;
+            return null;
         }
-        from.send(msg);
-        for (ClientHandler c : targets) c.send(msg);
+        java.util.Set<ClientHandler> audience = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        audience.add(from);
+        audience.addAll(targets);
+        deliverChat(msg, from, audience);
+        return audience;
     }
 
     /** Pros mestres conectados + {@code also} (quem originou), sem repetir. */

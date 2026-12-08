@@ -64,6 +64,19 @@
   .msg .reactions:empty { display: none; }
   .msg .reactions .chip.mine { outline: 1px solid var(--gold); }
   .msg.rollcard { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+  .msg .quote { font-size: 11px; color: var(--muted); border-left: 2px solid var(--gold); padding: 1px 6px; margin-bottom: 2px; cursor: pointer; }
+  .msg .edited { font-size: 10px; color: var(--muted); font-style: italic; }
+  .msg .msg-tools { position: absolute; top: 2px; right: 26px; display: none; gap: 2px; }
+  .msg:hover .msg-tools { display: flex; }
+  .msg .msg-tools button { background: none; border: 0; color: var(--gold); cursor: pointer; font-size: 13px; padding: 0 3px; }
+  .msg.flash { outline: 1px solid var(--gold); }
+  #chatPins { display: none; flex-direction: column; gap: 3px; padding: 4px 6px; margin-bottom: 4px; background: var(--card); border-radius: 6px; font-size: 12px; }
+  #chatPins.on { display: flex; }
+  #chatPins div { cursor: pointer; }
+  #replyBar { display: none; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  #replyBar.on { display: flex; }
+  #replyBar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #replyBar button { background: none; border: 0; color: var(--gold); cursor: pointer; }
   #pinCard { position: absolute; right: 12px; top: 60px; width: min(320px, calc(100% - 24px)); z-index: 6;
     background: var(--panel); border: 1px solid var(--gold); border-radius: 12px; padding: 12px 14px;
     box-shadow: 0 8px 28px #000a; }
@@ -274,6 +287,7 @@
         <button data-tab="table">Mesa</button>
       </nav>
       <div class="panel" id="panel-chat">
+        <div id="chatPins"></div>
         <div id="log"></div>
         <div id="chatbar">
           <div class="row" id="dice"></div>
@@ -283,6 +297,7 @@
             <button class="chip" data-mode="disadvantage">Desvantagem</button>
             <label class="muted"><input type="checkbox" id="hiddenRolls"> Escondida</label>
           </div>
+          <div id="replyBar"><span></span><button title="Não responder">✕</button></div>
           <div class="row">
             <input id="chatInput" placeholder="Mensagem ou /r 2d6+3  (/w Nome msg)" maxlength="2000">
             <button class="primary" id="send">Enviar</button>
@@ -429,7 +444,10 @@ try {
   $('loginName').value = localStorage.getItem('vtt.name') || '';
 } catch (e) { S.me.id = 'web-' + Math.random().toString(36).slice(2); }
 
-function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
+function send(obj) {
+  if (obj && obj.type === 'chat' && S.replyTo && !obj.replyId) { obj.replyId = S.replyTo.chatId; setReply(null); }
+  if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj));
+}
 function toast(text) { const t = $('toast'); t.textContent = text; t.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.opacity = 0, 2600); }
 function setStatus(text, cls) { const p = $('status'); p.textContent = text; p.className = 'pill ' + (cls || ''); }
 
@@ -502,9 +520,24 @@ function handle(m) {
     case 'roll_result': animateDice(m.detail); addLog({ kind: 'roll', who: m.player, text: (m.label ? m.label + ': ' : '') + m.detail, total: m.total, nat: m.naturalD20, hidden: m.hidden }); break;
     case 'chat':
       if (!S.joined && /Senha da mesa incorreta|desatualizado|Muitas tentativas/.test(m.text || '')) { $('loginError').textContent = m.text; break; }
-      if (m.whisperTo) addLog({ kind: 'chat', who: m.player, text: m.text, private: 'sussurro para ' + m.whisperTo, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId });
-      else addLog({ kind: m.player === 'servidor' ? 'system' : 'chat', who: m.player, text: m.text, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId });
+      {
+        const extra = { replyId: m.replyId, replyAuthor: m.replyAuthor, replyText: m.replyText, own: m.own };
+        if (m.whisperTo) addLog(Object.assign({ kind: 'chat', who: m.player, text: m.text, private: 'sussurro para ' + m.whisperTo, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId }, extra));
+        else addLog(Object.assign({ kind: m.player === 'servidor' ? 'system' : 'chat', who: m.player, text: m.text, assetId: m.assetId, sticker: m.sticker, chatId: m.chatId }, extra));
+      }
       break;
+    case 'chat_edit': {
+      const box = m.chatId && document.querySelector('#log .msg[data-chat="' + CSS.escape(m.chatId) + '"]');
+      if (box && box._entry) { box._entry.text = m.text || ''; box._entry.edited = true; fillChatBody(box, box._entry); }
+      break;
+    }
+    case 'chat_delete': {
+      const box = m.chatId && document.querySelector('#log .msg[data-chat="' + CSS.escape(m.chatId) + '"]');
+      if (box) box.remove();
+      if (S.replyTo && S.replyTo.chatId === m.chatId) setReply(null);
+      break;
+    }
+    case 'chat_pins': renderChatPins(m.chatPins || []); break;
     case 'chat_react': {
       if (!m.chatId || !m.player || !REACTIONS.includes(m.text)) break;
       const by = S.reactions[m.chatId] || (S.reactions[m.chatId] = {});
@@ -1927,16 +1960,11 @@ function renderChatReactions(chatId) {
     box.append(b);
   }
 }
-function addLog(e) {
-  const log = $('log');
-  const cls = ['msg', e.kind];
-  if (e.private || e.hidden) cls.push('private');
-  if (e.nat === 20) cls.push('crit'); if (e.nat === 1) cls.push('fumble');
+function fillChatBody(box, e) {
+  const body = box.querySelector('.body');
+  body.replaceChildren();
+  box.querySelectorAll(':scope > .quote, :scope > .edited').forEach(x => x.remove());
   const me = e.kind === 'chat' && /^\/me\s+\S/i.test(e.text || '') ? e.text.replace(/^\/me\s+/i, '') : null;
-  if (me) cls.push('emote');
-  if (e.total != null) cls.push('rollcard');
-  const who = e.kind === 'system' || me ? null : el('div', { class: 'who' }, (e.who || '') + (e.private ? '  •  ' + e.private : '') + (e.hidden ? '  •  escondida' : ''));
-  const body = el('div', {});
   // rolagens no meio do texto: ⟦17 ← 1d20[12] + 5⟧ (quem rola e o servidor)
   const raw = me ? (e.who || '') + ' ' + me : (e.text || '');
   const re = /⟦(-?\d+) ← ([^⟦⟧]*)⟧/g;
@@ -1955,9 +1983,74 @@ function addLog(e) {
     if (!e.sticker) img.onclick = () => window.open(img.src, '_blank');
     body.append(img);
   }
+  if (e.replyAuthor) {
+    const q = el('div', { class: 'quote', title: 'Ir até a mensagem respondida' }, '↪ ' + e.replyAuthor + ': ' + (e.replyText || ''));
+    q.onclick = () => jumpToChat(e.replyId);
+    body.before(q);
+  }
+  if (e.edited) body.after(el('div', { class: 'edited' }, '(editada)'));
+}
+function jumpToChat(chatId) {
+  const box = chatId && document.querySelector('#log .msg[data-chat="' + CSS.escape(chatId) + '"]');
+  if (!box) return;
+  box.scrollIntoView({ block: 'center' });
+  box.classList.add('flash');
+  setTimeout(() => box.classList.remove('flash'), 1500);
+}
+function setReply(e) {
+  const bar = $('replyBar');
+  S.replyTo = e && e.chatId ? e : null;
+  bar.classList.toggle('on', !!S.replyTo);
+  if (!S.replyTo) return;
+  let t = (e.text || '').trim() || (e.assetId ? '(imagem)' : '');
+  if (t.length > 90) t = t.slice(0, 89) + '…';
+  bar.querySelector('span').textContent = 'Respondendo a ' + (e.who || '') + ': ' + t;
+  $('chatInput').focus();
+}
+function renderChatPins(pins) {
+  const box = $('chatPins');
+  box.replaceChildren();
+  for (const p of pins) {
+    const d = el('div', { title: 'Fixada pelo mestre. Toque pra ir até ela.' }, '📌 ' + (p.author ? p.author + ': ' : '') + (p.text || ''));
+    d.onclick = () => jumpToChat(p.chatId);
+    box.append(d);
+  }
+  box.classList.toggle('on', pins.length > 0);
+}
+function addLog(e) {
+  const log = $('log');
+  const cls = ['msg', e.kind];
+  if (e.private || e.hidden) cls.push('private');
+  if (e.nat === 20) cls.push('crit'); if (e.nat === 1) cls.push('fumble');
+  const me = e.kind === 'chat' && /^\/me\s+\S/i.test(e.text || '') ? e.text.replace(/^\/me\s+/i, '') : null;
+  if (me) cls.push('emote');
+  if (e.total != null) cls.push('rollcard');
+  const who = e.kind === 'system' || me ? null : el('div', { class: 'who' }, (e.who || '') + (e.private ? '  •  ' + e.private : '') + (e.hidden ? '  •  escondida' : ''));
+  const body = el('div', { class: 'body' });
   const box = el('div', { class: cls.join(' ') }, who, body);
+  box._entry = e;
+  fillChatBody(box, e);
   if (e.chatId) {
     box.dataset.chat = e.chatId;
+    const tools = el('div', { class: 'msg-tools' });
+    const reply = el('button', { title: 'Responder' }, '↩');
+    reply.onclick = ev => { ev.stopPropagation(); setReply(e); };
+    tools.append(reply);
+    if (e.own && e.kind === 'chat' && !e.sticker) {
+      const edit = el('button', { title: 'Editar minha mensagem' }, '✎');
+      edit.onclick = ev => {
+        ev.stopPropagation();
+        const t = prompt('Editar mensagem (todo mundo vê a nova, marcada como editada):', e.text || '');
+        if (t != null && t.trim() && t.trim() !== e.text) send({ type: 'chat_edit', chatId: e.chatId, text: t.trim() });
+      };
+      tools.append(edit);
+    }
+    if (e.own || S.gm) {
+      const del = el('button', { title: 'Apagar mensagem' }, '🗑');
+      del.onclick = ev => { ev.stopPropagation(); if (confirm('Apagar esta mensagem pra todo mundo que recebeu?')) send({ type: 'chat_delete', chatId: e.chatId }); };
+      tools.append(del);
+    }
+    box.append(tools);
     const react = el('button', { class: 'react-btn', title: 'Reagir' }, '☺+');
     react.onclick = ev => {
       ev.stopPropagation();
@@ -2036,6 +2129,7 @@ function runChatLine(text) {
   } else send({ type: 'chat', text });
 }
 $('send').onclick = sendChat;
+$('replyBar').querySelector('button').onclick = () => setReply(null);
 $('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
 // =====================================================================

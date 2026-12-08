@@ -611,6 +611,53 @@ public class NetMessage {
     public static final java.util.List<String> REACTIONS = java.util.List.of("👍", "❤️", "😂", "😮", "😢", "🔥");
 
     /** Reagir (ou tirar a reacao) numa mensagem do chat. */
+    /** Resposta: id da mensagem respondida; o servidor preenche quem escreveu e um pedaco do texto. */
+    public String replyId;
+    public String replyAuthor;
+    public String replyText;
+    /** So na copia de quem mandou: "esta mensagem e sua" (pra editar/apagar). */
+    public Boolean own;
+    /** Mensagens fixadas no topo do chat (chat_pins). */
+    public java.util.List<ChatPin> chatPins;
+
+    /** Uma mensagem fixada: id, quem escreveu e o texto. */
+    public record ChatPin(String chatId, String author, String text) {
+    }
+
+    /** Muda o texto de uma mensagem minha (o servidor confere se e minha). */
+    public static NetMessage chatEdit(String chatId, String text) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_edit";
+        m.chatId = chatId;
+        m.text = text;
+        return m;
+    }
+
+    /** Apaga uma mensagem (minha; o mestre apaga qualquer uma). */
+    public static NetMessage chatDelete(String chatId) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_delete";
+        m.chatId = chatId;
+        return m;
+    }
+
+    /** Fixa (pin = true) ou tira do topo. So o mestre. */
+    public static NetMessage chatPin(String chatId, boolean pin) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_pin";
+        m.chatId = chatId;
+        m.locked = pin; // reaproveita o campo: true = fixar
+        return m;
+    }
+
+    /** A lista inteira de fixadas (o servidor manda pra todos). */
+    public static NetMessage chatPins(java.util.List<ChatPin> pins) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_pins";
+        m.chatPins = new java.util.ArrayList<>(pins);
+        return m;
+    }
+
     public static NetMessage chatReact(String chatId, String emoji) {
         NetMessage m = new NetMessage();
         m.type = "chat_react";

@@ -65,6 +65,41 @@ public class Handout {
     public String getAuthor() { return author; }
     public void setAuthor(String author) { this.author = author; }
 
+    public static final int MAX_TAGS = 12;
+    public static final int MAX_TAG_LENGTH = 30;
+
+    /** Etiquetas ("pdm", "lugar", "pista"...) pra filtrar o diario. */
+    private List<String> tags = new ArrayList<>();
+
+    public List<String> getTags() {
+        if (tags == null) tags = new ArrayList<>();
+        return tags;
+    }
+
+    /** Guarda sem # na frente, sem repetir (maiuscula/acento nao contam) e no maximo {@link #MAX_TAGS}. */
+    public void setTags(java.util.Collection<String> list) {
+        List<String> clean = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        if (list != null) {
+            for (String raw : list) {
+                if (raw == null) continue;
+                String t = raw.strip().replaceFirst("^#+", "").replaceAll("\\s+", " ").strip();
+                if (t.isEmpty()) continue;
+                if (t.length() > MAX_TAG_LENGTH) t = t.substring(0, MAX_TAG_LENGTH).strip();
+                if (seen.add(JournalLinks.key(t)) && clean.size() < MAX_TAGS) clean.add(t);
+            }
+        }
+        tags = clean;
+    }
+
+    /** "pdm, lugar #pista" -> [pdm, lugar, pista]. */
+    public static List<String> parseTags(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null) return out;
+        for (String part : text.split("[,;#]")) if (!part.isBlank()) out.add(part.strip());
+        return out;
+    }
+
     public boolean isRevealed() { return revealed; }
     public void setRevealed(boolean revealed) { this.revealed = revealed; }
 }

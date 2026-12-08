@@ -1923,3 +1923,52 @@
     -fx-cursor: hand;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 8, 0, 0, 2);
 }
+
+/* ---------- Chat: respostas, editadas, fixadas, mensagens novas e busca ---------- */
+.chat-reply-quote {
+    -fx-text-fill: -c-muted;
+    -fx-font-size: 11px;
+    -fx-padding: 1 6 1 6;
+    -fx-border-color: transparent transparent transparent -c-accent;
+    -fx-border-width: 0 0 0 2;
+    -fx-background-color: -c-raised;
+    -fx-background-radius: 3;
+}
+.chat-edited {
+    -fx-text-fill: -c-muted;
+    -fx-font-size: 10px;
+    -fx-font-style: italic;
+}
+.chat-unread-line {
+    -fx-text-fill: #D9544C;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-alignment: center;
+    -fx-border-color: #D9544C transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 1 0 0 0;
+}
+.chat-pin-bar {
+    -fx-background-color: -c-raised;
+    -fx-background-radius: 6;
+    -fx-padding: 4 6 4 6;
+}
+.chat-pin-text {
+    -fx-cursor: hand;
+}
+.chat-banner {
+    -fx-background-color: -c-raised;
+    -fx-background-radius: 6;
+    -fx-padding: 3 6 3 6;
+}
+.journal-link {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+.journal-tag {
+    -fx-background-color: -c-raised;
+    -fx-background-radius: 8;
+    -fx-padding: 0 6 0 6;
+    -fx-font-size: 11px;
+    -fx-cursor: hand;
+}

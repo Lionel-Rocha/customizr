@@ -100,6 +100,20 @@ public class ChatListCell extends ListCell<LogEntry> {
         default boolean isGif(String assetId) {
             return false;
         }
+
+        /** Itens do botao direito pra esta mensagem (responder, editar, apagar, fixar). */
+        default java.util.List<MenuItem> messageMenu(LogEntry entry) {
+            return java.util.List.of();
+        }
+
+        /** As mensagens novas (que chegaram enquanto eu estava fora) comecam nesta linha? */
+        default boolean unreadStartsAt(LogEntry entry) {
+            return false;
+        }
+
+        /** Rola o chat ate a mensagem com esta id. */
+        default void jumpTo(String chatId) {
+        }
     }
 
     private final ChatActions actions;
@@ -170,6 +184,23 @@ public class ChatListCell extends ListCell<LogEntry> {
         }
 
         VBox textBox = new VBox(1, meta, text);
+        if (entry.isReply()) {
+            Label quote = new Label("↪ " + entry.replyAuthor() + ": " + (entry.replyText() == null ? "" : entry.replyText()));
+            quote.getStyleClass().addAll("chat-reply-quote", com.vttcaseiro.app.I18n.SKIP);
+            quote.setWrapText(true);
+            quote.setMaxWidth(Double.MAX_VALUE);
+            quote.setCursor(javafx.scene.Cursor.HAND);
+            quote.setTooltip(new javafx.scene.control.Tooltip("Clique pra ir até a mensagem respondida"));
+            quote.setOnMouseClicked(e -> {
+                if (actions != null) actions.jumpTo(entry.replyId());
+            });
+            textBox.getChildren().add(1, quote);
+        }
+        if (entry.edited()) {
+            Label edited = new Label("(editada)");
+            edited.getStyleClass().add("chat-edited");
+            textBox.getChildren().add(edited);
+        }
         // o que a pessoa escreveu (e o nome dela) nao passa pela traducao do programa
         if (entry.type() == LogEntry.Type.CHAT) text.getStyleClass().add(com.vttcaseiro.app.I18n.SKIP);
         if (entry.author() != null) meta.getStyleClass().add(com.vttcaseiro.app.I18n.SKIP);
@@ -264,6 +295,13 @@ public class ChatListCell extends ListCell<LogEntry> {
                 }
                 if (!chips.getChildren().isEmpty()) textBox.getChildren().add(chips);
             }
+            java.util.List<MenuItem> own = actions.messageMenu(entry);
+            if (!own.isEmpty()) {
+                ContextMenu menu = getContextMenu() != null ? getContextMenu() : new ContextMenu();
+                if (!menu.getItems().isEmpty()) menu.getItems().add(0, new SeparatorMenuItem());
+                menu.getItems().addAll(0, own);
+                setContextMenu(menu);
+            }
             if (actions.canReact(entry)) {
                 ContextMenu menu = getContextMenu() != null ? getContextMenu() : new ContextMenu();
                 if (!menu.getItems().isEmpty()) menu.getItems().add(0, new SeparatorMenuItem());
@@ -286,6 +324,13 @@ public class ChatListCell extends ListCell<LogEntry> {
             meta.setManaged(false);
         }
 
+        if (actions != null && actions.unreadStartsAt(entry)) {
+            Label line = new Label("mensagens novas");
+            line.getStyleClass().add("chat-unread-line");
+            line.setMaxWidth(Double.MAX_VALUE);
+            setGraphic(new VBox(2, line, row));
+            return;
+        }
         setGraphic(row);
     }
 

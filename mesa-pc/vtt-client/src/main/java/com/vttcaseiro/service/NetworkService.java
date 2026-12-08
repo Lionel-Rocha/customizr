@@ -200,6 +200,15 @@ public class NetworkService {
         default void onChatReaction(String chatId, String player, String emoji) {
         }
 
+        default void onChatEdited(String chatId, String text) {
+        }
+
+        default void onChatDeleted(String chatId) {
+        }
+
+        default void onChatPins(java.util.List<com.vttcaseiro.net.NetMessage.ChatPin> pins) {
+        }
+
         /** Metodo com corpo padrao (nao-obrigatorio) de proposito: quem
          * ja implementava GameListener antes desta ficha/monstro/party
          * sincronizarem pela rede continua compilando sem mudar nada --
@@ -993,6 +1002,21 @@ public class NetworkService {
             }
 
             @Override
+            public void onChatEdited(String chatId, String text) {
+                listener.onChatEdited(chatId, text);
+            }
+
+            @Override
+            public void onChatDeleted(String chatId) {
+                listener.onChatDeleted(chatId);
+            }
+
+            @Override
+            public void onChatPins(java.util.List<com.vttcaseiro.net.NetMessage.ChatPin> pins) {
+                listener.onChatPins(pins);
+            }
+
+            @Override
             public void onCharacterSync(CharacterSheet character) {
                 listener.onCharacterSync(character);
             }
@@ -1272,6 +1296,28 @@ public class NetworkService {
 
     public void sendChatReaction(String chatId, String emoji) {
         if (client != null) client.sendChatReaction(chatId, emoji);
+    }
+
+    /** A mensagem do chat que esta chegando agora (mesma regra do lastChatId). */
+    public com.vttcaseiro.net.NetMessage lastChat() {
+        com.vttcaseiro.net.GameClient c = client;
+        return c == null ? null : c.lastChat();
+    }
+
+    public void setNextReply(String chatId) {
+        if (client != null) client.setNextReply(chatId);
+    }
+
+    public void sendChatEdit(String chatId, String text) {
+        if (client != null) client.sendChatEdit(chatId, text);
+    }
+
+    public void sendChatDelete(String chatId) {
+        if (client != null) client.sendChatDelete(chatId);
+    }
+
+    public void sendChatPin(String chatId, boolean pin) {
+        if (client != null) client.sendChatPin(chatId, pin);
     }
 
     /** Id da mensagem do chat que esta chegando agora (so dentro do onChat/onWhisper/onChatImage do listener). */

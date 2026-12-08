@@ -25,7 +25,7 @@ public final class PersonalBackup {
     static final String MARKER = "customizr-pessoal.txt";
     static final String PREFS_ENTRY = "preferencias.properties";
     /** Pastas dentro de ~/.vttcaseiro que vao junto. */
-    static final List<String> FOLDERS = List.of("cofre", "condicoes", "figurinhas", "gifs");
+    static final List<String> FOLDERS = List.of("cofre", "condicoes", "figurinhas", "gifs", "modelos");
     static final List<String> IDENTITY = List.of("player-id.txt", "player-key.txt");
     /** Preferencias que so valem neste computador (posicao de janela, pasta de copia dos backups). */
     static final Set<String> MACHINE_PREFIXES = Set.of("janela.", "backupMirrorDir");

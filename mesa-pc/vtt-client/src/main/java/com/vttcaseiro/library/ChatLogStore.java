@@ -32,14 +32,14 @@ public class ChatLogStore {
     private final Path file;
 
     /** Uma linha do arquivo: quando + a mensagem. */
-    record Line(long time, LogEntry entry) {
+    public record Line(long time, LogEntry entry) {
     }
 
     public ChatLogStore(Path mesaRoot) {
         this.file = mesaRoot.resolve("chat-log.jsonl");
     }
 
-    public void append(LogEntry entry) {
+    public synchronized void append(LogEntry entry) {
         try {
             // Se a ultima linha ficou cortada (programa fechado no meio), comeca
             // numa linha nova -- senao esta mensagem grudaria na quebrada e as
@@ -66,6 +66,47 @@ public class ChatLogStore {
     /** As ultimas {@code max} mensagens (mais antiga primeiro). */
     public List<LogEntry> loadLast(int max) {
         List<LogEntry> result = new ArrayList<>();
+        for (Line l : loadLastLines(max)) result.add(l.entry());
+        return result;
+    }
+
+    /**
+     * Troca (ou apaga, com {@code replacement} null) as mensagens iguais a {@code old}: mesma id do servidor, ou,
+     * sem id, a mesma linha inteira. Pra mensagem editada/apagada nao voltar como era na proxima vez.
+     */
+    public synchronized void replace(LogEntry old, LogEntry replacement) {
+        if (old == null || !Files.exists(file)) return;
+        try {
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            List<String> out = new ArrayList<>(lines.size());
+            boolean changed = false;
+            for (String line : lines) {
+                if (line.isBlank()) continue;
+                Line parsed;
+                try {
+                    parsed = GSON.fromJson(line, Line.class);
+                } catch (RuntimeException ex) {
+                    out.add(line);
+                    continue;
+                }
+                LogEntry e = parsed == null ? null : parsed.entry();
+                boolean same = e != null && (old.chatId() != null ? old.chatId().equals(e.chatId()) : old.equals(e));
+                if (!same) {
+                    out.add(line);
+                    continue;
+                }
+                changed = true;
+                if (replacement != null) out.add(GSON.toJson(new Line(parsed.time(), replacement)));
+            }
+            if (changed) AtomicFiles.writeString(file, out.isEmpty() ? "" : String.join("\n", out) + "\n");
+        } catch (IOException ex) {
+            log.warn("Não foi possível atualizar o histórico do chat: " + ex.getMessage());
+        }
+    }
+
+    /** As ultimas {@code max} linhas, com a hora (mais antiga primeiro). */
+    public synchronized List<Line> loadLastLines(int max) {
+        List<Line> result = new ArrayList<>();
         if (!Files.exists(file)) return result;
         try {
             List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -82,7 +123,7 @@ public class ChatLogStore {
                 try {
                     Line parsed = GSON.fromJson(line, Line.class);
                     if (parsed != null && parsed.entry() != null && parsed.entry().type() != null) {
-                        result.add(parsed.entry());
+                        result.add(parsed);
                     }
                 } catch (RuntimeException ignored) {
                     // linha cortada/invalida: pula
