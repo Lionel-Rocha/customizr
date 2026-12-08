@@ -7,7 +7,6 @@ import javafx.stage.Stage;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -89,8 +88,11 @@ class StartupLoadUiTest {
     }
 
     @Test
-    void openingATableAndAHugeMap(@TempDir Path dir) throws Exception {
+    void openingATableAndAHugeMap() throws Exception {
         Assumptions.assumeTrue(fxReady, "sem tela");
+        // pasta propria em vez de @TempDir: no Windows do GitHub um arquivo da mesa as vezes ainda esta aberto quando o
+        // teste acaba, e o JUnit falhava o teste so por nao conseguir apagar a pasta
+        Path dir = Files.createTempDirectory("abertura");
         Path mesa = Files.createDirectories(dir.resolve("Campanha"));
         byte[] png = bigMap(7000, 7000);
         long before = usedAfterGc();
@@ -171,6 +173,17 @@ class StartupLoadUiTest {
             assertTrue(t[3] / 1e6 < 15000, "trocar pro mapa grande ficou lento demais");
         } finally {
             onFx(() -> { if (window.get() != null) window.get().close(); });
+            try (var walk = Files.walk(dir)) {
+                for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    try {
+                        Files.deleteIfExists(p);
+                    } catch (java.io.IOException ignored) {
+                        // ainda aberto: o sistema limpa a pasta temporaria depois
+                    }
+                }
+            } catch (java.io.IOException ignored) {
+                // idem
+            }
         }
     }
 }
