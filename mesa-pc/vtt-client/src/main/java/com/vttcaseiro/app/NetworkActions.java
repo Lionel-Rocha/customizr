@@ -478,6 +478,8 @@ final class NetworkActions {
 
     void onConnect(String name, String host, String portText, String tablePassword,
             boolean asGm, String masterPassword, boolean tls) {
+        Runnable after = ui.afterConnect; // o que fazer se ESTA tentativa conectar (guardar a mesa na lista)
+        ui.afterConnect = null;
         int port;
         try {
             port = Integer.parseInt(portText.trim());
@@ -521,6 +523,7 @@ final class NetworkActions {
                     return;
                 }
                 ui.logEntries.add(LogEntry.system("Conectado ao servidor."));
+                if (after != null) after.run();
                 if (ui.networkService.getConnectedRelayCode() != null) { // da proxima vez, so o codigo basta
                     com.vttcaseiro.relay.RelayInvite.Address.parse(host.trim() + ":" + port)
                             .ifPresent(RelaySettings::rememberJoined);

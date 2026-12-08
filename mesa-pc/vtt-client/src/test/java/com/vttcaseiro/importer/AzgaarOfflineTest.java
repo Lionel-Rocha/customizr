@@ -46,6 +46,10 @@ class AzgaarOfflineTest {
         assertNull(AzgaarOffline.resolve(base, new URI("http://x/modules/../../segredo.txt")));
         assertEquals(base.resolve("index.html"), AzgaarOffline.resolve(base, new URI("http://x/")));
         assertEquals(base.resolve("modules/main-ABC.js"), AzgaarOffline.resolve(base, new URI("http://x/Fantasy-Map-Generator/modules/main-ABC.js")));
+        // caractere que o Windows nao aceita em nome de arquivo: 404, sem derrubar nada
+        if (System.getProperty("os.name", "").startsWith("Windows")) assertNull(AzgaarOffline.resolve(base, new URI("http://x/a:b%3F.js")));
+        assertEquals(404, get(url + "a:b*.js").code());
+        assertEquals(200, get(url).code(), "continua respondendo");
         assertTrue(url.endsWith("/Fantasy-Map-Generator/"), url);
     }
 

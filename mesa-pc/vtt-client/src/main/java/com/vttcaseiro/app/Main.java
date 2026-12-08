@@ -114,6 +114,8 @@ public class Main extends Application {
 
     Stage stage;
     MesaRepository mesaRepository;
+    /** Roda quando a proxima conexao der certo (NetworkActions); usado pra guardar a mesa online na lista. */
+    Runnable afterConnect;
     MesaService mesaService;
     CharacterService characterService;
     MobService mobService;
@@ -372,7 +374,9 @@ public class Main extends Application {
     /** Entrar na mesa de outra pessoa direto da tela inicial: abre a pasta local dessa mesa e conecta. */
     private boolean onJoinOnline(MesaRepository mesa, MesaSelectorView.JoinRequest req) {
         if (!onMesaChosen(mesa)) return false;
-        com.vttcaseiro.view.SavedJoins.save(mesa.getRoot(), req); // da proxima vez e so clicar nela na tela inicial
+        // da proxima vez e so clicar nela na tela inicial; so guarda se conectar (endereco/senha errada nao vira cartao)
+        java.nio.file.Path root = mesa.getRoot();
+        afterConnect = () -> com.vttcaseiro.view.SavedJoins.save(root, req);
         networkService.connectThroughRelay(req.relayCode());
         networkService.setJoinAsSpectator(req.spectator());
         network.onConnect(req.playerName(), req.host(), req.port(), req.tablePassword(), req.asGm(), req.masterPassword(), req.tls());

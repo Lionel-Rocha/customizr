@@ -199,7 +199,21 @@ public class MesaSelectorView {
         applyScene(root, 900, 560, "Customizr");
     }
 
+    /** Pasta da lista mostrada agora e quantas mesas online ela tinha (pra atualizar ao voltar pra esta janela). */
+    private Path listedFolder;
+    private int listedSaved = -1;
+    private boolean watchingFocus;
+
     private void showMesaList(Path baseFolder) {
+        listedFolder = baseFolder;
+        listedSaved = SavedJoins.list(baseFolder).size();
+        if (!watchingFocus) {
+            watchingFocus = true;
+            // a mesa entrou em outra janela: ao voltar pra ca, ela ja aparece em "ja entrou"
+            stage.focusedProperty().addListener((o, was, now) -> {
+                if (now && listedFolder != null && SavedJoins.list(listedFolder).size() != listedSaved) showMesaList(listedFolder);
+            });
+        }
         VBox right = new VBox(12);
         right.setPadding(new Insets(26, 30, 22, 28));
         HBox.setHgrow(right, Priority.ALWAYS);
@@ -761,13 +775,15 @@ public class MesaSelectorView {
         if (asked.isEmpty()) return;
         JoinRequest req = asked.get();
         Path folder = onlineFolder(baseFolder, req);
-        if (joinWith(folder, req) && inNewWindow()) showMesaList(baseFolder); // aparece em "já entrou"
+        joinWith(folder, req); // aparece em "já entrou" quando conectar (a lista se atualiza ao voltar pra esta janela)
     }
 
     /** Entra na mesa online (nesta janela ou numa nova) e guarda como entrar, pra proxima vez ser um clique. */
     private boolean joinWith(Path folder, JoinRequest req) {
         if (openElsewhere(folder, "Essa mesa online")) return false;
-        SavedJoins.save(folder, req);
+        // so atualiza quem ja esta na lista; mesa nova entra quando a outra janela conectar (endereco ou senha errada
+        // nao vira cartao quebrado)
+        if (SavedJoins.isSaved(folder)) SavedJoins.save(folder, req);
         if (inNewWindow()) {
             onNewWindow.accept(folder, req);
             return true;

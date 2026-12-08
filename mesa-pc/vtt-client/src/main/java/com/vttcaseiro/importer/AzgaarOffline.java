@@ -107,7 +107,9 @@ public final class AzgaarOffline {
                 if (line == null || line.isEmpty()) return;
                 boolean close = false;
                 String header;
+                int headers = 0;
                 while ((header = readLine(in)) != null && !header.isEmpty()) {
+                    if (++headers > 100) return; // pedido sem fim: corta
                     if (header.toLowerCase(Locale.ROOT).startsWith("connection:") && header.toLowerCase(Locale.ROOT).contains("close")) close = true;
                 }
                 String[] parts = line.split(" ");
@@ -120,8 +122,8 @@ public final class AzgaarOffline {
                 Path file;
                 try {
                     file = resolve(base, new URI(parts[1]));
-                } catch (java.net.URISyntaxException ex) {
-                    file = null;
+                } catch (java.net.URISyntaxException | RuntimeException ex) {
+                    file = null; // endereco estranho (ex.: caractere que o Windows nao aceita em nome de arquivo): 404
                 }
                 if (file == null || !Files.isRegularFile(file)) {
                     reply(out, 404, "text/plain", null, close);
@@ -167,8 +169,12 @@ public final class AzgaarOffline {
         // o site foi montado pra morar em /Fantasy-Map-Generator/ (como no GitHub): os arquivos pedem esse caminho
         if (p.startsWith(PREFIX)) p = p.substring(PREFIX.length() - 1);
         if (p.endsWith("/")) p += "index.html";
-        Path f = base.resolve(p.substring(1)).normalize();
-        return f.startsWith(base) ? f : null;
+        try {
+            Path f = base.resolve(p.substring(1)).normalize();
+            return f.startsWith(base) ? f : null;
+        } catch (java.nio.file.InvalidPathException ex) {
+            return null; // caractere que o Windows nao aceita em nome de arquivo
+        }
     }
 
     /** Desliga o servidor (testes). */

@@ -40,6 +40,11 @@ public final class SavedJoins {
         write(folder, label, req);
     }
 
+    /** Esta mesa ja esta na lista? (so entra nela depois de conectar de verdade) */
+    public static boolean isSaved(Path folder) {
+        return folder != null && read(folder).isPresent();
+    }
+
     /** Troca o nome que aparece no cartao. */
     public static void rename(Path folder, String label) {
         read(folder).ifPresent(s -> write(folder, label == null || label.isBlank() ? defaultLabel(s.request()) : label.strip(),
