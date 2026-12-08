@@ -814,6 +814,10 @@ public class CharacterSheetView {
         for (Condition c : Condition.values()) {
             if (c == Condition.EXHAUSTION) continue; // exaustao tem nivel proprio, logo abaixo
             CheckBox box = new CheckBox(c.label());
+            javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip(c.tooltip());
+            tip.setWrapText(true);
+            tip.setMaxWidth(360);
+            box.setTooltip(tip);
             box.setSelected(sheet.hasCondition(c));
             box.selectedProperty().addListener((obs, old, v) -> {
                 sheet.setCondition(c, v);
@@ -1006,15 +1010,8 @@ public class CharacterSheetView {
         CharacterSheet target = sheet;
         actions.rollD20Then(target, "Teste contra a morte", 0, RollKind.DEATH_SAVE, null, rollMode, hiddenRolls, natural -> {
             CharacterSheet.DeathSaveOutcome outcome = target.applyDeathSave(natural);
-            String text = switch (outcome) {
-                case REVIVED -> target.getName() + " tira 20 no teste contra a morte e volta com 1 PV!";
-                case SUCCESS -> target.getName() + ": sucesso no teste contra a morte (" + target.getDeathSaveSuccesses() + "/3).";
-                case STABLE -> target.getName() + " está estável (3 sucessos): fica a 0 PV, inconsciente, sem rolar mais.";
-                case FAILURE -> target.getName() + ": falha no teste contra a morte (" + target.getDeathSaveFailures() + "/3)"
-                        + (natural <= 1 ? " -- 1 natural conta como duas." : ".");
-                case DEAD -> target.getName() + " morreu (3 falhas no teste contra a morte).";
-                case NONE -> null;
-            };
+            String text = CharacterSheet.describeDeathSave(target.getName(), outcome, natural,
+                    target.getDeathSaveSuccesses(), target.getDeathSaveFailures());
             if (text != null) actions.chat(target, text);
             if (target == sheet) changed();
         });

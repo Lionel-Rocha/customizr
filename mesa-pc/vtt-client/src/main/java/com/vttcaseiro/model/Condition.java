@@ -43,4 +43,53 @@ public enum Condition {
     public String label() { return label; }
     public String abbreviation() { return abbreviation; }
     public String colorHex() { return colorHex; }
+
+    /** Nome original do jogo, em ingles ("Poisoned"). */
+    public String englishName() {
+        return name().charAt(0) + name().substring(1).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** "Poisoned (Envenenado)". */
+    public String title() {
+        return englishName() + " (" + label + ")";
+    }
+
+    /** O que a condicao faz, resumido com palavras nossas (regras 2024 / SRD 5.2.1). */
+    public String rules() {
+        return switch (this) {
+            case BLINDED -> "Não enxerga: falha em testes que dependem da visão. Ataques contra ele têm vantagem; "
+                    + "os ataques dele têm desvantagem.";
+            case CHARMED -> "Não pode atacar quem o enfeitiçou nem mirá-lo com efeitos nocivos. Quem enfeitiçou tem "
+                    + "vantagem nos testes de interação social com ele.";
+            case DEAFENED -> "Não ouve: falha em testes que dependem da audição.";
+            case EXHAUSTION -> "Cada nível: -2 em todo teste de d20 e -1,5 m de deslocamento. No nível 6, morre. "
+                    + "Um descanso longo tira 1 nível.";
+            case FRIGHTENED -> "Desvantagem em testes de atributo e ataques enquanto vê a fonte do medo. Não pode "
+                    + "chegar mais perto dela por vontade própria.";
+            case GRAPPLED -> "Deslocamento 0. Desvantagem nos ataques contra quem não for quem o agarra. Quem agarra "
+                    + "pode arrastá-lo (gasta deslocamento extra).";
+            case INCAPACITATED -> "Não faz ações, ações bônus nem reações, não fala e perde a concentração. "
+                    + "Rola a iniciativa com desvantagem.";
+            case INVISIBLE -> "Vantagem na iniciativa. Não é afetado por efeitos que precisam vê-lo. Ataques contra "
+                    + "ele têm desvantagem; os dele têm vantagem (a não ser que o outro o veja de algum jeito).";
+            case PARALYZED -> "Incapacitado e com deslocamento 0. Falha nas salvaguardas de FOR e DES. Ataques contra "
+                    + "ele têm vantagem, e acerto de quem está a até 1,5 m é crítico.";
+            case PETRIFIED -> "Vira pedra (ou outra matéria): incapacitado, deslocamento 0, falha nas salvaguardas de "
+                    + "FOR e DES, ataques contra ele têm vantagem. Resistência a todo dano e imune a veneno.";
+            case POISONED -> "Desvantagem em jogadas de ataque e testes de atributo.";
+            case PRONE -> "Só rasteja ou se levanta (gasta metade do deslocamento). Desvantagem nos ataques. Ataque "
+                    + "contra ele a até 1,5 m tem vantagem; de mais longe, desvantagem.";
+            case RESTRAINED -> "Deslocamento 0. Ataques contra ele têm vantagem; os dele têm desvantagem. "
+                    + "Desvantagem nas salvaguardas de DES.";
+            case STUNNED -> "Incapacitado. Falha nas salvaguardas de FOR e DES. Ataques contra ele têm vantagem.";
+            case UNCONSCIOUS -> "Incapacitado e caído (Prone), larga o que segura, deslocamento 0, não percebe nada em "
+                    + "volta. Falha nas salvaguardas de FOR e DES; ataques contra ele têm vantagem, e acerto de quem "
+                    + "está a até 1,5 m é crítico.";
+        };
+    }
+
+    /** Texto do balaozinho: titulo e regra. */
+    public String tooltip() {
+        return title() + "\n" + rules();
+    }
 }

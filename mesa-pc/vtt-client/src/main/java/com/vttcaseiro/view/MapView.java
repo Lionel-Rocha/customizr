@@ -183,6 +183,8 @@ public class MapView extends Pane {
     private final java.util.List<double[]> measureWaypoints = new java.util.ArrayList<>();
     private final javafx.scene.shape.Polyline measurePath = new javafx.scene.shape.Polyline();
     private long measureWaypointCells;
+    /** Casas a mais (terreno dificil) nos trechos ja fechados da regua. */
+    private long measureWaypointExtra;
     /** Comprimento dos trechos ja fechados em pixels (mapa de mundo: viagem em linha reta, nao casas). */
     private double measureWaypointPx;
     private double[] measureEnd;
@@ -201,7 +203,10 @@ public class MapView extends Pane {
             return true;
         }
         if (measuring && measureLine.isVisible() && measureEnd != null) {
-            measureWaypointCells += scene.getGrid().cellsBetween(measureStartX, measureStartY, measureEnd[0], measureEnd[1]);
+            long seg = scene.getGrid().cellsBetween(measureStartX, measureStartY, measureEnd[0], measureEnd[1]);
+            measureWaypointCells += seg;
+            measureWaypointExtra += com.vttcaseiro.service.ZoneRules.terrainExtra(scene, viewFloor,
+                    measureStartX, measureStartY, measureEnd[0], measureEnd[1], seg);
             measureWaypointPx += Math.hypot(measureEnd[0] - measureStartX, measureEnd[1] - measureStartY);
             if (measurePath.getPoints().isEmpty()) measurePath.getPoints().addAll(measureStartX, measureStartY);
             measurePath.getPoints().addAll(measureEnd[0], measureEnd[1]);
@@ -3311,6 +3316,10 @@ public class MapView extends Pane {
         }
 
         /** Mestre: nota so dele neste token (aparece ao passar o mouse). */
+        /** O token caiu: rola o dano de queda e deixa Caído. */
+        default void fall(TokenModel token, int feet) {
+        }
+
         default void editGmNote(TokenModel token) {
         }
 
@@ -3849,12 +3858,27 @@ public class MapView extends Pane {
         dialog.setHeaderText("Em pés. 0 = no chão; negativo = abaixo (cavando).");
         javafx.scene.control.Spinner<Integer> feet = new javafx.scene.control.Spinner<>(-1000, 10000, token.getElevationFeet(), 5);
         feet.setEditable(true);
-        dialog.getDialogPane().setContent(new javafx.scene.layout.HBox(8, new Label("Altura (pés)"), feet));
+        int before = token.getElevationFeet();
+        // baixou 10 pés ou mais: sugere o dano de queda (quem pousa voando desmarca)
+        javafx.scene.control.CheckBox fell = new javafx.scene.control.CheckBox();
+        fell.setVisible(false);
+        fell.setManaged(false);
+        feet.valueProperty().addListener((o, a, v) -> {
+            int dice = com.vttcaseiro.service.TableService.fallDice(before - (v == null ? before : v));
+            fell.setVisible(dice > 0);
+            fell.setManaged(dice > 0);
+            fell.setText("Foi uma queda: " + dice + "d6 de dano e fica Caído (Prone)");
+        });
+        dialog.getDialogPane().setContent(new javafx.scene.layout.VBox(8,
+                new javafx.scene.layout.HBox(8, new Label("Altura (pés)"), feet), fell));
         dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
                 javafx.scene.control.ButtonType.CANCEL);
         dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK)
-                .ifPresent(b -> tokenActions.editToken(token, "Altura de " + token.getName(),
-                        t -> t.setElevationFeet(feet.getValue())));
+                .ifPresent(b -> {
+                    int after = feet.getValue();
+                    tokenActions.editToken(token, "Altura de " + token.getName(), t -> t.setElevationFeet(after));
+                    if (fell.isVisible() && fell.isSelected()) tokenActions.fall(token, before - after);
+                });
     }
 
     /** Submenu "Olhando para": 8 direcoes ou nenhuma (a setinha na borda do token). */
@@ -4406,6 +4430,7 @@ public class MapView extends Pane {
             measureWaypoints.clear();
             measurePath.getPoints().clear();
             measureWaypointCells = 0;
+            measureWaypointExtra = 0;
             measureWaypointPx = 0;
             measureEnd = null;
             measureStartX = p.getX();
@@ -4666,14 +4691,17 @@ public class MapView extends Pane {
     private void updateMeasureLabel(double x1, double y1, double x2, double y2) {
         double cellSize = scene.getGrid().getCellSize();
         double feetPerCell = scene.getGrid().getFeetPerCell();
-        long cells = scene.getGrid().cellsBetween(x1, y1, x2, y2) + measureWaypointCells;
+        long seg = scene.getGrid().cellsBetween(x1, y1, x2, y2);
+        long extra = measureWaypointExtra + com.vttcaseiro.service.ZoneRules.terrainExtra(scene, viewFloor, x1, y1, x2, y2, seg);
+        long cells = seg + measureWaypointCells + extra;
         long feet = Math.round(cells * feetPerCell);
         if (Distances.isWorldScale(feetPerCell) && cellSize > 0) {
             // mapa de mundo: distancia de viagem em linha reta e quanto tempo leva
             double px = measureWaypointPx + Math.hypot(x2 - x1, y2 - y1);
             measureLabel.setText(Distances.travel(px / cellSize * feetPerCell));
         } else {
-            measureLabel.setText(Distances.feetAndMeters(feet) + " · " + cells + " casa" + (cells == 1 ? "" : "s"));
+            measureLabel.setText(Distances.feetAndMeters(feet) + " · " + cells + " casa" + (cells == 1 ? "" : "s")
+                    + (extra > 0 ? " (terreno difícil)" : ""));
         }
         measureLabel.setLayoutX((x1 + x2) / 2);
         measureLabel.setLayoutY((y1 + y2) / 2 - 10);

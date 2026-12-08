@@ -108,6 +108,22 @@ public final class TokenLink {
         return token;
     }
 
+    /** PV rolado pela formula do monstro ("2d6+2"); formula vazia ou invalida = o PV medio. Nunca menos de 1. */
+    public static int rollHitPoints(MobSheet mob, java.util.Random random) {
+        String formula = mob.getHitPointsFormula();
+        if (formula == null || formula.isBlank()) return Math.max(1, mob.getHitPointsAverage());
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\s*(\\d+)\\s*[dD]\\s*(\\d+)\\s*(?:([+-])\\s*(\\d+))?\\s*$")
+                .matcher(formula);
+        if (!m.matches()) return Math.max(1, mob.getHitPointsAverage());
+        int count = Integer.parseInt(m.group(1));
+        int sides = Integer.parseInt(m.group(2));
+        if (count <= 0 || count > 200 || sides <= 0 || sides > 100) return Math.max(1, mob.getHitPointsAverage());
+        int total = 0;
+        for (int i = 0; i < count; i++) total += 1 + random.nextInt(sides);
+        if (m.group(3) != null) total += ("-".equals(m.group(3)) ? -1 : 1) * Integer.parseInt(m.group(4));
+        return Math.max(1, total);
+    }
+
     /** Pequeno/Medio = 1, Grande = 2, Enorme = 3, Imenso = 4 celulas. */
     public static double cellsForSize(String size) {
         if (size == null) return 1;

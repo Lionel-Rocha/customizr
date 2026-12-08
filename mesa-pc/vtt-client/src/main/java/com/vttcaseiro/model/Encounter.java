@@ -73,6 +73,21 @@ public class Encounter {
         reactionsUsed = new ArrayList<>();
     }
 
+    /** Habilidades com Recharge ja gastas: "idDoToken|Fire Breath" (o d6 devolve no comeco da vez do monstro). */
+    private List<String> rechargeUsed = new ArrayList<>();
+
+    public boolean isRechargeUsed(String tokenId, String ability) {
+        return rechargeUsed != null && rechargeUsed.contains(tokenId + "|" + ability);
+    }
+
+    /** @return mudou alguma coisa? */
+    public boolean setRechargeUsed(String tokenId, String ability, boolean used) {
+        if (tokenId == null || ability == null || used == isRechargeUsed(tokenId, ability)) return false;
+        if (rechargeUsed == null) rechargeUsed = new ArrayList<>(); // cena salva antes disto existir
+        String key = tokenId + "|" + ability;
+        return used ? rechargeUsed.add(key) : rechargeUsed.remove(key);
+    }
+
     /** Relogio do turno: segundos por turno (0 = desligado), pausado e quantas vezes o mestre reiniciou. */
     private int turnSeconds;
     private boolean timerPaused;

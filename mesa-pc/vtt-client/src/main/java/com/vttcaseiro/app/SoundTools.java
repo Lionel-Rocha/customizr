@@ -222,6 +222,83 @@ final class SoundTools {
         ui.gmAudio(com.vttcaseiro.model.AudioCommand.playOnce(com.vttcaseiro.model.AudioCommand.MUSIC, se.getId(), se.getName()));
     }
 
+    // ---------------- Mesa de efeitos (Shift+1 a Shift+9) ----------------
+
+    private final List<Button> boardButtons = new ArrayList<>();
+
+    /** Toca o efeito da posicao (0 a 8) pra todos. false = vazia ou nao e o mestre. */
+    boolean playBoardSlot(int slot) {
+        if (!ui.networkService.isGm() || ui.mesaRepository == null || ui.soundIndex == null) return false;
+        if (slot < 0 || slot >= com.vttcaseiro.library.SoundBoard.SLOTS) return false;
+        String id = com.vttcaseiro.library.SoundBoard.load(ui.mesaRepository.getRoot()).get(slot);
+        if (id == null) return false;
+        com.vttcaseiro.model.SoundEntry se = ui.soundIndex.load().stream().filter(x -> id.equals(x.getId())).findFirst().orElse(null);
+        if (se == null) return false;
+        ui.gmAudio(com.vttcaseiro.model.AudioCommand.play(com.vttcaseiro.model.AudioCommand.SFX, se.getId(), se.getName()));
+        return true;
+    }
+
+    private void refreshBoard() {
+        if (ui.mesaRepository == null || ui.soundIndex == null) return;
+        List<String> slots = com.vttcaseiro.library.SoundBoard.load(ui.mesaRepository.getRoot());
+        List<com.vttcaseiro.model.SoundEntry> all = ui.soundIndex.load();
+        for (int i = 0; i < boardButtons.size(); i++) {
+            String id = slots.get(i);
+            String name = id == null ? null : all.stream().filter(x -> id.equals(x.getId()))
+                    .map(com.vttcaseiro.model.SoundEntry::getName).findFirst().orElse(null);
+            Button b = boardButtons.get(i);
+            b.setText((i + 1) + "  " + (name == null ? "(vazio)" : name));
+            b.setDisable(false);
+            b.setOpacity(name == null ? 0.6 : 1);
+        }
+    }
+
+    private void setBoardSlot(int slot, String soundId) {
+        List<String> slots = com.vttcaseiro.library.SoundBoard.load(ui.mesaRepository.getRoot());
+        slots.set(slot, soundId);
+        try {
+            com.vttcaseiro.library.SoundBoard.save(ui.mesaRepository.getRoot(), slots);
+        } catch (IOException ex) {
+            ui.showError("Não deu pra salvar a mesa de efeitos: " + ex.getMessage());
+        }
+        refreshBoard();
+    }
+
+    private VBox buildSoundBoard(ListView<com.vttcaseiro.model.SoundEntry> library) {
+        boardButtons.clear();
+        for (int i = 0; i < com.vttcaseiro.library.SoundBoard.SLOTS; i++) {
+            int slot = i;
+            Button b = new Button();
+            b.setMaxWidth(Double.MAX_VALUE);
+            b.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            b.setTooltip(new Tooltip("Clique ou Shift+" + (i + 1) + " no mapa: toca pra todos, uma vez. "
+                    + "Botão direito: pôr o som escolhido na lista aqui, ou esvaziar."));
+            b.setOnAction(e -> {
+                if (!playBoardSlot(slot)) {
+                    com.vttcaseiro.model.SoundEntry se = library.getSelectionModel().getSelectedItem();
+                    if (se != null) setBoardSlot(slot, se.getId());
+                    else ui.showError("Escolha um som na lista acima e clique aqui (ou botão direito > Pôr o escolhido aqui).");
+                }
+            });
+            javafx.scene.control.MenuItem put = new javafx.scene.control.MenuItem("Pôr o escolhido da lista aqui");
+            put.setOnAction(e -> {
+                com.vttcaseiro.model.SoundEntry se = library.getSelectionModel().getSelectedItem();
+                if (se == null) ui.showError("Escolha um som na lista acima primeiro.");
+                else setBoardSlot(slot, se.getId());
+            });
+            javafx.scene.control.MenuItem clear = new javafx.scene.control.MenuItem("Esvaziar");
+            clear.setOnAction(e -> setBoardSlot(slot, null));
+            b.setContextMenu(new javafx.scene.control.ContextMenu(put, clear));
+            boardButtons.add(b);
+        }
+        refreshBoard();
+        Label hint = new Label("Efeitos na hora (porta, grito, trovão): clique ou Shift+1 a Shift+9 com o mapa em foco. "
+                + "Botão vazio: clique com um som escolhido na lista pra guardá-lo ali.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        return new VBox(6, ui.sectionLabel("Mesa de efeitos"), ui.buttonGrid(3, boardButtons.toArray(Button[]::new)), hint);
+    }
+
     Tab buildSoundTab() {
         VBox box = new VBox(8);
         box.setPadding(new Insets(12));
@@ -251,6 +328,7 @@ final class SoundTools {
             }
             ui.soundIndex.save(all);
             reload.run();
+            refreshBoard();
         });
         library.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
         Button playlistButton = new Button("Tocar em sequência", com.vttcaseiro.view.Icons.icon("next", 14));
@@ -292,6 +370,7 @@ final class SoundTools {
             all.removeIf(x -> se.getId().equals(x.getId()));
             ui.soundIndex.save(all);
             reload.run();
+            refreshBoard();
         });
         Label hint = new Label("Música e ambiente ficam em loop e tocam pra todos (quem entra depois também ouve). "
                 + "Quem joga pelo programa ou pelo navegador baixa o som do seu computador.");
@@ -300,7 +379,8 @@ final class SoundTools {
         Label playAs = new Label("Tocar o escolhido como");
         playAs.getStyleClass().add("label-muted");
         VBox gmBox = new VBox(8, ui.sectionHeader("Sons da mesa", ui.iconize(add), ui.iconize(remove)), library, playAs,
-                ui.buttonGrid(3, music, ambient, sfx), ui.buttonGrid(stopMusic, stopAmbient), playlistRow(playlistButton, shuffleBox), hint);
+                ui.buttonGrid(3, music, ambient, sfx), ui.buttonGrid(stopMusic, stopAmbient), playlistRow(playlistButton, shuffleBox), hint,
+                buildSoundBoard(library));
         gmBox.getStyleClass().add("panel-section");
         Runnable gmOnly = () -> {
             boolean gm = ui.networkService.isGm();

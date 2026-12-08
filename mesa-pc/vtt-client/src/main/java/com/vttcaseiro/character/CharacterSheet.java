@@ -83,6 +83,8 @@ public class CharacterSheet {
      * faixa, porque na mesa 3 sucessos estabiliza e 3 falhas mata. */
     private int deathSaveSuccesses;
     private int deathSaveFailures;
+    /** Estavel a 0 PV (3 sucessos): nao rola mais sozinho na vez ate curar ou levar dano. */
+    private boolean stable;
 
     private List<Attack> attacks = new ArrayList<>();
     private List<String> languages = new ArrayList<>();
@@ -493,6 +495,27 @@ public class CharacterSheet {
     public int getDeathSaveFailures() { return deathSaveFailures; }
     public void setDeathSaveFailures(int count) { this.deathSaveFailures = clampDeathSave(count); }
 
+    public boolean isStable() { return stable; }
+    public void setStable(boolean stable) { this.stable = stable; }
+
+    /** Precisa rolar teste contra a morte: a 0 PV, nem estavel nem morto. */
+    public boolean needsDeathSave() {
+        return hpCurrent != null && hpCurrent <= 0 && !stable && deathSaveFailures < 3;
+    }
+
+    /** Texto do chat pro resultado de um teste contra a morte (null = nada mudou). */
+    public static String describeDeathSave(String name, DeathSaveOutcome outcome, int natural, int successes, int failures) {
+        return switch (outcome) {
+            case REVIVED -> name + " tira 20 no teste contra a morte e volta com 1 PV!";
+            case SUCCESS -> name + ": sucesso no teste contra a morte (" + successes + "/3).";
+            case STABLE -> name + " está estável (3 sucessos): fica a 0 PV, inconsciente, sem rolar mais.";
+            case FAILURE -> name + ": falha no teste contra a morte (" + failures + "/3)"
+                    + (natural <= 1 ? " -- 1 natural conta como duas." : ".");
+            case DEAD -> name + " morreu (3 falhas no teste contra a morte).";
+            case NONE -> null;
+        };
+    }
+
     public void resetDeathSaves() {
         deathSaveSuccesses = 0;
         deathSaveFailures = 0;
@@ -531,6 +554,7 @@ public class CharacterSheet {
             setDeathSaveSuccesses(deathSaveSuccesses + 1);
             if (deathSaveSuccesses >= 3) {
                 resetDeathSaves();
+                stable = true;
                 return DeathSaveOutcome.STABLE;
             }
             return DeathSaveOutcome.SUCCESS;
@@ -991,6 +1015,7 @@ public class CharacterSheet {
             setCondition(com.vttcaseiro.model.Condition.UNCONSCIOUS, true);
         }
         if (wasDown && rest > 0) {
+            stable = false; // dano em quem estava estavel: volta a rolar
             setDeathSaveFailures(deathSaveFailures + 1);
         }
         Integer dc = null;
@@ -1018,6 +1043,7 @@ public class CharacterSheet {
         hpCurrent = hpMax == null ? healed : Math.min(hpMax, healed);
         if (current == 0 && hpCurrent > 0) {
             resetDeathSaves();
+            stable = false;
             setCondition(com.vttcaseiro.model.Condition.UNCONSCIOUS, false);
         }
         return hpCurrent;
@@ -1035,6 +1061,7 @@ public class CharacterSheet {
     public void longRest() {
         if (hpMax != null) hpCurrent = hpMax;
         hpTemp = 0;
+        stable = false;
         hitDiceSpent = 0;
         if (hitDiceSpentByDie != null) hitDiceSpentByDie.clear();
         spellSlots.restoreAll();

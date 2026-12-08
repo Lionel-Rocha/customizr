@@ -233,6 +233,38 @@ public class TableService {
         }
     }
 
+    /** Dados de queda (regras 2024): 1d6 a cada 10 pés, no máximo 20d6. */
+    public static int fallDice(int feet) {
+        return Math.max(0, Math.min(20, feet / 10));
+    }
+
+    /** O token caiu {@code feet} pés: rola o dano de queda, aplica e deixa Caído (Prone). */
+    public void fall(TokenModel token, int feet) {
+        int dice = fallDice(feet);
+        if (dice == 0 || !canControl(token)) return;
+        RollResult roll;
+        try {
+            roll = DiceRoller.roll(dice + "d6");
+        } catch (DiceException ex) {
+            return;
+        }
+        announceAbout(token, token.getName() + " cai " + feet + " pés: " + roll.detail() + " = " + roll.total()
+                + " de dano de queda (concussão).");
+        damage(token, roll.total());
+        List<String> conditions = new ArrayList<>(token.getConditions());
+        Optional<CharacterSheet> sheet = linkedSheet(token);
+        if (sheet.isPresent()) {
+            conditions = new ArrayList<>();
+            for (com.vttcaseiro.model.Condition c : com.vttcaseiro.model.Condition.values()) {
+                if (sheet.get().hasCondition(c)) conditions.add(c.name());
+            }
+        }
+        if (!conditions.contains(com.vttcaseiro.model.Condition.PRONE.name())) {
+            conditions.add(com.vttcaseiro.model.Condition.PRONE.name());
+            setConditions(token, conditions);
+        }
+    }
+
     public void heal(TokenModel token, int amount) {
         Optional<CharacterSheet> sheet = linkedSheet(token);
         if (sheet.isPresent()) {
@@ -603,7 +635,59 @@ public class TableService {
             port.announce("Turno de: " + r.current().getName());
         }
         zoneDamageAtTurnStart(r.current());
+        deathSaveAtTurnStart(r.current());
+        for (TokenModel t : EncounterService.turnGroup(scene(), r.current())) rechargeAtTurnStart(t);
         publishEncounter();
+    }
+
+    /** Comeco da vez do monstro: rola o d6 de cada habilidade com Recharge ja gasta (so o mestre ve). */
+    void rechargeAtTurnStart(TokenModel token) {
+        com.vttcaseiro.mob.MobSheet mob = mobOf(token);
+        if (mob == null) return;
+        Encounter enc = scene().getEncounter();
+        for (com.vttcaseiro.mob.MobRecharge.Ability a : com.vttcaseiro.mob.MobRecharge.of(mob)) {
+            if (!enc.isRechargeUsed(token.getId(), a.name())) continue;
+            int d6;
+            try {
+                d6 = com.vttcaseiro.dice.DiceRoller.roll("1d6").total();
+            } catch (com.vttcaseiro.dice.DiceException ex) {
+                return;
+            }
+            boolean back = d6 >= a.from();
+            if (back) enc.setRechargeUsed(token.getId(), a.name(), false);
+            port.announceGm(token.getName() + ": " + a.label() + (back ? " voltou" : " ainda não voltou")
+                    + " (d6 = " + d6 + ").");
+        }
+    }
+
+    /** Mestre marcando que o monstro gastou (ou recuperou) uma habilidade com Recharge. */
+    public void setRechargeUsed(TokenModel token, String ability, boolean used) {
+        if (!port.isGm()) return;
+        if (!scene().getEncounter().setRechargeUsed(token.getId(), ability, used)) return;
+        port.announceGm(token.getName() + (used ? " gastou " : " recuperou ") + ability + ".");
+        publishEncounter();
+    }
+
+    /** Personagem a 0 PV chegou na vez: rola o teste contra a morte e marca na ficha. */
+    void deathSaveAtTurnStart(TokenModel token) {
+        if (characters == null) return;
+        Optional<CharacterSheet> found = linkedSheet(token);
+        if (found.isEmpty() || !found.get().needsDeathSave()) return;
+        CharacterSheet sheet = found.get();
+        int natural;
+        try {
+            natural = com.vttcaseiro.dice.DiceRoller.roll("1d20").total();
+        } catch (com.vttcaseiro.dice.DiceException ex) {
+            return;
+        }
+        CharacterSheet.DeathSaveOutcome outcome = sheet.applyDeathSave(natural);
+        String text = CharacterSheet.describeDeathSave(sheet.getName(), outcome, natural,
+                sheet.getDeathSaveSuccesses(), sheet.getDeathSaveFailures());
+        if (text == null) return;
+        text = "Teste contra a morte na vez (d20 = " + natural + "): " + text;
+        if (token.isHiddenFromPlayers()) port.announceGm(text);
+        else port.announce(text);
+        afterSheetEditedOutside(sheet);
     }
 
     public void endEncounter() {

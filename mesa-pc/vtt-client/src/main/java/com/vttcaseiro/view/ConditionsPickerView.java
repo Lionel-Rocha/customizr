@@ -68,7 +68,12 @@ public class ConditionsPickerView {
         header.setWrapText(true);
         javafx.scene.layout.FlowPane official = new javafx.scene.layout.FlowPane(6, 6);
         for (Condition c : Condition.values()) {
-            official.getChildren().add(toggle(StatusIcons.nameFor(c), c.label(), conditions, c.name()));
+            javafx.scene.control.ToggleButton b = toggle(StatusIcons.nameFor(c), c.label(), conditions, c.name());
+            javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip(c.tooltip());
+            tip.setWrapText(true);
+            tip.setMaxWidth(360);
+            b.setTooltip(tip);
+            official.getChildren().add(b);
         }
         VBox content = new VBox(8, header, official);
         if (onMarkers != null) {

@@ -122,6 +122,8 @@ public class Main extends Application {
     MesaService mesaService;
     CharacterService characterService;
     MobService mobService;
+    /** Opcao: monstro novo no mapa com os PV rolados pelos dados de vida. */
+    static final String MOB_ROLLED_HP = "monstros.pvRolado";
     private MobImportService mobImportService;
     PartyService partyService;
     ImageAssetService imageAssetService;
@@ -1077,6 +1079,9 @@ public class Main extends Application {
 
         @Override public void damage(TokenModel token, int amount) {
             recorded("Dano em " + token.getName(), token, () -> table.damage(token, amount));
+        }
+        @Override public void fall(TokenModel token, int feet) {
+            recorded("Queda de " + token.getName(), token, () -> table.fall(token, feet));
         }
         @Override public void heal(TokenModel token, int amount) {
             recorded("Cura em " + token.getName(), token, () -> table.heal(token, amount));
@@ -5260,7 +5265,7 @@ public class Main extends Application {
                 mobCountLabel);
         Label mobHint = new Label("Clique duplo num monstro da lista pra abrir a ficha dele; botão direito pra "
                 + "editar, duplicar (ex.: \"Goblin chefe\"), renomear ou apagar. O token do monstro "
-                + "nasce com PV médio e bônus de iniciativa; o PV fica escondido dos jogadores.");
+                + "nasce com PV médio (ou rolado, em Configurações) e bônus de iniciativa; o PV fica escondido dos jogadores.");
         mobHint.getStyleClass().add("label-muted");
         mobHint.setWrapText(true);
         box.getChildren().addAll(mobFolders.bar(), mobListView, mobHint, divider());
@@ -6527,7 +6532,11 @@ public class Main extends Application {
                     "Nomes sortidos pros monstros (\"Goblin Feroz\" em vez de \"Goblin 2\")");
             flavor.setSelected(AppSettings.getBool("monstros.nomesSortidos", true));
             flavor.selectedProperty().addListener((o, a, b) -> AppSettings.setBool("monstros.nomesSortidos", b));
-            settings.getChildren().addAll(sectionLabel("Monstros"), flavor);
+            javafx.scene.control.CheckBox rolledHp = new javafx.scene.control.CheckBox(
+                    "PV rolado pros monstros (cada um nasce com os dados de vida rolados, em vez da média)");
+            rolledHp.setSelected(AppSettings.getBool(MOB_ROLLED_HP, false));
+            rolledHp.selectedProperty().addListener((o, a, b) -> AppSettings.setBool(MOB_ROLLED_HP, b));
+            settings.getChildren().addAll(sectionLabel("Monstros"), flavor, rolledHp);
             settings.getChildren().addAll(sectionLabel("Backup da mesa"), exportButton, backupHint);
             Button exportModule = new Button("Exportar módulo...", com.vttcaseiro.view.Icons.icon("download", 14));
             exportModule.setOnAction(e -> templatesUi.onExportModule());
@@ -11126,6 +11135,11 @@ public class Main extends Application {
                 displayName = mob.getName() + " " + (same + 1);
             }
             TokenModel token = com.vttcaseiro.service.TokenLink.tokenFromMob(mob, displayName);
+            if (AppSettings.getBool(MOB_ROLLED_HP, false)) {
+                int hp = com.vttcaseiro.service.TokenLink.rollHitPoints(mob, new java.util.Random());
+                token.setMaxHp(hp);
+                token.setCurrentHp(hp);
+            }
             if (token.getImageAssetId() == null && token.getImageData() != null) {
                 try {
                     token.setImageAssetId(imageAssetService.importBase64(token.getImageData()));
@@ -12182,6 +12196,11 @@ public class Main extends Application {
             return;
         }
         if (e.isControlDown() || e.isAltDown() || e.isMetaDown()) return;
+        if (e.isShiftDown() && com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode()) >= 0 && networkService.isGm()) {
+            soundUi.playBoardSlot(com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode())); // mesa de efeitos
+            e.consume();
+            return;
+        }
         List<TokenModel> sel = mapView.getSelectedTokens();
         boolean handled = true;
         String action = Keybindings.actionFor(e.getCode());

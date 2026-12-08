@@ -442,6 +442,18 @@ final class InitiativePanel {
         if (ui.sceneService.getScene().getEncounter().isActive() && ui.table.canControl(token)) {
             menu.getItems().addAll(reactionItem(token, "Reação usada"), new javafx.scene.control.SeparatorMenuItem());
         }
+        if (ui.sceneService.getScene().getEncounter().isActive() && ui.networkService.isGm()) {
+            String mobId = token.getFormId() != null ? token.getFormId() : token.getMobSheetId();
+            com.vttcaseiro.mob.MobSheet mob = mobId == null ? null : ui.mobService.findById(mobId).orElse(null);
+            List<com.vttcaseiro.mob.MobRecharge.Ability> abilities = com.vttcaseiro.mob.MobRecharge.of(mob);
+            for (com.vttcaseiro.mob.MobRecharge.Ability a : abilities) {
+                javafx.scene.control.CheckMenuItem item = new javafx.scene.control.CheckMenuItem(a.label() + " gasta");
+                item.setSelected(ui.sceneService.getScene().getEncounter().isRechargeUsed(token.getId(), a.name()));
+                item.setOnAction(e -> ui.table.setRechargeUsed(token, a.name(), item.isSelected()));
+                menu.getItems().add(item);
+            }
+            if (!abilities.isEmpty()) menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        }
         javafx.scene.control.MenuItem edit = new javafx.scene.control.MenuItem("Editar...");
         edit.setOnAction(e -> editTrackerEntry(token));
         javafx.scene.control.MenuItem mod = new javafx.scene.control.MenuItem("Modificador...");

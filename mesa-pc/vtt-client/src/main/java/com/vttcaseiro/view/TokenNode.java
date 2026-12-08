@@ -80,7 +80,10 @@ public class TokenNode extends StackPane {
         installDragHandlers();
         setOnMouseEntered(e -> highlightRing.setVisible(true));
         setOnMouseExited(e -> highlightRing.setVisible(selected));
-        Tooltip.install(this, new Tooltip(tooltipText()));
+        Tooltip tip = new Tooltip(tooltipText());
+        tip.setWrapText(true);
+        tip.setMaxWidth(420);
+        Tooltip.install(this, tip);
     }
 
     private final boolean canSeeHp;
@@ -189,15 +192,15 @@ public class TokenNode extends StackPane {
                     .append(": ").append(b.getValue()).append(" / ").append(b.getMax());
         }
         if (!model.getConditions().isEmpty()) {
-            java.util.List<String> labels = new java.util.ArrayList<>();
+            sb.append(NL).append("Condições:");
             for (String c : model.getConditions()) {
                 try {
-                    labels.add(Condition.valueOf(c).label());
+                    Condition cond = Condition.valueOf(c);
+                    sb.append(NL).append("• ").append(cond.title()).append(": ").append(cond.rules());
                 } catch (IllegalArgumentException ex) {
-                    labels.add(c);
+                    sb.append(NL).append("• ").append(c);
                 }
             }
-            sb.append(NL).append("Condições: ").append(String.join(", ", labels));
         }
         if (!model.getEffects().isEmpty()) sb.append(NL).append("Efeitos: ").append(String.join(", ", model.getEffects()));
         if (model.getInitiative() != null) sb.append(NL).append("Iniciativa: ").append(model.getInitiative());
