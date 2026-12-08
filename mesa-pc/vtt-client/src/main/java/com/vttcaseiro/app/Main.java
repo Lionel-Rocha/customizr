@@ -185,6 +185,10 @@ public class Main extends Application {
     }
     com.vttcaseiro.library.MacroStore macroStore;
     com.vttcaseiro.library.HandoutStore handoutStore;
+    /** Lixeira da mesa (cenas e anotacoes apagadas). */
+    com.vttcaseiro.library.TableTrash trash;
+    /** Notas do mestre nos tokens (so neste computador). */
+    com.vttcaseiro.library.TokenNotes tokenNotes;
     com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.RandomTable> tableStore;
     com.vttcaseiro.library.JsonListStore<com.vttcaseiro.model.CardDeck> deckStore;
     private com.vttcaseiro.library.JsonListStore<String> sceneQueueStore;
@@ -468,6 +472,9 @@ public class Main extends Application {
         this.table.setMobLookup(id -> mobService.findById(id).orElse(null));
         this.macroStore = new com.vttcaseiro.library.MacroStore(mesa.getRoot());
         this.handoutStore = new com.vttcaseiro.library.HandoutStore(mesa.getRoot());
+        this.trash = new com.vttcaseiro.library.TableTrash(mesa.getRoot());
+        this.tokenNotes = new com.vttcaseiro.library.TokenNotes(mesa.getRoot());
+        com.vttcaseiro.view.TokenNode.setGmNotes(id -> networkService.isGm() && tokenNotes != null ? tokenNotes.get(id) : null);
         templatesUi.templateStore = new com.vttcaseiro.library.TemplateStore(mesa.getRoot());
         this.tableStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "tabelas.json",
                 new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.RandomTable>>() { }.getType());
@@ -1016,6 +1023,11 @@ public class Main extends Application {
         @Override
         public void viewAs(TokenModel token) {
             Main.this.viewAs(java.util.Set.of(token.getId()), token.getName());
+        }
+
+        @Override
+        public void editGmNote(TokenModel token) {
+            Main.this.editTokenGmNote(token);
         }
 
         @Override
@@ -2917,6 +2929,20 @@ public class Main extends Application {
         kind.valueProperty().addListener((o, a, b) -> showShopPick.run());
         showShopPick.run();
         grid.addRow(7, shopLabel, shopPick);
+        // anotacao do diario: o cartao do pin ganha um botao que abre ela (jogador so ve se ela foi revelada pra ele)
+        ComboBox<String> notePick = new ComboBox<>();
+        String noNote = "(nenhuma)";
+        notePick.getItems().add(noNote);
+        java.util.Set<String> noteTitles = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (com.vttcaseiro.model.Handout h : journalUi.linkPool()) if (!h.getTitle().isBlank()) noteTitles.add(h.getTitle());
+        notePick.getItems().addAll(noteTitles);
+        notePick.setEditable(true);
+        notePick.setValue(pin.getLinkedNote() != null ? pin.getLinkedNote() : noNote);
+        notePick.setMaxWidth(Double.MAX_VALUE);
+        notePick.setTooltip(new Tooltip("O cartão do pin ganha um botão que abre esta anotação do Diário. "
+                + "Os jogadores só veem o botão se ela tiver sido revelada pra eles. "
+                + "No texto do pin, um nome entre [[ ]] também vira link."));
+        grid.addRow(8, new Label("Anotação"), notePick);
         HBox linkButtons = new HBox(6, newScene, generate);
         grid.add(linkButtons, 1, 5);
         Label linkHint = new Label("Ligado a uma cena, o pin vira uma porta: o mestre clica e a mesa toda vai pra la "
@@ -2947,6 +2973,8 @@ public class Main extends Application {
         pin.setText(text.getText());
         pin.setHidden(hidden.isSelected());
         pin.setLinkedScene(none.equals(link.getValue()) ? null : link.getValue());
+        String noteValue = notePick.getEditor().getText() == null ? notePick.getValue() : notePick.getEditor().getText();
+        pin.setLinkedNote(noteValue == null || noteValue.isBlank() || noNote.equals(noteValue.strip()) ? null : noteValue.strip());
         pin.setShopId(shopPick.isVisible() ? shopIds.get(shopPick.getValue()) : null);
         if (pin.getGeneratorUrl() == null) {
             pin.setGeneratorUrl(com.vttcaseiro.importer.GeneratorLinks.forPlace(pin.getTitle(), pin.getKind(), 0));
@@ -2962,6 +2990,38 @@ public class Main extends Application {
         g.setScaleX(0.45);
         g.setScaleY(0.45);
         return new StackPane(c, g);
+    }
+
+    /** Nota do mestre no token: so neste computador, aparece ao passar o mouse (jogador nunca recebe). */
+    void editTokenGmNote(TokenModel token) {
+        if (tokenNotes == null || !networkService.isGm()) return;
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Nota do mestre: " + token.getName());
+        javafx.scene.control.TextArea text = new javafx.scene.control.TextArea(
+                java.util.Objects.requireNonNullElse(tokenNotes.get(token.getId()), ""));
+        text.setPromptText("Ex.: tem a chave da cripta; foge quando cair pra metade dos PV; mente sobre o irmão.");
+        text.setWrapText(true);
+        text.setPrefRowCount(6);
+        text.setPrefColumnCount(36);
+        text.textProperty().addListener((o, a, b) -> {
+            if (b != null && b.length() > com.vttcaseiro.library.TokenNotes.MAX_LENGTH) {
+                text.setText(b.substring(0, com.vttcaseiro.library.TokenNotes.MAX_LENGTH));
+            }
+        });
+        text.getStyleClass().add(I18n.SKIP);
+        Label hint = new Label("Só você vê: fica neste computador e aparece quando passa o mouse no token. "
+                + "Os jogadores nunca recebem. Apague o texto pra tirar a nota.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        hint.setMaxWidth(420);
+        dialog.getDialogPane().setContent(new VBox(8, text, hint));
+        dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+        Platform.runLater(text::requestFocus);
+        dialog.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
+            tokenNotes.set(token.getId(), text.getText());
+            mapView.rebuildTokens();
+        });
     }
 
     /** Cria (e salva) uma cena nova a partir de uma imagem, SEM trocar a cena atual. Devolve o nome. */
@@ -3016,8 +3076,7 @@ public class Main extends Application {
         VBox card = new VBox(10, header);
         card.getStyleClass().add("pin-card");
         if (!pin.getText().isBlank()) {
-            Label body = new Label(pin.getText());
-            body.setWrapText(true);
+            javafx.scene.Node body = journalUi.renderRaw(pin.getText(), 0, 300, journalUi::openHandoutWindow);
             body.getStyleClass().add("pin-card-text");
             ScrollPane sp = new ScrollPane(body);
             sp.setFitToWidth(true);
@@ -3035,6 +3094,20 @@ public class Main extends Application {
             shop.getStyleClass().add("button-primary");
             shop.setOnAction(e -> openShop(pin.getShopId(), pin.getTitle()));
             actions.getChildren().add(shop);
+        }
+        if (pin.getLinkedNote() != null) {
+            com.vttcaseiro.model.Handout note = com.vttcaseiro.model.JournalLinks.find(pin.getLinkedNote(), journalUi.linkPool());
+            if (note != null) {
+                Button open = new Button("Abrir anotação", com.vttcaseiro.view.Icons.icon("sheet", 14));
+                open.setTooltip(new Tooltip(note.getTitle()));
+                open.setOnAction(e -> journalUi.openHandoutWindow(note));
+                actions.getChildren().add(open);
+            } else if (gm) {
+                Label missing = new Label("A anotação \"" + pin.getLinkedNote() + "\" não existe mais no Diário.");
+                missing.getStyleClass().add("label-muted");
+                missing.setWrapText(true);
+                card.getChildren().add(missing);
+            }
         }
         if (pin.getLinkedScene() != null) {
             if (gm) {
@@ -5175,21 +5248,42 @@ public class Main extends Application {
         compendiumSearchField.setPromptText("Buscar por nome (ex.: \"Fireball\", \"Aasimar\")...");
         compendiumSearchListView = new ListView<>();
         compendiumSearchListView.setPrefHeight(140);
-        compendiumSearchListView.setCellFactory(lv -> new ListCell<>() {
-            @Override
-            protected void updateItem(CompendiumEntry entry, boolean empty) {
-                super.updateItem(entry, empty);
-                setText(empty || entry == null ? null : entry.getName() + " (" + entry.getType() + ")");
-            }
+        compendiumSearchListView.setCellFactory(lv -> {
+            ListCell<CompendiumEntry> cell = new ListCell<>() {
+                @Override
+                protected void updateItem(CompendiumEntry entry, boolean empty) {
+                    super.updateItem(entry, empty);
+                    setText(empty || entry == null ? null
+                            : (CompendiumFavorites.isFavorite(entry.getId()) ? "\u2605 " : "") + entry.getName() + " (" + entry.getType() + ")");
+                }
+            };
+            javafx.scene.control.MenuItem fav = new javafx.scene.control.MenuItem();
+            fav.setOnAction(e -> {
+                if (cell.getItem() == null) return;
+                CompendiumFavorites.toggle(cell.getItem().getId());
+                compendiumSearchListView.refresh();
+            });
+            javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(fav);
+            menu.setOnShowing(e -> fav.setText(cell.getItem() != null && CompendiumFavorites.isFavorite(cell.getItem().getId())
+                    ? "Tirar dos favoritos" : "Favoritar (\u2605)"));
+            cell.setOnContextMenuRequested(e -> {
+                if (cell.getItem() == null) e.consume();
+            });
+            cell.setContextMenu(menu);
+            return cell;
         });
+        compendiumSearchListView.setTooltip(new Tooltip("Botão direito: favoritar. Favoritos têm \u2605 e aparecem primeiro."));
         compendiumSearchField.setOnAction(e -> onCompendiumSearch(compendiumSearchField.getText()));
         Button searchButton = new Button("Buscar");
         searchButton.setOnAction(e -> onCompendiumSearch(compendiumSearchField.getText()));
+        Button favoritesButton = new Button("\u2605 Favoritos");
+        favoritesButton.setTooltip(new Tooltip("Mostra só os seus favoritos (valem pra todas as mesas deste computador)."));
+        favoritesButton.setOnAction(e -> onCompendiumFavorites());
         Button attachButton = new Button("Anexar na ficha aberta");
         attachButton.getStyleClass().add("button-primary");
         attachButton.setOnAction(e -> onAttachSelectedCompendiumEntry());
         HBox.setHgrow(compendiumSearchField, Priority.ALWAYS);
-        compendium.getChildren().addAll(new HBox(6, compendiumSearchField, searchButton), compendiumSearchListView,
+        compendium.getChildren().addAll(new HBox(6, compendiumSearchField, searchButton, favoritesButton), compendiumSearchListView,
                 attachButton);
 
         Label compendiumSummary = new Label();
@@ -9167,6 +9261,7 @@ public class Main extends Application {
         };
         if (entry == null) {
             add.accept("Nova pasta", () -> onNewSceneFolder(""));
+            add.accept("Lixeira da mesa...", journalUi::showTrash);
             return menu;
         }
         if (!entry.folder()) {
@@ -10803,7 +10898,21 @@ public class Main extends Application {
     }
 
     private void onCompendiumSearch(String text) {
-        compendiumSearchListView.getItems().setAll(compendiumService.search(text == null ? "" : text));
+        compendiumSearchListView.setPlaceholder(null);
+        compendiumSearchListView.getItems().setAll(CompendiumFavorites.favoritesFirst(
+                compendiumService.search(text == null ? "" : text), CompendiumEntry::getId, CompendiumFavorites.load()));
+    }
+
+    private void onCompendiumFavorites() {
+        java.util.Set<String> fav = CompendiumFavorites.load();
+        List<CompendiumEntry> list = compendiumService.getCompendium().getEntries().stream()
+                .filter(en -> fav.contains(en.getId()))
+                .sorted(java.util.Comparator.comparing(CompendiumEntry::getName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        compendiumSearchListView.getItems().setAll(list);
+        if (list.isEmpty()) {
+            compendiumSearchListView.setPlaceholder(emptyHint("Nenhum favorito nesta mesa ainda.\nBotão direito num resultado da busca: Favoritar."));
+        }
     }
 
     private void onAttachSelectedCompendiumEntry() {

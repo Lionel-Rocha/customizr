@@ -3211,6 +3211,10 @@ public class MapView extends Pane {
         default void viewAs(TokenModel token) {
         }
 
+        /** Mestre: nota so dele neste token (aparece ao passar o mouse). */
+        default void editGmNote(TokenModel token) {
+        }
+
         void damage(TokenModel token, int amount);
 
         void heal(TokenModel token, int amount);
@@ -3615,6 +3619,7 @@ public class MapView extends Pane {
                 menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
                 menu.getItems().add(menuItem("Dar controle a...", () -> tokenActions.giveControl(token)));
                 menu.getItems().add(menuItem("Ver o mapa como " + token.getName(), () -> tokenActions.viewAs(token)));
+                menu.getItems().add(menuItem("Nota do mestre...", () -> tokenActions.editGmNote(token)));
                 menu.getItems().add(token.isHiddenFromPlayers()
                         ? menuItem("Revelar aos jogadores", () -> tokenActions.setHidden(token, false))
                         : menuItem("Esconder dos jogadores (camada do mestre)", () -> tokenActions.setHidden(token, true)));

@@ -79,6 +79,20 @@ final class JournalAndNotes {
             com.vttcaseiro.model.Handout h = ui.journalList.getSelectionModel().getSelectedItem();
             if (h != null) editHandout(h);
         });
+        Button duplicate = new Button("Duplicar a escolhida", com.vttcaseiro.view.Icons.icon("copy", 14));
+        duplicate.setTooltip(new Tooltip("Cria uma cópia (escondida) com o mesmo texto, imagem e etiquetas. "
+                + "Bom pra modelos: NPC, lugar, pista..."));
+        duplicate.setOnAction(e -> {
+            com.vttcaseiro.model.Handout h = ui.journalList.getSelectionModel().getSelectedItem();
+            if (h == null) return;
+            List<com.vttcaseiro.model.Handout> all = ui.handoutStore.load();
+            com.vttcaseiro.model.Handout copy = h.duplicate(com.vttcaseiro.model.Handout.copyTitle(h.getTitle(), linkPool()));
+            all.add(copy);
+            ui.handoutStore.save(all);
+            refreshJournal();
+            selectIn(ui.journalList, journalFilter, allJournal, copy, this::refreshJournal);
+            editHandout(copy);
+        });
         Button reveal = new Button("Revelar / esconder", com.vttcaseiro.view.Icons.icon("eye", 14));
         reveal.setTooltip(new Tooltip("Revelar manda a anotação pra todos os jogadores (e pra quem entrar depois)."));
         reveal.setOnAction(e -> {
@@ -99,10 +113,12 @@ final class JournalAndNotes {
         remove.setOnAction(e -> {
             com.vttcaseiro.model.Handout h = ui.journalList.getSelectionModel().getSelectedItem();
             if (h == null) return;
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + h.getTitle() + "\" do diário?");
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Apagar \"" + h.getTitle() + "\" do diário?\n\n"
+                    + "Ela vai pra lixeira da mesa: dá pra restaurar por " + com.vttcaseiro.library.TableTrash.KEEP_DAYS + " dias.");
             confirm.setHeaderText(null);
             confirm.initOwner(ui.stage);
             confirm.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
+                toTrash(com.vttcaseiro.library.TableTrash.JOURNAL, h);
                 List<com.vttcaseiro.model.Handout> all = ui.handoutStore.load();
                 all.removeIf(x -> x.getId().equals(h.getId()));
                 ui.handoutStore.save(all);
@@ -111,7 +127,8 @@ final class JournalAndNotes {
             });
         });
         journalFilter = filterField(this::refreshJournal);
-        HBox gmButtons = new HBox(4, ui.iconize(add), ui.iconize(sendImage), ui.iconize(edit), ui.iconize(reveal), ui.iconize(show), ui.iconize(remove));
+        HBox gmButtons = new HBox(4, ui.iconize(add), ui.iconize(sendImage), ui.iconize(edit), ui.iconize(duplicate), ui.iconize(reveal),
+                ui.iconize(show), ui.iconize(remove));
         gmButtons.setAlignment(Pos.CENTER_RIGHT);
         Label hint = new Label();
         hint.getStyleClass().add("label-muted");
@@ -134,7 +151,17 @@ final class JournalAndNotes {
             }
         }));
         byRole.run();
-        box.getChildren().addAll(ui.sectionHeader("Diário da mesa", gmButtons), journalFilter, ui.journalList, ui.journalViewer, hint,
+        Button export = new Button("Exportar o diário (HTML)", com.vttcaseiro.view.Icons.icon("save", 14));
+        export.setTooltip(new Tooltip("Grava tudo o que você vê do diário num arquivo que abre em qualquer navegador "
+                + "(links funcionando, imagens dentro) e dá pra imprimir."));
+        export.setOnAction(e -> exportJournal());
+        Button trashButton = new Button("Lixeira da mesa", com.vttcaseiro.view.Icons.icon("trash", 14));
+        trashButton.setTooltip(new Tooltip("Cenas e anotações apagadas nos últimos " + com.vttcaseiro.library.TableTrash.KEEP_DAYS
+                + " dias: dá pra restaurar."));
+        trashButton.setOnAction(e -> showTrash());
+        HBox headerButtons = new HBox(4, gmButtons, ui.iconize(export), ui.iconize(trashButton));
+        headerButtons.setAlignment(Pos.CENTER_RIGHT);
+        box.getChildren().addAll(ui.sectionHeader("Diário da mesa", headerButtons), journalFilter, ui.journalList, ui.journalViewer, hint,
                 buildPlayerNotesSection(), ui.gmTools.buildTablesSection(), ui.gmTools.buildDecksSection());
         return new Tab("Diário", ui.wrapInScroll(box));
     }
@@ -175,6 +202,19 @@ final class JournalAndNotes {
             }
             editPlayerNote(h);
         });
+        Button duplicate = new Button("Duplicar a escolhida", com.vttcaseiro.view.Icons.icon("copy", 14));
+        duplicate.setTooltip(new Tooltip("Cria uma cópia só sua (neste computador) com o mesmo texto e etiquetas."));
+        duplicate.setOnAction(e -> {
+            com.vttcaseiro.model.Handout h = ui.playerNotesList.getSelectionModel().getSelectedItem();
+            if (h == null || ui.myNotesStore == null) return;
+            com.vttcaseiro.model.Handout copy = h.duplicate(com.vttcaseiro.model.Handout.copyTitle(h.getTitle(), linkPool()));
+            List<com.vttcaseiro.model.Handout> mine = ui.myNotesStore.load();
+            mine.add(copy);
+            ui.myNotesStore.save(mine);
+            refreshPlayerNotes();
+            selectIn(ui.playerNotesList, playerNotesFilter, allPlayerNotes, copy, this::refreshPlayerNotes);
+            editPlayerNote(copy);
+        });
         Button remove = new Button("Apagar a escolhida", com.vttcaseiro.view.Icons.icon("trash", 14));
         remove.setOnAction(e -> {
             com.vttcaseiro.model.Handout h = ui.playerNotesList.getSelectionModel().getSelectedItem();
@@ -203,7 +243,7 @@ final class JournalAndNotes {
             refreshPlayerNotes();
         }));
         refreshPlayerNotes();
-        VBox box = new VBox(8, ui.sectionHeader("Anotações dos jogadores", ui.iconize(add), ui.iconize(edit), ui.iconize(remove)),
+        VBox box = new VBox(8, ui.sectionHeader("Anotações dos jogadores", ui.iconize(add), ui.iconize(edit), ui.iconize(duplicate), ui.iconize(remove)),
                 playerNotesFilter, ui.playerNotesList, ui.playerNoteViewer, hint);
         box.getStyleClass().add("panel-section");
         return box;
@@ -300,6 +340,7 @@ final class JournalAndNotes {
     }
 
     void deletePlayerNote(com.vttcaseiro.model.Handout h) {
+        toTrash(com.vttcaseiro.library.TableTrash.MY_NOTE, h);
         if (ui.groupNotes.remove(h.getId()) != null) {
             ui.networkService.sendGroupNoteRemove(h.getId());
             if (ui.networkService.isGm() && ui.savesHere()) ui.groupNotesStore.save(new ArrayList<>(ui.groupNotes.values()));
@@ -588,6 +629,167 @@ final class JournalAndNotes {
         return f;
     }
 
+    private void toTrash(String kind, com.vttcaseiro.model.Handout h) {
+        if (ui.trash == null) return;
+        try {
+            ui.trash.putNote(kind, h);
+        } catch (IOException | RuntimeException ex) {
+            ui.logEntries.add(LogEntry.system("Não deu pra guardar \"" + h.getTitle() + "\" na lixeira: " + ex.getMessage()));
+        }
+    }
+
+    /** Lixeira da mesa: restaurar ou apagar de vez cenas e anotacoes. */
+    void showTrash() {
+        if (ui.trash == null) return;
+        javafx.collections.ObservableList<com.vttcaseiro.library.TableTrash.Item> items =
+                javafx.collections.FXCollections.observableArrayList(ui.trash.list());
+        ListView<com.vttcaseiro.library.TableTrash.Item> list = new ListView<>(items);
+        list.setPrefSize(460, 300);
+        list.setPlaceholder(ui.emptyHint("A lixeira está vazia."));
+        java.time.format.DateTimeFormatter when = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        list.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(com.vttcaseiro.library.TableTrash.Item it, boolean empty) {
+                super.updateItem(it, empty);
+                if (empty || it == null) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                Label kind = new Label(switch (it.kind()) {
+                    case com.vttcaseiro.library.TableTrash.SCENE -> "Cena";
+                    case com.vttcaseiro.library.TableTrash.JOURNAL -> "Diário";
+                    default -> "Anotação";
+                });
+                kind.getStyleClass().add("label-muted");
+                kind.setMinWidth(70);
+                Label name = new Label(it.name());
+                name.getStyleClass().add(I18n.SKIP);
+                Label at = new Label(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.deletedAt()),
+                        java.time.ZoneId.systemDefault()).format(when));
+                at.getStyleClass().addAll("label-muted", I18n.SKIP);
+                javafx.scene.layout.Region grow = new javafx.scene.layout.Region();
+                HBox.setHgrow(grow, javafx.scene.layout.Priority.ALWAYS);
+                HBox row = new HBox(8, kind, name, grow, at);
+                row.setAlignment(Pos.CENTER_LEFT);
+                setText(null);
+                setGraphic(row);
+            }
+        });
+        Button restore = new Button("Restaurar", com.vttcaseiro.view.Icons.icon("undo", 14));
+        restore.getStyleClass().add("button-primary");
+        Button forget = new Button("Apagar de vez");
+        Button emptyAll = new Button("Esvaziar a lixeira");
+        restore.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        forget.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        emptyAll.disableProperty().bind(javafx.beans.binding.Bindings.isEmpty(items));
+        restore.setOnAction(e -> {
+            com.vttcaseiro.library.TableTrash.Item it = list.getSelectionModel().getSelectedItem();
+            if (it != null && restoreFromTrash(it)) items.setAll(ui.trash.list());
+        });
+        forget.setOnAction(e -> {
+            com.vttcaseiro.library.TableTrash.Item it = list.getSelectionModel().getSelectedItem();
+            if (it == null || !ui.sheetFiles.confirmDelete("Apagar \"" + it.name() + "\" de vez? Não dá pra desfazer.")) return;
+            ui.trash.remove(it.id());
+            items.setAll(ui.trash.list());
+        });
+        emptyAll.setOnAction(e -> {
+            if (!ui.sheetFiles.confirmDelete("Esvaziar a lixeira (" + items.size() + ")? Não dá pra desfazer.")) return;
+            ui.trash.empty();
+            items.setAll(ui.trash.list());
+        });
+        Label hint = new Label("Fica aqui por " + com.vttcaseiro.library.TableTrash.KEEP_DAYS + " dias (no máximo "
+                + com.vttcaseiro.library.TableTrash.MAX_ITEMS + " coisas). Anotação do diário volta escondida; "
+                + "cena volta fora das pastas.");
+        hint.getStyleClass().add("label-muted");
+        hint.setWrapText(true);
+        hint.setMaxWidth(460);
+        HBox buttons = new HBox(6, restore, forget, emptyAll);
+        javafx.scene.control.Dialog<Void> dialog = new javafx.scene.control.Dialog<>();
+        dialog.initOwner(ui.stage);
+        dialog.setTitle("Lixeira da mesa");
+        dialog.getDialogPane().setContent(new VBox(8, list, buttons, hint));
+        dialog.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
+        dialog.showAndWait();
+    }
+
+    private boolean restoreFromTrash(com.vttcaseiro.library.TableTrash.Item it) {
+        try {
+            switch (it.kind()) {
+                case com.vttcaseiro.library.TableTrash.SCENE -> {
+                    com.vttcaseiro.model.SceneModel scene = ui.trash.loadScene(it);
+                    String name = ui.mesaService.createMap(scene, ui.mesaService.freeMapName(it.name()));
+                    ui.refreshMapList();
+                    ui.logEntries.add(LogEntry.system("Cena restaurada da lixeira: " + name));
+                }
+                case com.vttcaseiro.library.TableTrash.JOURNAL -> {
+                    com.vttcaseiro.model.Handout h = ui.trash.loadNote(it);
+                    h.setRevealed(false);
+                    List<com.vttcaseiro.model.Handout> all = ui.handoutStore.load();
+                    if (all.stream().noneMatch(x -> x.getId().equals(h.getId()))) all.add(h);
+                    ui.handoutStore.save(all);
+                    refreshJournal();
+                    ui.logEntries.add(LogEntry.system("Anotação restaurada no diário (escondida): " + h.getTitle()));
+                }
+                default -> {
+                    if (ui.myNotesStore == null) return false;
+                    com.vttcaseiro.model.Handout h = ui.trash.loadNote(it);
+                    h.setAuthor(null);
+                    List<com.vttcaseiro.model.Handout> mine = ui.myNotesStore.load();
+                    if (mine.stream().noneMatch(x -> x.getId().equals(h.getId()))) mine.add(h);
+                    ui.myNotesStore.save(mine);
+                    refreshPlayerNotes();
+                    ui.logEntries.add(LogEntry.system("Anotação restaurada (só sua): " + h.getTitle()));
+                }
+            }
+            ui.trash.remove(it.id());
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            ui.showError("Não deu pra restaurar: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /** O diario (o que eu vejo) num HTML so, pra abrir fora do programa ou imprimir. */
+    private void exportJournal() {
+        java.util.LinkedHashMap<String, com.vttcaseiro.model.Handout> pages = new java.util.LinkedHashMap<>();
+        for (com.vttcaseiro.model.Handout h : linkPool()) pages.putIfAbsent(h.getId(), h);
+        if (pages.isEmpty()) {
+            ui.showError("Nada no diário pra exportar ainda.");
+            return;
+        }
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Exportar o diário");
+        String mesaName = ui.mesaRepository == null ? "" : ui.mesaRepository.getRoot().getFileName().toString();
+        chooser.setInitialFileName(("Diario " + mesaName).strip().replaceAll("[\\\\/:*?\"<>|]", "_") + ".html");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Página (HTML)", "*.html"));
+        java.io.File file = chooser.showSaveDialog(ui.stage);
+        if (file == null) return;
+        String html = com.vttcaseiro.library.JournalExport.toHtml(mesaName.isBlank() ? "Diário" : mesaName,
+                new ArrayList<>(pages.values()), this::imageDataUri);
+        try {
+            com.vttcaseiro.library.AtomicFiles.writeString(file.toPath(), html);
+            ui.logEntries.add(LogEntry.system("Diário exportado (" + pages.size() + "): " + file.getName()));
+            ui.getHostServices().showDocument(file.toURI().toString());
+        } catch (IOException ex) {
+            ui.showError("Não deu pra gravar: " + ex.getMessage());
+        }
+    }
+
+    private String imageDataUri(String assetId) {
+        if (assetId == null || ui.imageAssetService == null) return null;
+        try {
+            byte[] bytes = ui.imageAssetService.readBytes(assetId);
+            if (bytes == null || bytes.length == 0 || bytes.length > 8 * 1024 * 1024) return null;
+            String lower = assetId.toLowerCase(java.util.Locale.ROOT);
+            String mime = lower.endsWith(".png") ? "image/png" : lower.endsWith(".gif") ? "image/gif"
+                    : lower.endsWith(".webp") ? "image/webp" : "image/jpeg";
+            return "data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes);
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
     private static String tagSuffix(com.vttcaseiro.model.Handout h) {
         if (h.getTags().isEmpty()) return "";
         StringBuilder sb = new StringBuilder("   ");
@@ -613,11 +815,17 @@ final class JournalAndNotes {
     /** Texto com os [[links]] clicaveis (previa ao passar o mouse). Link pra pagina que nao existe: clique cria. */
     javafx.scene.Node renderText(com.vttcaseiro.model.Handout h, double fontSize,
                                  java.util.function.Consumer<com.vttcaseiro.model.Handout> open) {
-        List<com.vttcaseiro.model.JournalLinks.Part> parts = com.vttcaseiro.model.JournalLinks.split(h.getText());
+        return renderRaw(h.getText(), fontSize, fontSize > 0 ? 760 : 330, open);
+    }
+
+    /** Qualquer texto (ex.: o de um pin do mapa) com os [[links]] pro diario clicaveis. */
+    javafx.scene.Node renderRaw(String text, double fontSize, double width,
+                                java.util.function.Consumer<com.vttcaseiro.model.Handout> open) {
+        List<com.vttcaseiro.model.JournalLinks.Part> parts = com.vttcaseiro.model.JournalLinks.split(text);
         javafx.scene.text.TextFlow flow = new javafx.scene.text.TextFlow();
         flow.getStyleClass().add(I18n.SKIP);
         flow.setMinWidth(0);
-        flow.setPrefWidth(fontSize > 0 ? 760 : 330);
+        flow.setPrefWidth(width);
         List<com.vttcaseiro.model.Handout> pool = parts.stream().anyMatch(com.vttcaseiro.model.JournalLinks.Part::isLink)
                 ? linkPool() : List.of();
         String style = fontSize > 0 ? "-fx-font-size: " + fontSize + "px;" : "";

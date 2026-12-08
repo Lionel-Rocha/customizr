@@ -202,7 +202,16 @@ public class TokenNode extends StackPane {
         if (!model.getEffects().isEmpty()) sb.append(NL).append("Efeitos: ").append(String.join(", ", model.getEffects()));
         if (model.getInitiative() != null) sb.append(NL).append("Iniciativa: ").append(model.getInitiative());
         if (model.getCharacterSheetId() != null) sb.append(NL).append("(clique duplo abre a ficha)");
+        String note = gmNotes == null ? null : gmNotes.apply(model.getId());
+        if (note != null && !note.isBlank()) sb.append(NL).append(NL).append("Nota do mestre: ").append(note);
         return sb.toString();
+    }
+
+    /** Nota do mestre por id do token (so o mestre: pros jogadores devolve null). Nao vai pela rede. */
+    private static java.util.function.Function<String, String> gmNotes;
+
+    public static void setGmNotes(java.util.function.Function<String, String> lookup) {
+        gmNotes = lookup;
     }
 
     private static final String NL = System.lineSeparator();

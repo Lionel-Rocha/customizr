@@ -257,6 +257,10 @@ public class WebGateway {
             }
             return;
         }
+        if ("/i18n/en.json".equals(req.path()) || "/i18n/es.json".equals(req.path())) {
+            respond(out, 200, "application/json; charset=utf-8", pageDictionary(req.path().substring(6, 8)));
+            return;
+        }
         if (req.path().startsWith("/audio/")) {
             String id = req.path().substring(7);
             if (audio != null && com.vttcaseiro.library.AudioAssetStore.isValidId(id) && audio.exists(id)) {
@@ -282,6 +286,31 @@ public class WebGateway {
             return;
         }
         respond(out, 404, "text/plain; charset=utf-8", "não encontrado".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static final java.util.Map<String, byte[]> DICTIONARIES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Traducao da pagina: o dicionario do programa (mensagens do servidor, nomes iguais) com o da pagina por cima.
+     * Montado uma vez por idioma.
+     */
+    static byte[] pageDictionary(String lang) {
+        return DICTIONARIES.computeIfAbsent(lang, l -> {
+            java.util.Map<String, String> all = new java.util.TreeMap<>();
+            for (String res : new String[] {"/i18n/" + l + ".json", "/web/i18n-" + l + ".json"}) {
+                try (InputStream in = WebGateway.class.getResourceAsStream(res)) {
+                    if (in == null) continue;
+                    java.util.Map<String, String> read = new com.google.gson.Gson().fromJson(
+                            new java.io.InputStreamReader(in, StandardCharsets.UTF_8),
+                            new com.google.gson.reflect.TypeToken<java.util.Map<String, String>>() { }.getType());
+                    if (read != null) all.putAll(read);
+                } catch (IOException | RuntimeException ex) {
+                    log.warn("Dicionário " + res + ": " + ex.getMessage());
+                }
+            }
+            all.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null || e.getKey().isBlank());
+            return new com.google.gson.Gson().toJson(all).getBytes(StandardCharsets.UTF_8);
+        });
     }
 
     /** Arquivo inteiro (200) ou so a faixa pedida (206 "bytes=ini-fim"), que o player de audio usa. */

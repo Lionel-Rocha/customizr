@@ -70,6 +70,15 @@
   .msg:hover .msg-tools { display: flex; }
   .msg .msg-tools button { background: none; border: 0; color: var(--gold); cursor: pointer; font-size: 13px; padding: 0 3px; }
   .msg.flash { outline: 1px solid var(--gold); }
+  #chatSearch { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+  #chatSearch input { flex: 1; }
+  #chatSearch .muted { font-size: 12px; white-space: nowrap; }
+  #log .msg.search-miss { display: none; }
+  .jlink { color: var(--gold); text-decoration: underline; cursor: pointer; }
+  .jlink.missing { color: #9a8f86; text-decoration: underline dotted; cursor: default; }
+  .jtag { display: inline-block; font-size: 11px; padding: 1px 7px; margin: 0 4px 4px 0; border-radius: 10px; background: #2b3a2e; color: #bfe3c4; cursor: pointer; }
+  #journalFilter { width: 100%; margin-bottom: 8px; }
+  .cited { margin-top: 10px; font-size: 13px; }
   #chatPins { display: none; flex-direction: column; gap: 3px; padding: 4px 6px; margin-bottom: 4px; background: var(--card); border-radius: 6px; font-size: 12px; }
   #chatPins.on { display: flex; }
   #chatPins div { cursor: pointer; }
@@ -234,6 +243,13 @@
       <option value="espectador">Espectador (só assiste)</option>
     </select>
   </label>
+  <label>Idioma
+    <select id="loginLang" class="no-translate">
+      <option value="pt">Português</option>
+      <option value="en">English</option>
+      <option value="es">Español</option>
+    </select>
+  </label>
   <label id="gmPassRow" class="hidden">Senha de mestre <input id="loginMaster" type="password" placeholder="(se tiver)"></label>
   <button class="primary" type="submit">Entrar</button>
   <div id="loginError"></div>
@@ -288,6 +304,7 @@
       </nav>
       <div class="panel" id="panel-chat">
         <div id="chatPins"></div>
+        <div id="chatSearch"><input id="chatSearchInput" type="search" placeholder="Buscar no chat (texto ou nome)" maxlength="80"><span class="muted" id="chatSearchCount"></span></div>
         <div id="log"></div>
         <div id="chatbar">
           <div class="row" id="dice"></div>
@@ -306,6 +323,7 @@
       </div>
       <div class="panel hidden" id="panel-sheet"></div>
       <div class="panel hidden" id="panel-journal">
+        <input id="journalFilter" type="search" placeholder="Filtrar (texto ou #etiqueta)" maxlength="80">
         <div id="handoutList"></div>
         <div id="handoutView" class="card hidden"></div>
         <div class="muted">Aqui aparecem as anotações que o mestre revelar.</div>
@@ -360,6 +378,128 @@
 
 <script>
 "use strict";
+// =====================================================================
+// Idioma da pagina (portugues, ingles ou espanhol): troca os textos na tela
+// pelo dicionario do servidor (/i18n/en.json), igual ao programa. O que os
+// outros escrevem (chat, nomes, diario) fica marcado com .no-translate.
+// =====================================================================
+const I18N = { lang: 'pt', exact: null, frags: [], cache: new Map(), busy: false };
+function i18nBreak(c) { return /[\s.,:;!?()\[\]"'\-–—\/«»…]/.test(c); }
+function i18nWord(c) { return /[\p{L}\p{N}]/u.test(c); }
+function i18nFind(s, frag) {
+  let from = 0;
+  for (;;) {
+    const at = s.indexOf(frag, from);
+    if (at < 0) return -1;
+    const end = at + frag.length;
+    const leftOk = at === 0 || !i18nWord(s[at - 1]) || !i18nWord(frag[0]);
+    const rightOk = end >= s.length || !i18nWord(s[end]) || !i18nWord(frag[frag.length - 1]);
+    if (leftOk && rightOk) return at;
+    from = at + 1;
+  }
+}
+function tr(text) {
+  if (!I18N.exact || !text || !/[A-Za-zÀ-ÿ]/.test(text)) return text;
+  const hit = I18N.exact[text];
+  if (hit != null) return hit;
+  if (I18N.cache.has(text)) return I18N.cache.get(text);
+  let out = text;
+  const core = text.trim();
+  if (core !== text && I18N.exact[core] != null) {
+    const at = text.indexOf(core);
+    out = text.slice(0, at) + I18N.exact[core] + text.slice(at + core.length);
+  } else {
+    let parts = [[text, false]], changed = false;
+    for (const frag of I18N.frags) {
+      if (frag.length > text.length) continue;
+      if (!(frag.length >= 12 || i18nBreak(frag[0]) || i18nBreak(frag[frag.length - 1]))) continue;
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i][1]) continue;
+        const str = parts[i][0], at = i18nFind(str, frag);
+        if (at < 0) continue;
+        const add = [];
+        if (at > 0) add.push([str.slice(0, at), false]);
+        add.push([I18N.exact[frag], true]);
+        if (at + frag.length < str.length) add.push([str.slice(at + frag.length), false]);
+        parts.splice(i, 1, ...add);
+        i += add.length - 1;
+        changed = true;
+      }
+    }
+    if (changed) out = parts.map(x => x[0]).join('');
+  }
+  if (I18N.cache.size > 5000) I18N.cache.clear();
+  I18N.cache.set(text, out);
+  return out;
+}
+function i18nSkip(node) {
+  for (let n = node.nodeType === 1 ? node : node.parentNode; n && n !== document; n = n.parentNode) {
+    if (n.nodeType === 1 && (n.classList.contains('no-translate') || n.tagName === 'SCRIPT' || n.tagName === 'STYLE'
+      || n.tagName === 'TEXTAREA')) return true;
+  }
+  return false;
+}
+function i18nApply(root) {
+  if (!I18N.exact || !root) return;
+  I18N.busy = true;
+  try {
+    if (root.nodeType === 3) {
+      if (!i18nSkip(root)) { const t = tr(root.nodeValue); if (t !== root.nodeValue) root.nodeValue = t; }
+      return;
+    }
+    if (root.nodeType !== 1 || i18nSkip(root)) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: n => n.nodeType === 1 && (n.classList.contains('no-translate') || n.tagName === 'SCRIPT' || n.tagName === 'STYLE'
+        || n.tagName === 'TEXTAREA') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    const els = [root];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 3) { const t = tr(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+      else els.push(n);
+    }
+    for (const el of els) {
+      for (const a of ['placeholder', 'title', 'aria-label']) {
+        const v = el.getAttribute && el.getAttribute(a);
+        if (v) { const t = tr(v); if (t !== v) el.setAttribute(a, t); }
+      }
+    }
+  } finally {
+    I18N.busy = false;
+  }
+}
+async function i18nStart(lang) {
+  I18N.lang = lang;
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
+  if (lang === 'pt') return;
+  try {
+    const r = await fetch('/i18n/' + lang + '.json');
+    I18N.exact = await r.json();
+  } catch (e) { return; }
+  I18N.frags = Object.keys(I18N.exact).filter(k => k.trim().length >= 3).sort((a, b) => b.length - a.length);
+  i18nApply(document.body);
+  new MutationObserver(list => {
+    if (I18N.busy) return;
+    for (const m of list) {
+      if (m.type === 'characterData') i18nApply(m.target);
+      else if (m.type === 'attributes') i18nApply(m.target.nodeType === 1 ? m.target : null);
+      else m.addedNodes.forEach(n => i18nApply(n));
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label'] });
+  for (const f of ['alert', 'confirm', 'prompt']) {
+    const orig = window[f].bind(window);
+    window[f] = (msg, ...rest) => orig(tr(String(msg == null ? '' : msg)), ...rest);
+  }
+}
+(function () {
+  let lang = 'pt';
+  try { lang = localStorage.getItem('vtt.idioma') || ''; } catch (e) { lang = ''; }
+  if (!lang) lang = /^es/i.test(navigator.language || '') ? 'es' : /^pt/i.test(navigator.language || '') ? 'pt' : 'en';
+  if (!['pt', 'en', 'es'].includes(lang)) lang = 'pt';
+  const pick = document.getElementById('loginLang');
+  pick.value = lang;
+  pick.onchange = () => { try { localStorage.setItem('vtt.idioma', pick.value); } catch (e) {} location.reload(); };
+  i18nStart(lang);
+})();
 // =====================================================================
 // SHA-256 / HMAC em JS puro (crypto.subtle so existe em https/localhost,
 // e a mesa normalmente e http://IP-da-rede).
@@ -1963,6 +2103,7 @@ function renderChatReactions(chatId) {
 function fillChatBody(box, e) {
   const body = box.querySelector('.body');
   body.replaceChildren();
+  body.classList.toggle('no-translate', e.kind === 'chat');
   box.querySelectorAll(':scope > .quote, :scope > .edited').forEach(x => x.remove());
   const me = e.kind === 'chat' && /^\/me\s+\S/i.test(e.text || '') ? e.text.replace(/^\/me\s+/i, '') : null;
   // rolagens no meio do texto: ⟦17 ← 1d20[12] + 5⟧ (quem rola e o servidor)
@@ -1984,15 +2125,33 @@ function fillChatBody(box, e) {
     body.append(img);
   }
   if (e.replyAuthor) {
-    const q = el('div', { class: 'quote', title: 'Ir até a mensagem respondida' }, '↪ ' + e.replyAuthor + ': ' + (e.replyText || ''));
+    const q = el('div', { class: 'quote no-translate', title: tr('Ir até a mensagem respondida') }, '↪ ' + e.replyAuthor + ': ' + (e.replyText || ''));
     q.onclick = () => jumpToChat(e.replyId);
     body.before(q);
   }
   if (e.edited) body.after(el('div', { class: 'edited' }, '(editada)'));
 }
+// Busca no chat: sem diferenca de maiuscula nem acento; procura no texto e no nome de quem mandou.
+function foldText(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function chatMatches(box, q) {
+  const e = box._entry || {};
+  return foldText((e.who || '') + ' ' + (e.text || '') + ' ' + (e.private || '')).includes(q);
+}
+function runChatSearch() {
+  S.chatQuery = foldText($('chatSearchInput').value);
+  let hits = 0;
+  for (const box of $('log').children) {
+    const ok = !S.chatQuery || chatMatches(box, S.chatQuery);
+    box.classList.toggle('search-miss', !ok);
+    if (ok) hits++;
+  }
+  $('chatSearchCount').textContent = S.chatQuery ? (hits === 1 ? '1 mensagem' : hits + ' mensagens') : '';
+  if (S.chatQuery && hits) { const log = $('log'); log.scrollTop = log.scrollHeight; }
+}
 function jumpToChat(chatId) {
   const box = chatId && document.querySelector('#log .msg[data-chat="' + CSS.escape(chatId) + '"]');
   if (!box) return;
+  if (box.classList.contains('search-miss')) { $('chatSearchInput').value = ''; runChatSearch(); }
   box.scrollIntoView({ block: 'center' });
   box.classList.add('flash');
   setTimeout(() => box.classList.remove('flash'), 1500);
@@ -2011,7 +2170,7 @@ function renderChatPins(pins) {
   const box = $('chatPins');
   box.replaceChildren();
   for (const p of pins) {
-    const d = el('div', { title: 'Fixada pelo mestre. Toque pra ir até ela.' }, '📌 ' + (p.author ? p.author + ': ' : '') + (p.text || ''));
+    const d = el('div', { class: 'no-translate', title: tr('Fixada pelo mestre. Toque pra ir até ela.') }, '📌 ' + (p.author ? p.author + ': ' : '') + (p.text || ''));
     d.onclick = () => jumpToChat(p.chatId);
     box.append(d);
   }
@@ -2025,7 +2184,7 @@ function addLog(e) {
   const me = e.kind === 'chat' && /^\/me\s+\S/i.test(e.text || '') ? e.text.replace(/^\/me\s+/i, '') : null;
   if (me) cls.push('emote');
   if (e.total != null) cls.push('rollcard');
-  const who = e.kind === 'system' || me ? null : el('div', { class: 'who' }, (e.who || '') + (e.private ? '  •  ' + e.private : '') + (e.hidden ? '  •  escondida' : ''));
+  const who = e.kind === 'system' || me ? null : el('div', { class: 'who' }, el('span', { class: 'no-translate' }, (e.who || '') + (e.private ? '  •  ' + e.private : '')), e.hidden ? '  •  escondida' : null);
   const body = el('div', { class: 'body' });
   const box = el('div', { class: cls.join(' ') }, who, body);
   box._entry = e;
@@ -2068,6 +2227,7 @@ function addLog(e) {
   }
   if (e.total != null) box.append(el('div', { class: 'total' }, e.total + (e.nat === 20 ? '  CRÍTICO!' : e.nat === 1 ? '  FALHA CRÍTICA' : '')));
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  if (S.chatQuery) box.classList.toggle('search-miss', !chatMatches(box, S.chatQuery));
   log.append(box);
   while (log.children.length > 300) log.firstChild.remove();
   if (atBottom) log.scrollTop = log.scrollHeight;
@@ -2102,6 +2262,8 @@ function renderMacros() {
   row.append(add);
 }
 renderMacros();
+$('chatSearchInput').oninput = runChatSearch;
+$('journalFilter').oninput = () => renderJournal();
 function runChatLine(text) {
   let m;
   if ((m = text.match(/^\/(r|roll|gr)\s+(.+)$/i))) {
@@ -2315,28 +2477,83 @@ function statBtn(l, v, fn) { const b = el('button', { class: 'stat', onclick: fn
 // =====================================================================
 // Diario, combate, presenca
 // =====================================================================
+// Diario: [[Nome]] ou [[Nome|texto]] vira link pra anotacao com esse titulo (sem diferenca de maiuscula/acento),
+// #etiquetas filtram e cada anotacao mostra quem cita ela. Igual ao programa.
+const JLINK = /\[\[([^\[\]\n|]{1,120})(?:\|([^\[\]\n]{1,120}))?\]\]/g;
+function journalPool() { return Object.values(S.handouts).concat(Object.values(S.groupNotes)); }
+function journalFind(target) { const k = foldText(target); return k ? journalPool().find(h => foldText(h.title) === k) : null; }
+function journalTargets(text) { const out = []; for (const m of String(text || '').matchAll(JLINK)) if (m[1].trim()) out.push(m[1].trim()); return out; }
+function journalMatches(h, q) {
+  if (!q) return true;
+  const tags = (h.tags || []).map(foldText);
+  return q.split(' ').filter(Boolean).every(w => w.startsWith('#')
+    ? tags.some(t => t.startsWith(w.slice(1)))
+    : foldText((h.title || '') + ' ' + (h.text || '') + ' ' + (h.author || '') + ' ' + tags.join(' ')).includes(w));
+}
+function journalOpen(id) { S.selectedHandout = id; renderJournal(); $('handoutView').scrollIntoView({ block: 'nearest' }); }
+function journalText(text) {
+  const p = el('p', { class: 'no-translate' });
+  const raw = String(text || '');
+  let last = 0;
+  for (const m of raw.matchAll(JLINK)) {
+    const target = m[1].trim();
+    if (!target) continue;
+    if (m.index > last) p.append(raw.slice(last, m.index));
+    const shown = (m[2] && m[2].trim()) || target, hit = journalFind(target);
+    const a = el('span', { class: 'jlink' + (hit ? '' : ' missing'), title: hit ? (hit.text || '').replace(JLINK, (x, t, sh) => sh || t).slice(0, 160) : tr('Ainda não tem uma anotação com esse nome') }, shown);
+    if (hit) a.onclick = () => journalOpen(hit.id);
+    p.append(a);
+    last = m.index + m[0].length;
+  }
+  if (last < raw.length) p.append(raw.slice(last));
+  return p;
+}
 function renderJournal() {
   const list = $('handoutList'); list.innerHTML = '';
-  const items = Object.values(S.handouts);
-  if (items.length === 0) list.append(el('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Nada no diário ainda.'));
+  const q = foldText($('journalFilter').value);
+  const tagSuffix = h => (h.tags && h.tags.length ? '  #' + h.tags.join(' #') : '');
+  const items = Object.values(S.handouts).filter(h => journalMatches(h, q));
+  if (items.length === 0) list.append(el('div', { class: 'muted', style: 'margin-bottom:8px' }, q ? 'Nada com esse filtro.' : 'Nada no diário ainda.'));
   for (const h of items) {
-    const row = el('div', { class: 'handout' + (S.selectedHandout === h.id ? ' on' : ''), onclick: () => { S.selectedHandout = h.id; renderJournal(); } }, h.title || '(sem título)');
+    const row = el('div', { class: 'handout' + (S.selectedHandout === h.id ? ' on' : ''), onclick: () => journalOpen(h.id) },
+      el('span', { class: 'no-translate' }, (h.title || tr('(sem título)')) + tagSuffix(h)));
     list.append(row);
   }
-  const notes = Object.values(S.groupNotes);
+  const notes = Object.values(S.groupNotes).filter(h => journalMatches(h, q));
   if (notes.length) {
     list.append(el('div', { class: 'muted', style: 'margin:10px 0 4px' }, 'Anotações dos jogadores'));
     for (const n of notes) {
-      list.append(el('div', { class: 'handout' + (S.selectedHandout === n.id ? ' on' : ''), onclick: () => { S.selectedHandout = n.id; renderJournal(); } },
-        (n.author || '?') + ': ' + (n.title || '(sem título)')));
+      list.append(el('div', { class: 'handout' + (S.selectedHandout === n.id ? ' on' : ''), onclick: () => journalOpen(n.id) },
+        el('span', { class: 'no-translate' }, (n.author || '?') + ': ' + (n.title || tr('(sem título)')) + tagSuffix(n))));
     }
   }
   const view = $('handoutView'), h = S.handouts[S.selectedHandout] || S.groupNotes[S.selectedHandout];
   view.classList.toggle('hidden', !h); view.innerHTML = '';
   if (h) {
-    view.append(el('h3', {}, (h.title || '').toUpperCase()));
+    view.append(el('h3', { class: 'no-translate' }, (h.title || '').toUpperCase()));
+    if (h.tags && h.tags.length) {
+      const tags = el('div', {});
+      for (const t of h.tags) {
+        const b = el('span', { class: 'jtag no-translate', title: tr('Mostrar só as anotações com esta etiqueta') }, '#' + t);
+        b.onclick = () => { $('journalFilter').value = '#' + t; renderJournal(); };
+        tags.append(b);
+      }
+      view.append(tags);
+    }
     if (h.imageAssetId) view.append(el('img', { src: '/asset/' + h.imageAssetId, alt: '' }));
-    view.append(el('p', {}, h.text || ''));
+    view.append(journalText(h.text));
+    const k = foldText(h.title);
+    const cited = k ? journalPool().filter(o => o.id !== h.id && journalTargets(o.text).some(t => foldText(t) === k)) : [];
+    if (cited.length) {
+      const box = el('div', { class: 'cited' }, el('span', { class: 'muted' }, 'Citada em: '));
+      cited.forEach((o, i) => {
+        if (i) box.append(', ');
+        const a = el('span', { class: 'jlink no-translate' }, o.title || tr('(sem título)'));
+        a.onclick = () => journalOpen(o.id);
+        box.append(a);
+      });
+      view.append(box);
+    }
   }
 }
 // relogio do turno: cada um conta com o proprio relogio; recomeca quando a vez muda (so avisa, nao pula)

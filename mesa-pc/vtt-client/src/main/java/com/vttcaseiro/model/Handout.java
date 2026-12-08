@@ -102,4 +102,22 @@ public class Handout {
 
     public boolean isRevealed() { return revealed; }
     public void setRevealed(boolean revealed) { this.revealed = revealed; }
+
+    /** Copia com id novo e o titulo dado: mesmo texto, imagem e etiquetas; escondida, pra todos e sem autor. */
+    public Handout duplicate(String newTitle) {
+        Handout h = new Handout(newTitle, getText());
+        h.setImageAssetId(imageAssetId);
+        h.setTags(getTags());
+        return h;
+    }
+
+    /** "Nome (cópia)", "Nome (cópia 2)"... o primeiro que ninguem da lista usa. */
+    public static String copyTitle(String title, java.util.Collection<Handout> pool) {
+        String base = (title == null || title.isBlank() ? "Anotação" : title.strip()) + " (cópia";
+        java.util.Set<String> used = new java.util.HashSet<>();
+        if (pool != null) for (Handout h : pool) if (h != null) used.add(JournalLinks.key(h.getTitle()));
+        String t = base + ")";
+        for (int n = 2; used.contains(JournalLinks.key(t)); n++) t = base + " " + n + ")";
+        return t;
+    }
 }

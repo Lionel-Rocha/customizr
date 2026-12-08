@@ -733,10 +733,19 @@ final class SheetFiles {
 
     void onDeleteScene(String name) {
         boolean current = name.equals(ui.currentMapName);
-        if (!confirmDelete("Apagar a cena \"" + name + "\"?\n\nNão dá pra desfazer (os backups automáticos da mesa "
-                + "ainda têm ela)." + (current ? "\nEla é a cena aberta agora: continua na tela até você trocar, "
+        if (!confirmDelete("Apagar a cena \"" + name + "\"?\n\nEla vai pra lixeira da mesa: dá pra restaurar por "
+                + com.vttcaseiro.library.TableTrash.KEEP_DAYS + " dias (botão direito no espaço vazio da lista de cenas)."
+                + (current ? "\nEla é a cena aberta agora: continua na tela até você trocar, "
                 + "mas não fica mais salva." : ""))) return;
         try {
+            if (ui.trash != null) {
+                try {
+                    ui.trash.putScene(name, ui.mesaService.loadMap(name));
+                } catch (IOException | RuntimeException ex) {
+                    if (!confirmDelete("Não deu pra guardar a cena na lixeira (" + ex.getMessage() + ").\n\n"
+                            + "Apagar mesmo assim? (os backups automáticos da mesa ainda têm ela)")) return;
+                }
+            }
             ui.mesaService.deleteMap(name);
             ui.sceneFolders.moveScene(name, ""); // tira da pasta
             if (current) {
