@@ -1267,6 +1267,19 @@ public class NetworkService {
         if (client != null) client.sendKick(playerId);
     }
 
+    /** Mestre muda o papel de alguem na mesa ("mestre" = co-mestre, "jogador", "espectador"). */
+    public void sendSetRole(String playerId, String role) {
+        if (client != null) client.sendSetRole(playerId, role);
+    }
+
+    /** Sou mestre porque o mestre me nomeou (sem a senha de mestre): nao mudo o papel de ninguem. */
+    public boolean isCoGm() {
+        if (!isGm()) return false;
+        String me = getPlayerId();
+        for (var p : onlineInfo) if (p.playerId != null && p.playerId.equals(me)) return p.coGm;
+        return false;
+    }
+
     private void clearPlayers() {
         onlineInfo = List.of();
         playerIdsByName = java.util.Map.of();

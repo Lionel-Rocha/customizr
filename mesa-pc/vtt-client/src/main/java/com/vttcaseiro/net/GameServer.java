@@ -403,6 +403,129 @@ public class GameServer {
 
     public void setPlayerKeysFile(java.nio.file.Path file) {
         playerKeys = new PlayerKeys(file);
+        rolesFile = file == null ? null : file.resolveSibling("papeis.properties");
+        loadRoles();
+    }
+
+    /** Papel que o mestre deu a cada jogador (por id): "mestre" (co-mestre), "jogador" ou "espectador". */
+    private final java.util.Map<String, String> roles = new java.util.concurrent.ConcurrentHashMap<>();
+    private java.nio.file.Path rolesFile;
+
+    static final java.util.Set<String> ROLES = java.util.Set.of("mestre", "jogador", "espectador");
+
+    private void loadRoles() {
+        roles.clear();
+        if (rolesFile == null || !java.nio.file.Files.isRegularFile(rolesFile)) return;
+        java.util.Properties p = new java.util.Properties();
+        try (java.io.Reader r = java.nio.file.Files.newBufferedReader(rolesFile, java.nio.charset.StandardCharsets.UTF_8)) {
+            p.load(r);
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            log.warn("Nao li os papeis dos jogadores: " + e.getMessage());
+            return;
+        }
+        for (String id : p.stringPropertyNames()) {
+            String role = p.getProperty(id);
+            if (ROLES.contains(role) && roles.size() < 500) roles.put(id, role);
+        }
+    }
+
+    private void saveRoles() {
+        if (rolesFile == null) return;
+        java.util.Properties p = new java.util.Properties();
+        p.putAll(roles);
+        try (java.io.Writer w = java.nio.file.Files.newBufferedWriter(rolesFile, java.nio.charset.StandardCharsets.UTF_8)) {
+            p.store(w, "Papel de cada jogador nesta mesa (o mestre muda em Rede > Conectados agora)");
+        } catch (java.io.IOException e) {
+            log.warn("Nao gravei os papeis dos jogadores: " + e.getMessage());
+        }
+    }
+
+    /** Papel guardado pra este jogador (null = o que ele pediu ao entrar). */
+    public String roleOf(String playerId) {
+        return playerId == null ? null : roles.get(playerId);
+    }
+
+    /** Mestre (com a senha de mestre) muda o papel de quem esta na mesa, na hora e pras proximas vezes. */
+    private void setRole(NetMessage msg, ClientHandler from) {
+        if (!from.masterProved) {
+            from.send(NetMessage.chat("servidor", "Só o mestre (com a senha de mestre) muda o papel de alguém."));
+            return;
+        }
+        String role = msg.text;
+        if (msg.playerId == null || !ROLES.contains(role)) return;
+        if (msg.playerId.equals(from.getSession().playerId())) {
+            from.send(NetMessage.chat("servidor", "Você não muda o seu próprio papel."));
+            return;
+        }
+        List<ClientHandler> targets = new java.util.ArrayList<>();
+        for (ClientHandler c : clients) {
+            if (c.getSession() != null && msg.playerId.equals(c.getSession().playerId())) targets.add(c);
+        }
+        for (ClientHandler c : targets) {
+            if (c.masterProved) {
+                from.send(NetMessage.chat("servidor", c.getSession().playerName() + " entrou com a senha de mestre: "
+                        + "continua mestre."));
+                return;
+            }
+        }
+        if ("jogador".equals(role)) roles.remove(msg.playerId);
+        else roles.put(msg.playerId, role);
+        saveRoles();
+        if (targets.isEmpty()) {
+            from.send(NetMessage.chat("servidor", "Guardado: quando essa pessoa entrar, já entra como " + roleName(role) + "."));
+            return;
+        }
+        String name = targets.get(0).getSession().playerName();
+        for (ClientHandler c : targets) {
+            PlayerSession old = c.getSession();
+            PlayerSession now = new PlayerSession(old.playerId(), old.playerName(), "mestre".equals(role),
+                    "espectador".equals(role));
+            c.setSession(now);
+            c.sideScene = null;
+            c.knownTokens.clear();
+            c.send(NetMessage.welcome(now));
+            sendTableState(c, now);
+        }
+        broadcast(NetMessage.chat("servidor", name + " agora é " + roleName(role) + "."));
+        broadcastPresence();
+    }
+
+    /** Tudo o que ja foi sincronizado na mesa, do jeito que este papel ve (ao entrar e ao mudar de papel). */
+    private void sendTableState(ClientHandler from, PlayerSession session) {
+        from.send(NetMessage.sceneSync(sceneFor(from)));
+        NetMessage lock = cameraLocks.get("");
+        if (lock != null && !session.gm() && !curtain(from)) from.send(lock);
+        from.send(NetMessage.tablePause(paused));
+        from.send(NetMessage.story(story));
+        // Quem acabou de entrar precisa receber o estado atual de
+        // tudo que ja foi sincronizado antes dele chegar -- senao
+        // so veria fichas/monstros/party sincronizados DEPOIS da
+        // entrada dele.
+        sharedCharacters.values().stream().filter(sheet -> canSeeCharacter(from, sheet))
+                .forEach(sheet -> from.send(NetMessage.characterSync(sheet)));
+        sharedMobs.values().stream().filter(mob -> from.isGm() || !mob.isHiddenFromPlayers())
+                .forEach(mob -> from.send(NetMessage.mobSync(mob)));
+        sharedHandouts.values().stream().filter(h -> from.isGm() || h.isFor(session.playerName()))
+                .forEach(h -> from.send(NetMessage.handoutSync(h)));
+        groupNotes.values().forEach(h -> from.send(NetMessage.groupNote(h)));
+        com.vttcaseiro.model.Campaign camp = sharedCampaign;
+        if (camp != null) from.send(NetMessage.campaignSync(from.isGm() ? camp : camp.publicCopy()));
+        playingAudio.values().forEach(a -> from.send(NetMessage.audio(a)));
+        if (!sharedShops.isEmpty()) from.send(NetMessage.shopsSync(sharedShops));
+        if (sharedSceneNames != null && !from.isGm()) from.send(NetMessage.sceneList(sharedSceneNames));
+        polls.forEach((id, p) -> from.send(pollFor(id, p, from)));
+        if (sharedParty != null) {
+            from.send(NetMessage.partySync(sharedParty));
+        }
+        if (!statusIcons.isEmpty()) from.send(statusIconsMessage());
+    }
+
+    static String roleName(String role) {
+        return switch (role) {
+            case "mestre" -> "co-mestre";
+            case "espectador" -> "espectador";
+            default -> "jogador";
+        };
     }
 
     public PlayerKeys playerKeys() {
@@ -1159,37 +1282,16 @@ public class GameServer {
                     }
                     // espectador: pediu pra so assistir (mestre que provou a senha continua mestre)
                     boolean spectator = !gmAccepted && Boolean.TRUE.equals(msg.spectator);
+                    from.masterProved = gmAccepted;
+                    String given = newIdentity ? null : roles.get(playerId);
+                    boolean gmHere = gmAccepted || "mestre".equals(given);
+                    if (!gmAccepted && given != null) spectator = "espectador".equals(given);
                     String asked = cleanName(msg.player);
                     String shown = freeName(asked, playerId);
-                    PlayerSession session = new PlayerSession(playerId, shown, gmAccepted, spectator);
+                    PlayerSession session = new PlayerSession(playerId, shown, gmHere, spectator);
                     from.setSession(session);
                     from.send(NetMessage.welcome(session));
-                    from.send(NetMessage.sceneSync(sceneFor(from)));
-                    NetMessage lock = cameraLocks.get("");
-                    if (lock != null && !gmAccepted && !curtain(from)) from.send(lock);
-                    from.send(NetMessage.tablePause(paused));
-                    from.send(NetMessage.story(story));
-                    // Quem acabou de entrar precisa receber o estado atual de
-                    // tudo que ja foi sincronizado antes dele chegar -- senao
-                    // so veria fichas/monstros/party sincronizados DEPOIS da
-                    // entrada dele.
-                    sharedCharacters.values().stream().filter(sheet -> canSeeCharacter(from, sheet))
-                            .forEach(sheet -> from.send(NetMessage.characterSync(sheet)));
-                    sharedMobs.values().stream().filter(mob -> from.isGm() || !mob.isHiddenFromPlayers())
-                            .forEach(mob -> from.send(NetMessage.mobSync(mob)));
-                    sharedHandouts.values().stream().filter(h -> from.isGm() || h.isFor(session.playerName()))
-                            .forEach(h -> from.send(NetMessage.handoutSync(h)));
-                    groupNotes.values().forEach(h -> from.send(NetMessage.groupNote(h)));
-                    com.vttcaseiro.model.Campaign camp = sharedCampaign;
-                    if (camp != null) from.send(NetMessage.campaignSync(from.isGm() ? camp : camp.publicCopy()));
-                    playingAudio.values().forEach(a -> from.send(NetMessage.audio(a)));
-                    if (!sharedShops.isEmpty()) from.send(NetMessage.shopsSync(sharedShops));
-                    if (sharedSceneNames != null && !from.isGm()) from.send(NetMessage.sceneList(sharedSceneNames));
-                    polls.forEach((id, p) -> from.send(pollFor(id, p, from)));
-                    if (sharedParty != null) {
-                        from.send(NetMessage.partySync(sharedParty));
-                    }
-                    if (!statusIcons.isEmpty()) from.send(statusIconsMessage());
+                    sendTableState(from, session);
                     // (as imagens nao vao aqui: cada programa pede so as que ainda nao tem, e o navegador baixa por /asset/)
                     broadcast(NetMessage.chat("servidor", session.playerName() + " entrou na mesa"
                             + (session.gm() ? " como mestre." : session.spectator() ? " pra assistir (espectador)." : ".")));
@@ -1216,6 +1318,7 @@ public class GameServer {
                     statusIcons = StatusIconSet.clean(msg.statusIcons);
                     broadcastExcept(statusIconsMessage(), from);
                 }
+                case "set_role" -> setRole(msg, from);
                 case "kick" -> {
                     if (!from.isGm()) {
                         from.send(NetMessage.chat("servidor", "Só o mestre tira alguém da mesa."));
@@ -1223,7 +1326,7 @@ public class GameServer {
                     }
                     boolean found = false;
                     for (ClientHandler c : clients) {
-                        if (c == from || c.isGm() || c.getSession() == null || msg.playerId == null
+                        if (c == from || c.masterProved || c.getSession() == null || msg.playerId == null
                                 || !msg.playerId.equals(c.getSession().playerId())) continue;
                         found = true;
                         String name = c.getSession().playerName();
@@ -1394,10 +1497,12 @@ public class GameServer {
             PlayerSession s = c.getSession();
             if (s == null) continue;
             NetMessage.PlayerInfo pub = NetMessage.PlayerInfo.of(s);
+            pub.coGm = s.gm() && !c.masterProved;
             pub.away = c.away;
             pub.awayNote = c.away ? c.awayNote : null;
             presence.players.add(pub);
             NetMessage.PlayerInfo info = NetMessage.PlayerInfo.of(s);
+            info.coGm = pub.coGm;
             info.away = pub.away;
             info.awayNote = pub.awayNote;
             info.sceneKey = c.sideScene;

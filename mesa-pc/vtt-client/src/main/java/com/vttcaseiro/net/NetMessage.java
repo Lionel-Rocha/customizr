@@ -232,6 +232,9 @@ public class NetMessage {
         /** Esta so assistindo. */
         public boolean spectator;
 
+        /** Mestre que o mestre nomeou (entrou sem a senha de mestre). */
+        public boolean coGm;
+
         /** Saiu um pouco (/ausente), com o recado dele (pode ser vazio). */
         public boolean away;
         public String awayNote;
@@ -320,6 +323,15 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "kick";
         m.playerId = playerId;
+        return m;
+    }
+
+    /** Mestre muda o papel de quem esta na mesa: "mestre" (co-mestre), "jogador" ou "espectador". */
+    public static NetMessage setRole(String playerId, String role) {
+        NetMessage m = new NetMessage();
+        m.type = "set_role";
+        m.playerId = playerId;
+        m.text = role;
         return m;
     }
 

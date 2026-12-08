@@ -1159,6 +1159,11 @@ public class GameClient {
         send(NetMessage.kick(targetPlayerId));
     }
 
+    /** Mestre muda o papel de alguem: "mestre" (co-mestre), "jogador" ou "espectador". */
+    public void sendSetRole(String targetPlayerId, String role) {
+        send(NetMessage.setRole(targetPlayerId, role));
+    }
+
     /** A mesma cena com a grade ou o tamanho mudado (ninguem perde o zoom nem a posicao). */
     public void sendSceneUpdate(SceneModel scene) {
         sendScene(scene, true);

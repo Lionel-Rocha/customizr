@@ -112,6 +112,8 @@ class ClientHandler implements Runnable {
     volatile String awayNote;
     /** Bytes de imagem que este cliente ja mandou (jogador tem cota: nao enche o disco do mestre). */
     long uploadedImageBytes;
+    /** Entrou com a senha de mestre (o co-mestre e mestre sem ela: nao muda papel de ninguem). */
+    volatile boolean masterProved;
     /** Errou a senha da mesa ou a de mestre nesta conexao. */
     volatile boolean wrongPassword;
     /** Ultima posicao do mouse aceita (o servidor descarta as que chegam rapido demais). So na trava da mesa. */

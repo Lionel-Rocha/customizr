@@ -2636,6 +2636,33 @@ public class Main extends Application {
     private Runnable refreshPartyName = () -> { };
 
     /** Mestre tira um jogador da mesa. */
+    /** Mestre faz alguem co-mestre, jogador ou espectador (o servidor guarda pras proximas vezes). */
+    void onSetRole(com.vttcaseiro.net.NetMessage.PlayerInfo player, String role, String label) {
+        if (player == null || !networkService.isGm() || networkService.isCoGm()) return;
+        if ("mestre".equals(role)) {
+            Alert ask = new Alert(Alert.AlertType.CONFIRMATION, player.name + " vai poder fazer tudo que o mestre faz: ver o "
+                    + "mapa inteiro, os monstros escondidos e as fichas de todos, mexer em qualquer token e na cena. Continuar?");
+            ask.initOwner(stage);
+            ask.setHeaderText("Fazer " + player.name + " co-mestre?");
+            if (ask.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
+        }
+        networkService.sendSetRole(player.playerId, role);
+        logEntries.add(LogEntry.system(player.name + " → " + label.toLowerCase() + "."));
+    }
+
+    /** O mestre mudou o meu papel: a tela passa a mostrar o que o papel novo ve. */
+    void onMyRoleChanged() {
+        if (mapView.hasPerspective()) endViewAs();
+        refreshModeChip();
+        mapView.rebuildTokens();
+        refreshOnlinePlayers.run();
+        refreshPlayersStrip();
+        String now = networkService.isGm() ? "co-mestre: você vê e mexe em tudo, igual ao mestre"
+                : networkService.isSpectator() ? "espectador: você só assiste e conversa no chat"
+                : "jogador";
+        logEntries.add(LogEntry.system("O mestre mudou o seu papel. Agora você é " + now + "."));
+    }
+
     void onKick(com.vttcaseiro.net.NetMessage.PlayerInfo player) {
         if (player == null || player.gm || !networkService.isGm()) return;
         Alert ask = new Alert(Alert.AlertType.CONFIRMATION, "Tirar " + player.name + " da mesa?");
@@ -6657,7 +6684,8 @@ public class Main extends Application {
         onlineListView.setCellFactory(lv -> new ListCell<>() {
             @Override protected void updateItem(com.vttcaseiro.net.NetMessage.PlayerInfo p, boolean empty) {
                 super.updateItem(p, empty);
-                setText(empty || p == null ? null : p.name + (p.gm ? " (mestre)" : p.spectator ? " (espectador)" : ""));
+                setText(empty || p == null ? null : p.name + (p.coGm ? " (co-mestre)" : p.gm ? " (mestre)"
+                        : p.spectator ? " (espectador)" : ""));
             }
         });
         Button kickButton = new Button("Tirar da mesa");
@@ -6668,12 +6696,23 @@ public class Main extends Application {
         recognizeButton.setTooltip(new Tooltip("Alguém trocou de computador e entrou como uma pessoa nova? Devolve a ele as "
                 + "fichas e os tokens que eram dele. Ninguém precisa disso pra entrar."));
         recognizeButton.setOnAction(e -> onRecognizePlayer());
+        javafx.scene.control.MenuButton roleButton = new javafx.scene.control.MenuButton("Papel");
+        roleButton.setTooltip(new Tooltip("Muda o papel de quem está escolhido, na hora e pras próximas vezes que entrar: "
+                + "co-mestre (faz tudo que o mestre faz, menos mudar o papel dos outros), jogador ou espectador (só assiste)."));
+        for (String[] r : new String[][]{{"mestre", "Co-mestre"}, {"jogador", "Jogador"}, {"espectador", "Espectador"}}) {
+            javafx.scene.control.MenuItem it = new javafx.scene.control.MenuItem(r[1]);
+            it.setOnAction(e -> onSetRole(onlineListView.getSelectionModel().getSelectedItem(), r[0], r[1]));
+            roleButton.getItems().add(it);
+        }
         Runnable kickState = () -> {
             var p = onlineListView.getSelectionModel().getSelectedItem();
-            kickButton.setDisable(p == null || p.gm);
+            boolean master = p != null && p.gm && !p.coGm;
+            kickButton.setDisable(p == null || master);
+            boolean mine = p != null && java.util.Objects.equals(p.playerId, networkService.getPlayerId());
+            roleButton.setDisable(p == null || master || mine || networkService.isCoGm());
         };
         onlineListView.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> kickState.run());
-        HBox playerRow = new HBox(6, kickButton, recognizeButton);
+        HBox playerRow = new HBox(6, kickButton, roleButton, recognizeButton);
         refreshOnlinePlayers = () -> {
             var chosen = onlineListView.getSelectionModel().getSelectedItem();
             onlineListView.getItems().setAll(networkService.isConnected() ? networkService.getPlayers() : List.of());
@@ -10592,8 +10631,15 @@ public class Main extends Application {
                 received.clear();
                 justJoined = true;
                 com.vttcaseiro.view.StatusIcons.setTable(null, null);
+                String role = networkService.isGm() ? "mestre" : networkService.isSpectator() ? "espectador" : "jogador";
+                boolean changed = lastRole != null && !lastRole.equals(role);
+                lastRole = role;
+                if (changed) onMyRoleChanged();
             });
         }
+
+        /** Papel da ultima entrada (pra notar quando o mestre muda). */
+        private String lastRole;
 
         @Override
         public void onStatusIcons(java.util.Map<String, String> icons) {
