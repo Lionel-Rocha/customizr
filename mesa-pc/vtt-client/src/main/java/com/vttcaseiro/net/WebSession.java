@@ -190,6 +190,8 @@ final class WebSession implements TableService.Port {
     private boolean blindNow;
 
     private void send(NetMessage roll, Consumer<RollResult> after) {
+        // as cegas o resultado nao volta pra quem rolou: nada fica esperando (senao a proxima rolagem igual pegaria a vez)
+        if (Boolean.TRUE.equals(roll.blind)) after = null;
         if (after != null && roll.label != null) pending.computeIfAbsent(roll.label, k -> new ArrayDeque<>()).add(after);
         toGame.accept(NetCodec.encode(roll));
     }

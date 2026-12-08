@@ -8562,6 +8562,7 @@ public class Main extends Application {
             currentMapName = savedAs;
             groupMapName = savedAs;
             sideViewing = false;
+            if (currentSceneLabel != null) currentSceneLabel.setText("Cena atual: " + savedAs);
             refreshMapList();
             logEntries.add(LogEntry.system("Cena criada: " + newScene.getName()));
         } catch (IllegalArgumentException | IOException ex) {
@@ -8985,10 +8986,12 @@ public class Main extends Application {
         area.setPromptText("O que acontece aqui, segredos, falas dos PdMs... Só você vê.");
         area.getStyleClass().add(I18n.SKIP);
         String[] shownFor = {null};
+        // as notas de qual mesa estao na caixa: trocando de mesa, o que foi digitado vai pra mesa antiga, nao pra nova
+        com.vttcaseiro.library.SceneNotes[] shownNotes = {null};
         boolean[] loading = {false};
         boolean[] dirty = {false};
         Runnable flush = () -> {
-            if (dirty[0] && sceneNotes != null && shownFor[0] != null) sceneNotes.set(shownFor[0], area.getText());
+            if (dirty[0] && shownNotes[0] != null && shownFor[0] != null) shownNotes[0].set(shownFor[0], area.getText());
             dirty[0] = false;
         };
         javafx.animation.PauseTransition autosave = new javafx.animation.PauseTransition(javafx.util.Duration.millis(800));
@@ -9052,6 +9055,7 @@ public class Main extends Application {
             String key = currentMapName;
             boolean changed = key == null ? shownFor[0] != null : !key.equals(shownFor[0]);
             shownFor[0] = key;
+            shownNotes[0] = sceneNotes;
             loading[0] = true;
             area.setText(sceneNotes == null || key == null ? "" : sceneNotes.get(key));
             loading[0] = false;

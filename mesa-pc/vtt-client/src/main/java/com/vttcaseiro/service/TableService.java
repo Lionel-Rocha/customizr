@@ -636,6 +636,7 @@ public class TableService {
             port.error("Só o mestre controla os turnos.");
             return;
         }
+        turnStartRolled.clear(); // combate novo: as rodadas recomecam
         Optional<TokenModel> first = EncounterService.start(scene());
         StringBuilder order = new StringBuilder("Combate! Rodada 1. Ordem: ");
         List<TokenModel> sorted = EncounterService.order(scene());
@@ -679,10 +680,17 @@ public class TableService {
             port.announce("Turno de: " + r.current().getName());
         }
         zoneDamageAtTurnStart(r.current());
-        deathSaveAtTurnStart(r.current());
-        for (TokenModel t : EncounterService.turnGroup(scene(), r.current())) rechargeAtTurnStart(t);
+        // voltar a vez e passar de novo nao rola outra vez o teste contra a morte nem o d6 do Recharge
+        if (turnStartRolled.add(r.round() + "|" + r.current().getId())) {
+            if (turnStartRolled.size() > 2000) turnStartRolled.clear();
+            deathSaveAtTurnStart(r.current());
+            for (TokenModel t : EncounterService.turnGroup(scene(), r.current())) rechargeAtTurnStart(t);
+        }
         publishEncounter();
     }
+
+    /** Vezes (rodada|token) que ja rolaram o comeco da vez nesta sessao. */
+    private final java.util.Set<String> turnStartRolled = new java.util.HashSet<>();
 
     /** Comeco da vez do monstro: rola o d6 de cada habilidade com Recharge ja gasta (so o mestre ve). */
     void rechargeAtTurnStart(TokenModel token) {

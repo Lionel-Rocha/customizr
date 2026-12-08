@@ -54,6 +54,27 @@ class Round7Test {
     }
 
     @Test
+    void goingBackAndForthDoesNotRollTheDeathSaveTwice() throws Exception {
+        SceneModel scene = new SceneModel();
+        TableAndEncounterTest.FakePort port = new TableAndEncounterTest.FakePort();
+        CharacterService chars = new CharacterService(new LibraryStorage(dir));
+        TableService table = new TableService(new SceneService(scene), chars, port);
+        com.vttcaseiro.character.CharacterSheet kael = chars.create("Kael");
+        kael.setHpMax(10);
+        kael.setHpCurrent(0);
+        token(scene, "Orc", 20);
+        TokenModel k = token(scene, "Kael", 5);
+        k.setCharacterSheetId(kael.getId());
+        table.startEncounter();
+        table.nextTurn();
+        table.previousTurn();
+        table.nextTurn();
+        long saves = port.announced.stream().filter(a -> a.startsWith("Teste contra a morte na vez")).count();
+        assertEquals(1, saves, port.announced.toString());
+        assertEquals(1, kael.getDeathSaveSuccesses() + kael.getDeathSaveFailures() + (kael.getHpCurrent() > 0 ? 1 : 0));
+    }
+
+    @Test
     void hpChangesReachTheListenerAndTheHistory() throws Exception {
         SceneModel scene = new SceneModel();
         TableAndEncounterTest.FakePort port = new TableAndEncounterTest.FakePort();

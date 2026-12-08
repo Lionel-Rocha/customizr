@@ -2101,9 +2101,19 @@ public class CharacterSheetView {
         var money = sheet.getInventory().getMoney();
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
         d.setTitle("Trocar moedas: " + sheet.getName());
+        fields.values().stream().findFirst().map(f -> f.getScene()).map(sc -> sc.getWindow()).ifPresent(d::initOwner);
         javafx.scene.control.Spinner<Integer> amount = new javafx.scene.control.Spinner<>(1, 1_000_000, 100);
         amount.setEditable(true);
         amount.setPrefWidth(110);
+        // o numero digitado so vale depois do Enter: confirma ao digitar, pra o "Trocar" nao usar o valor antigo
+        amount.getEditor().textProperty().addListener((o, a, b) -> {
+            try {
+                int n = Integer.parseInt(b.strip());
+                if (n >= 1 && n <= 1_000_000 && n != amount.getValue()) amount.getValueFactory().setValue(n);
+            } catch (NumberFormatException ignored) {
+                // texto pela metade: fica o ultimo numero valido
+            }
+        });
         ComboBox<Currency> from = new ComboBox<>(javafx.collections.FXCollections.observableArrayList(Currency.values()));
         ComboBox<Currency> to = new ComboBox<>(javafx.collections.FXCollections.observableArrayList(Currency.values()));
         javafx.util.StringConverter<Currency> names = new javafx.util.StringConverter<>() {
