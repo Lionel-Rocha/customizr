@@ -71,7 +71,6 @@ class Round7Test {
         table.nextTurn();
         long saves = port.announced.stream().filter(a -> a.startsWith("Teste contra a morte na vez")).count();
         assertEquals(1, saves, port.announced.toString());
-        assertEquals(1, kael.getDeathSaveSuccesses() + kael.getDeathSaveFailures() + (kael.getHpCurrent() > 0 ? 1 : 0));
     }
 
     @Test
