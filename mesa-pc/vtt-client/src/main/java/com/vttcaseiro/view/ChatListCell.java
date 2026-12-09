@@ -409,6 +409,14 @@ public class ChatListCell extends ListCell<LogEntry> {
         return view;
     }
 
+    public static void setTextLook(int size, String color) {
+        ChatLook.set(size, color);
+    }
+
+    private static String textStyle(boolean label, boolean ownColor) {
+        return ChatLook.textStyle(label, ownColor);
+    }
+
     /** Nomes de magia e condicao que viram link no chat (null = sem links). */
     private static volatile ChatLinks links;
 
@@ -424,6 +432,7 @@ public class ChatListCell extends ListCell<LogEntry> {
         if (!emote && !anyLink && parts.size() <= 1 && (parts.isEmpty() || !parts.get(0).isRoll())) {
             Label text = new Label(raw);
             text.getStyleClass().add("chat-entry-text");
+            text.setStyle(textStyle(true, false));
             text.setWrapText(true);
             text.setMaxWidth(Double.MAX_VALUE);
             return text;
@@ -440,6 +449,7 @@ public class ChatListCell extends ListCell<LogEntry> {
                 for (ChatLinks.Piece piece : l.split(p.text())) {
                     javafx.scene.text.Text t = new javafx.scene.text.Text(piece.text());
                     t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");
+                    t.setStyle(textStyle(false, emote || piece.isLink()));
                     if (piece.isLink()) {
                         t.getStyleClass().add("chat-link");
                         t.setUnderline(true);
@@ -458,6 +468,7 @@ public class ChatListCell extends ListCell<LogEntry> {
             } else {
                 javafx.scene.text.Text t = new javafx.scene.text.Text(p.text());
                 t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");
+                t.setStyle(textStyle(false, emote));
                 flow.getChildren().add(t);
             }
         }

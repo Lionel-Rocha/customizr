@@ -867,13 +867,29 @@ public class MapView extends Pane {
         return weather;
     }
 
+    /** Modo leve (PC mais fraco): sem clima animado e sem luz tremulando. */
+    private boolean lightMode;
+
+    public void setLightMode(boolean on) {
+        if (on == lightMode) return;
+        lightMode = on;
+        String w = weather;
+        weather = "";
+        setWeather(w);
+        refreshFlicker();
+    }
+
+    public boolean isLightMode() {
+        return lightMode;
+    }
+
     /** Liga o clima ("" desliga): chuva, tempestade, neve, neblina ou cinzas. */
     public void setWeather(String kind) {
         String k = kind == null ? "" : kind;
-        if (k.equals(weather) && (k.isEmpty() || weatherTimer != null)) return;
+        if (k.equals(weather) && (k.isEmpty() || weatherTimer != null || lightMode)) return;
         weather = k;
         stopWeather();
-        if (k.isEmpty()) return;
+        if (k.isEmpty() || lightMode) return;
         int n = switch (k) {
             case "tempestade" -> 420;
             case "chuva" -> 260;
@@ -1091,8 +1107,13 @@ public class MapView extends Pane {
     private final java.util.Random flickerRandom = new java.util.Random();
 
     private void refreshFlicker() {
-        if (flickerNodes.isEmpty()) {
+        if (flickerNodes.isEmpty() || lightMode) {
             if (flickerTimer != null) flickerTimer.stop();
+            for (javafx.scene.Node n : flickerNodes) { // modo leve: o brilho fica parado
+                n.setOpacity(0.8);
+                n.setScaleX(1);
+                n.setScaleY(1);
+            }
             return;
         }
         if (flickerTimer == null) {

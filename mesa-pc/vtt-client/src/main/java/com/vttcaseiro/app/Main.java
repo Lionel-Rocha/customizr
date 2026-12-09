@@ -1276,7 +1276,86 @@ public class Main extends Application {
     void showMapEffect(com.vttcaseiro.model.MapEffect e) {
         e.floor = sceneService.getViewFloor();
         if (networkService.isConnected()) networkService.sendMapEffect(e);
-        else if (AppSettings.getBool("efeitosMagia", true)) mapView.playEffect(e);
+        else if (AppSettings.getBool("efeitosMagia", true) && !lightMode()) mapView.playEffect(e);
+    }
+
+    /** Letra do chat: tamanho (0 = o do tema) e cor ("" = a do tema). */
+    static final String CHAT_SIZE = "chat.fonte";
+    static final String CHAT_COLOR = "chat.cor";
+
+    static int chatFontSize() {
+        try {
+            return Integer.parseInt(AppSettings.getString(CHAT_SIZE, "0").strip());
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /** Linha das Configuracoes: tamanho e cor da letra do chat, com previa na hora. */
+    private javafx.scene.Node buildChatLookSettings() {
+        int now = chatFontSize();
+        javafx.scene.control.Spinner<Integer> size = new javafx.scene.control.Spinner<>(9, 32, now > 0 ? now : 13);
+        size.setPrefWidth(80);
+        javafx.scene.control.ColorPicker color = new javafx.scene.control.ColorPicker();
+        String saved = AppSettings.getString(CHAT_COLOR, "");
+        boolean[] themeColor = {saved.isBlank()};
+        try {
+            color.setValue(themeColor[0] ? javafx.scene.paint.Color.web("#F6E9D3") : javafx.scene.paint.Color.web(saved));
+        } catch (IllegalArgumentException ex) {
+            themeColor[0] = true;
+        }
+        Label sample = new Label("Exemplo: Lyra rola Perception: 17");
+        sample.getStyleClass().add("chat-entry-text");
+        Runnable apply = () -> {
+            int s = size.getValue() == null ? 13 : size.getValue();
+            javafx.scene.paint.Color c = color.getValue();
+            String hex = themeColor[0] || c == null ? "" : String.format("#%02X%02X%02X",
+                    (int) Math.round(c.getRed() * 255), (int) Math.round(c.getGreen() * 255), (int) Math.round(c.getBlue() * 255));
+            AppSettings.setString(CHAT_SIZE, String.valueOf(s));
+            AppSettings.setString(CHAT_COLOR, hex);
+            com.vttcaseiro.view.ChatListCell.setTextLook(s, hex);
+            sample.setStyle("-fx-font-size: " + s + "px;" + (hex.isEmpty() ? "" : "-fx-text-fill: " + hex + ";"));
+            if (chatListView != null) chatListView.refresh();
+        };
+        size.valueProperty().addListener((o, a, b) -> apply.run());
+        color.setOnAction(e -> {
+            themeColor[0] = false;
+            apply.run();
+        });
+        Button reset = new Button("Padrão do tema");
+        reset.setOnAction(e -> {
+            themeColor[0] = true;
+            size.getValueFactory().setValue(13);
+            AppSettings.setString(CHAT_SIZE, "0");
+            AppSettings.setString(CHAT_COLOR, "");
+            com.vttcaseiro.view.ChatListCell.setTextLook(0, null);
+            sample.setStyle("");
+            if (chatListView != null) chatListView.refresh();
+        });
+        if (now > 0 || !themeColor[0]) {
+            sample.setStyle((now > 0 ? "-fx-font-size: " + now + "px;" : "") + (themeColor[0] ? "" : "-fx-text-fill: " + saved + ";"));
+        }
+        HBox row = new HBox(8, new Label("Letra do chat"), size, new Label("Cor"), color, reset);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return new VBox(4, row, sample);
+    }
+
+    /** Modo leve (PC mais fraco): desliga de uma vez o que mais pesa (clima, dados 3D, efeitos, luz que tremula...). */
+    static final String LIGHT_MODE = "modoLeve";
+
+    static boolean lightMode() {
+        return AppSettings.getBool(LIGHT_MODE, false);
+    }
+
+    /** Aplica o modo leve (e volta as opcoes de cada coisa quando desliga). */
+    private void applyLightMode() {
+        boolean on = lightMode();
+        if (mapView != null) {
+            mapView.setLightMode(on);
+            mapView.setSlideTokens(AppSettings.getBool("tokens.deslizam", true) && !on);
+        }
+        if (tvView != null) tvView.setLightMode(on);
+        if (miniMap != null) miniMap.setEnabled(AppSettings.getBool("minimapa", true) && !on);
     }
 
     /** Explosao/raio/brilho no token {@code target} (raio sai de {@code from}, se houver). */
@@ -3737,7 +3816,8 @@ public class Main extends Application {
 
     private StackPane buildMapArea() {
         mapView.setPingHandler(p -> networkService.sendMapPing(p.getX(), p.getY()));
-        mapView.setSlideTokens(AppSettings.getBool("tokens.deslizam", true));
+        mapView.setSlideTokens(AppSettings.getBool("tokens.deslizam", true) && !lightMode());
+        mapView.setLightMode(lightMode());
         mapView.setCursorHandler((cx, cy) -> {
             if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapCursor(cx, cy);
         });
@@ -3932,7 +4012,7 @@ public class Main extends Application {
         refreshFloors();
         // relogios e desafios: canto de baixo a direita, longe das ferramentas, dos turnos e da barra de acoes
         miniMap = new com.vttcaseiro.view.MiniMap(mapView);
-        miniMap.setEnabled(AppSettings.getBool("minimapa", true));
+        miniMap.setEnabled(AppSettings.getBool("minimapa", true) && !lightMode());
         stack.getChildren().add(miniMap);
         StackPane.setAlignment(miniMap, Pos.BOTTOM_LEFT);
         // ao lado da barra de ferramentas da esquerda (antes ficava por cima dela)
@@ -6596,7 +6676,7 @@ public class Main extends Application {
             miniBox.setSelected(AppSettings.getBool("minimapa", true));
             miniBox.setOnAction(e -> {
                 AppSettings.setBool("minimapa", miniBox.isSelected());
-                if (miniMap != null) miniMap.setEnabled(miniBox.isSelected());
+                if (miniMap != null) miniMap.setEnabled(miniBox.isSelected() && !lightMode());
             });
             settings.getChildren().add(miniBox);
             CheckBox spellFx = new CheckBox("Efeitos visuais de magia no mapa (explosão, raio, brilho)");
@@ -6627,9 +6707,19 @@ public class Main extends Application {
             slide.setSelected(AppSettings.getBool("tokens.deslizam", true));
             slide.setOnAction(e -> {
                 AppSettings.setBool("tokens.deslizam", slide.isSelected());
-                mapView.setSlideTokens(slide.isSelected());
+                mapView.setSlideTokens(slide.isSelected() && !lightMode());
             });
             settings.getChildren().addAll(shareCursor, showCursors, slide);
+            CheckBox light = new CheckBox("Modo leve (PC mais fraco): desliga clima animado, dados 3D, efeitos de magia, "
+                    + "luz tremulando, tokens deslizando e minimapa");
+            light.setWrapText(true);
+            light.setSelected(lightMode());
+            light.setOnAction(e -> {
+                AppSettings.setBool(LIGHT_MODE, light.isSelected());
+                applyLightMode();
+            });
+            settings.getChildren().add(light);
+            settings.getChildren().add(buildChatLookSettings());
             CheckBox winAlerts = new CheckBox("Aviso do Windows com o programa minimizado (sussurro, alguém chamando "
                     + "pelo nome, a sua vez no combate)");
             winAlerts.setWrapText(true);
@@ -7334,6 +7424,7 @@ public class Main extends Application {
         ListView<LogEntry> chatList = new ListView<>(logEntries);
         chatListView = chatList;
         com.vttcaseiro.view.ChatListCell.setLinks(new com.vttcaseiro.view.ChatLinks(this::chatLinkNames, this::openChatLink));
+        com.vttcaseiro.view.ChatListCell.setTextLook(chatFontSize(), AppSettings.getString(CHAT_COLOR, ""));
         chatList.setCellFactory(lv -> new ChatListCell(new ChatListCell.ChatActions() {
             @Override
             public javafx.scene.image.Image chatImage(String assetId) {
@@ -10686,6 +10777,7 @@ public class Main extends Application {
         if (tvView != null) tvView.release();
         tvView = new MapView(sceneService.getScene(), imageAssetService);
         tvView.setPlayerScreen(true);
+        tvView.setLightMode(lightMode());
         tvView.setViewFloor(tvFloor());
         tvView.setCameraLocked(true); // quem manda na camera e o mestre
         if (tvProgress == null) tvProgress = new com.vttcaseiro.view.ProgressPanel(null, () -> false);
@@ -11691,7 +11783,7 @@ public class Main extends Application {
 
     /** Dados rolando: na janela onde a rolagem foi feita (ficha aberta por cima, por exemplo) ou no mapa. */
     private void animateDice(String detail, String player) {
-        if (diceAnimator == null || !AppSettings.getBool("dice.animated", true)) return;
+        if (diceAnimator == null || !AppSettings.getBool("dice.animated", true) || lightMode()) return;
         boolean mine = player == null || player.equals(networkService.getPlayerName());
         if (!mine && !AppSettings.getBool("dice.others", true)) return;
         List<com.vttcaseiro.view.DiceAnimator.Die> dice = com.vttcaseiro.view.DiceAnimator.parse(detail);
@@ -12432,7 +12524,7 @@ public class Main extends Application {
 
         @Override
         public void onMapEffect(com.vttcaseiro.model.MapEffect effect) {
-            if (AppSettings.getBool("efeitosMagia", true)) onTable(() -> mapView.playEffect(effect));
+            if (AppSettings.getBool("efeitosMagia", true) && !lightMode()) onTable(() -> mapView.playEffect(effect));
         }
 
         @Override
