@@ -73,7 +73,7 @@ class VaultDecksKeysTest {
         assertEquals(KeyCode.T, Keybindings.defaultKey("target"));
         assertTrue(Keybindings.reserved(KeyCode.ESCAPE), "Esc e fixo");
         assertFalse(Keybindings.reserved(KeyCode.Q));
-        assertEquals("—", Keybindings.label(null));
+        assertEquals("—", Keybindings.label((KeyCode) null));
         if (Keybindings.keyFor("tool.1") == KeyCode.DIGIT1) {
             assertEquals("tool.1", Keybindings.actionFor(KeyCode.NUMPAD1), "teclado numerico vale como os numeros");
         }

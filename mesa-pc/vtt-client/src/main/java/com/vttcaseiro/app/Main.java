@@ -144,6 +144,9 @@ public class Main extends Application {
     private BorderPane root;
     final ObservableList<LogEntry> logEntries = FXCollections.observableArrayList();
     private ListView<LogEntry> chatListView;
+    private javafx.collections.transformation.FilteredList<LogEntry> chatFiltered;
+    private ComboBox<String> chatFilterBox;
+    private ChatFilter chatFilter = ChatFilter.ALL;
     /** Imagens do chat ja abertas (id do asset -> imagem). */
     /** Imagens do chat ja abertas: so as 8 ultimas (cada uma pode ter ate 2048x2048, uns 16 MB). */
     private final java.util.Map<String, javafx.scene.image.Image> chatImages = new java.util.LinkedHashMap<>(16, 0.75f, true) {
@@ -374,6 +377,32 @@ public class Main extends Application {
         Platform.exit();
     }
 
+    /** Quantas outras pessoas estao conectadas na mesa que este computador hospeda (0 se nao hospeda). */
+    int othersOnMyServer() {
+        if (!networkService.isHosting()) return 0;
+        String me = networkService.getPlayerId();
+        int n = 0;
+        for (com.vttcaseiro.net.NetMessage.PlayerInfo p : networkService.getPlayers()) {
+            if (p != null && (me == null || !me.equals(p.playerId))) n++;
+        }
+        return n;
+    }
+
+    /** Fechar hospedando derruba a mesa de todos: pergunta antes. true = pode fechar. */
+    boolean confirmCloseWhileHosting() {
+        int others = othersOnMyServer();
+        if (others <= 0) return true;
+        Alert ask = new Alert(Alert.AlertType.CONFIRMATION, (others == 1 ? "Tem 1 pessoa conectada" : "Tem " + others
+                + " pessoas conectadas") + " na mesa que este computador está hospedando. Fechar agora desconecta "
+                + "todo mundo.\n\nFechar mesmo assim?");
+        ask.setHeaderText("Você está hospedando a mesa");
+        ask.initOwner(stage);
+        javafx.scene.control.ButtonType close = new javafx.scene.control.ButtonType("Fechar e desconectar todos", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        javafx.scene.control.ButtonType stay = new javafx.scene.control.ButtonType("Continuar na mesa", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+        ask.getButtonTypes().setAll(close, stay);
+        return ask.showAndWait().filter(b -> b == close).isPresent();
+    }
+
     /** "Abrir em nova janela": a mesa abre num Customizr novo e esta tela continua aqui. */
     void openInNewWindow(java.nio.file.Path folder, MesaSelectorView.JoinRequest req) {
         try {
@@ -546,10 +575,8 @@ public class Main extends Application {
         // com o proprio Ctrl+Z, que eles consomem antes deste atalho).
         scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onMapKey);
         scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onSidebarKey);
-        scene.getAccelerators().put(new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.Z,
-                javafx.scene.input.KeyCombination.SHORTCUT_DOWN), this::onUndo);
-        scene.getAccelerators().put(new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.K,
-                javafx.scene.input.KeyCombination.SHORTCUT_DOWN), this::showGlobalSearch);
+        // busca unica e desfazer: atalhos que valem na janela toda (trocaveis em Atalhos do teclado)
+        scene.addEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onGlobalKey);
         scene.getAccelerators().put(new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.F,
                 javafx.scene.input.KeyCombination.SHORTCUT_DOWN), () -> {
             if (mapFindAnchor != null && mapFindAnchor.getScene() != null) showMapFind(mapFindAnchor);
@@ -564,6 +591,10 @@ public class Main extends Application {
         stage.show();
 
         stage.setOnCloseRequest(e -> {
+            if (!confirmCloseWhileHosting()) {
+                e.consume(); // desistiu: a mesa continua aberta pra todo mundo
+                return;
+            }
             // Fechar o programa grava tudo que estava pendente: a cena e as
             // fichas abertas (fechar a janela da ficha dispara o save dela).
             flushSceneAutosave();
@@ -729,7 +760,24 @@ public class Main extends Application {
     }
 
     private void wireCharacterDropHandler() {
-        mapView.setCharacterDropHandler((characterId, x, y) -> {
+        mapView.setCharacterDropHandler((dropped, x, y) -> {
+            if (dropped.startsWith(DRAG_MOB)) {
+                placeMob(dropped.substring(DRAG_MOB.length()), x, y);
+                return;
+            }
+            String characterId = dropped;
+            if (dropped.startsWith(DRAG_SHEET)) {
+                try {
+                    String name = dropped.substring(DRAG_SHEET.length());
+                    CharacterSheet loaded = characterService.open(name);
+                    CharacterSheetView view = openSheetViews.get(loaded.getId());
+                    characterId = loaded.getId();
+                    if (view != null) characterService.keepOpen(view.getSheet()); // a mesma instancia da janela aberta
+                } catch (IOException | RuntimeException ex) {
+                    showError("Não foi possível ler a ficha: " + ex.getMessage());
+                    return;
+                }
+            }
             Optional<CharacterSheet> maybeSheet = characterService.findOpen(characterId);
             if (maybeSheet.isEmpty()) {
                 showError("Essa ficha não está aberta nesta sessão. Abra ela "
@@ -1786,6 +1834,12 @@ public class Main extends Application {
         searchButton.setTooltip(new Tooltip("Procura em tudo: fichas, monstros, cenas, lugares do mapa, Diário, Campanha e "
                 + "compêndio (Ctrl+K)"));
         searchButton.setOnAction(e -> showGlobalSearch());
+        Button myTokenButton = new Button("◎");
+        myTokenButton.getStyleClass().add("button-flat");
+        myTokenButton.setMinWidth(Region.USE_PREF_SIZE);
+        myTokenButton.setTooltip(new Tooltip("Ir até o meu token (tecla " + Keybindings.label(Keybindings.comboFor("mytoken"))
+                + " com o mapa em foco). Clicar de novo vai pro próximo, se tiver mais de um."));
+        myTokenButton.setOnAction(e -> goToMyToken());
         Button leaveButton = new Button("Sair da mesa");
         leaveButton.setId("leaveMesaButton");
         leaveButton.getStyleClass().add("button-flat");
@@ -1793,7 +1847,7 @@ public class Main extends Application {
         leaveButton.setTooltip(new Tooltip("Grava tudo, sai desta mesa (desconecta, se estiver online) e volta pra tela de "
                 + "escolher mesa, sem fechar o programa."));
         leaveButton.setOnAction(e -> leaveMesa());
-        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
+        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, myTokenButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
                 playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel, leaveButton);
         return bar;
     }
@@ -4756,7 +4810,7 @@ public class Main extends Application {
         }
         tip(catButtons[0], "Criar tokens: imagem do computador, da galeria ou NPC rápido");
         refreshToolKeyTips = () -> {
-            java.util.function.Function<String, String> k = a -> Keybindings.label(Keybindings.keyFor(a));
+            java.util.function.Function<String, String> k = a -> Keybindings.label(Keybindings.comboFor(a));
             tip(catButtons[1], "Régua e áreas de efeito (teclas " + k.apply("tool.1") + " e " + k.apply("tool.2") + ")");
             tip(catButtons[2], "Lápis, texto e borracha, todos podem (teclas " + k.apply("tool.3") + ", " + k.apply("tool.4")
                     + " e " + k.apply("tool.5") + ")");
@@ -5409,7 +5463,8 @@ public class Main extends Application {
             else if (e.getCode() == javafx.scene.input.KeyCode.F2) sheetFiles.onRenameCharacter(name);
             else if (e.getCode() == javafx.scene.input.KeyCode.ENTER) sheetFiles.onOpenCharacterFromMesa(name);
         });
-        characterListView.setTooltip(new Tooltip("Clique duplo abre. Botão direito: renomear, duplicar, apagar."));
+        characterListView.setTooltip(new Tooltip("Clique duplo abre. Arraste pro mapa pra virar token. Botão direito: renomear, duplicar, apagar."));
+        dragFromList(characterListView, DRAG_SHEET);
 
         Button newCharButton = new Button("Nova ficha...", com.vttcaseiro.view.Icons.icon("add", 14));
         newCharButton.getStyleClass().add("button-primary");
@@ -5545,7 +5600,8 @@ public class Main extends Application {
             else if (e.getCode() == javafx.scene.input.KeyCode.F2) sheetFiles.onRenameMob(name);
             else if (e.getCode() == javafx.scene.input.KeyCode.ENTER) onOpenMobFromMesa(name);
         });
-        mobListView.setTooltip(new Tooltip("Clique duplo abre. Botão direito: editar, duplicar, renomear, apagar."));
+        mobListView.setTooltip(new Tooltip("Clique duplo abre. Arraste pro mapa pra colocar (mestre). Botão direito: editar, duplicar, renomear, apagar."));
+        dragFromList(mobListView, DRAG_MOB);
         Button newMobButton = new Button("Novo monstro / NPC...", com.vttcaseiro.view.Icons.icon("add", 14));
         newMobButton.setTooltip(new Tooltip("Cria um monstro ou NPC do zero (CA, PV, atributos, ataques...)."));
         newMobButton.setOnAction(e -> sheetFiles.onNewMob());
@@ -6944,10 +7000,37 @@ public class Main extends Application {
             ScrollPane scroll = new ScrollPane(settings);
             scroll.setFitToWidth(true);
             scroll.getStyleClass().add("side-panel");
+            TextField findOption = new TextField();
+            findOption.setPromptText("Procurar opção (ex.: backup, chat, tema)");
+            Label nothing = new Label("Nenhuma opção com essas palavras.");
+            nothing.getStyleClass().add("label-muted");
+            nothing.setVisible(false);
+            nothing.setManaged(false);
+            java.util.Map<javafx.scene.Node, String> cardText = new java.util.LinkedHashMap<>();
+            findOption.textProperty().addListener((o, a, q) -> {
+                if (cardText.isEmpty()) {
+                    for (javafx.scene.Node card : settings.getChildren()) cardText.put(card, SettingsSearch.textOf(card));
+                }
+                boolean any = false;
+                for (var en : cardText.entrySet()) {
+                    boolean show = SettingsSearch.matches(en.getValue(), q);
+                    en.getKey().setVisible(show);
+                    en.getKey().setManaged(show);
+                    any |= show;
+                }
+                nothing.setVisible(!any);
+                nothing.setManaged(!any);
+                scroll.setVvalue(0);
+            });
+            VBox top = new VBox(6, findOption, nothing);
+            top.setPadding(new Insets(10, 12, 4, 12));
+            javafx.scene.layout.BorderPane settingsRoot = new javafx.scene.layout.BorderPane(scroll);
+            settingsRoot.setTop(top);
+            settingsRoot.getStyleClass().add("side-panel");
             mesaSettingsWindow = new Stage();
             mesaSettingsWindow.initOwner(stage);
             mesaSettingsWindow.setTitle("Mesa: " + mesaService.getName());
-            Scene sc = new Scene(scroll, 420, 560);
+            Scene sc = new Scene(settingsRoot, 420, 600);
             sc.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
             mesaSettingsWindow.setScene(sc);
             com.vttcaseiro.view.Icons.applyTo(mesaSettingsWindow);
@@ -7568,7 +7651,8 @@ public class Main extends Application {
 
         Label label = sectionLabel("Chat");
 
-        ListView<LogEntry> chatList = new ListView<>(logEntries);
+        chatFiltered = new javafx.collections.transformation.FilteredList<>(logEntries, e -> true);
+        ListView<LogEntry> chatList = new ListView<>(chatFiltered);
         chatListView = chatList;
         com.vttcaseiro.view.ChatListCell.setLinks(new com.vttcaseiro.view.ChatLinks(this::chatLinkNames, this::openChatLink));
         com.vttcaseiro.view.ChatListCell.setTextLook(chatFontSize(), AppSettings.getString(CHAT_COLOR, ""));
@@ -7741,8 +7825,8 @@ public class Main extends Application {
                     noteUnread(c.getAddedSubList());
                 }
             }
-            if (added && !logEntries.isEmpty()) {
-                chatList.scrollTo(logEntries.size() - 1);
+            if (added && !chatFiltered.isEmpty()) {
+                chatList.scrollTo(chatFiltered.size() - 1);
             }
         });
         if (stage != null) {
@@ -7821,6 +7905,7 @@ public class Main extends Application {
                 e.consume();
             }
         });
+        installCommandCompletion(chatInput);
         HBox inputRow = new HBox(6, chatInput, stickerButton, imageButton, sendButton);
         HBox.setHgrow(chatInput, Priority.ALWAYS);
         // "fulano esta digitando": avisa os outros (no maximo a cada 3 s) e para quando apaga ou manda
@@ -7922,7 +8007,23 @@ public class Main extends Application {
         searchButton.setTooltip(new Tooltip("Procura uma palavra ou uma pessoa em todo o histórico do chat desta mesa (Ctrl+F no chat)"));
         searchButton.setOnAction(e -> showChatSearch());
         quickRow.getChildren().add(searchButton);
-        box.getChildren().addAll(chatPinBar, chatUnreadBar, chatList, diceRow, quickRow, chatReplyBar, typingLabel, inputRow); // o titulo "Mesa" da barra ja diz o que e
+        chatFilterBox = new ComboBox<>();
+        for (ChatFilter f : ChatFilter.values()) chatFilterBox.getItems().add(f.label());
+        chatFilterBox.getSelectionModel().select(0);
+        chatFilterBox.getStyleClass().add("chat-filter");
+        chatFilterBox.setTooltip(new Tooltip("O que aparece no chat. Só muda a sua tela: nada é apagado."));
+        chatFilterBox.setOnAction(e -> {
+            int i = Math.max(0, chatFilterBox.getSelectionModel().getSelectedIndex());
+            chatFilter = ChatFilter.values()[i];
+            ChatFilter f = chatFilter;
+            chatFiltered.setPredicate(f::shows);
+            if (!chatFiltered.isEmpty()) chatList.scrollTo(chatFiltered.size() - 1);
+        });
+        Label filterLabel = new Label("Mostrar:");
+        filterLabel.getStyleClass().add("label-muted");
+        HBox filterRow = new HBox(6, filterLabel, chatFilterBox);
+        filterRow.setAlignment(Pos.CENTER_RIGHT);
+        box.getChildren().addAll(chatPinBar, chatUnreadBar, filterRow, chatList, diceRow, quickRow, chatReplyBar, typingLabel, inputRow); // o titulo "Mesa" da barra ja diz o que e
         return box;
     }
 
@@ -8152,12 +8253,89 @@ public class Main extends Application {
         chatReactions.remove(chatId);
     }
 
+    /** Indice na lista do chat (com o filtro) da linha {@code sourceIndex} do log; tira o filtro se ela estiver escondida. */
+    int chatViewIndex(int sourceIndex) {
+        if (sourceIndex < 0 || sourceIndex >= logEntries.size() || chatFiltered == null) return sourceIndex;
+        if (chatFilterBox != null && !chatFilter.shows(logEntries.get(sourceIndex))) chatFilterBox.getSelectionModel().select(0);
+        int v = chatFiltered.getViewIndex(sourceIndex);
+        return v < 0 ? 0 : v;
+    }
+
+    /** Digitando "/" no chat aparece a lista dos comandos; Tab completa o primeiro, clique escolhe. */
+    private void installCommandCompletion(TextField input) {
+        javafx.stage.Popup popup = new javafx.stage.Popup();
+        popup.setAutoHide(true);
+        VBox list = new VBox(2);
+        list.getStyleClass().add("command-popup");
+        list.setPadding(new Insets(6));
+        list.setStyle("-fx-background-color: -c-surface; -fx-border-color: -c-border; -fx-background-radius: 6; -fx-border-radius: 6;");
+        popup.getContent().add(list);
+        java.util.List<com.vttcaseiro.service.ChatCommands.Suggestion> shown = new java.util.ArrayList<>();
+        java.util.function.Consumer<com.vttcaseiro.service.ChatCommands.Suggestion> pick = sg -> {
+            input.setText(sg.command());
+            input.positionCaret(sg.command().length());
+            popup.hide();
+            input.requestFocus();
+        };
+        Runnable refresh = () -> {
+            shown.clear();
+            shown.addAll(com.vttcaseiro.service.ChatCommands.complete(input.getText()));
+            if (shown.isEmpty() || !input.isFocused() || input.getScene() == null) {
+                popup.hide();
+                return;
+            }
+            list.getChildren().clear();
+            for (int i = 0; i < shown.size(); i++) {
+                com.vttcaseiro.service.ChatCommands.Suggestion sg = shown.get(i);
+                Label cmd = new Label(sg.command().trim());
+                cmd.setStyle("-fx-font-weight: bold;");
+                Label hint = new Label(sg.hint());
+                hint.getStyleClass().add("label-muted");
+                HBox row = new HBox(8, cmd, hint);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.setPadding(new Insets(2, 6, 2, 6));
+                row.setCursor(javafx.scene.Cursor.HAND);
+                if (i == 0) row.setStyle("-fx-background-color: -c-raised; -fx-background-radius: 4;");
+                row.setOnMouseClicked(ev -> pick.accept(sg));
+                list.getChildren().add(row);
+            }
+            if (list.getChildren().size() < shown.size() + 1) {
+                Label tip = new Label("Tab completa o primeiro");
+                tip.getStyleClass().add("label-muted");
+                tip.setStyle("-fx-font-size: 10px;");
+                list.getChildren().add(tip);
+            }
+            javafx.geometry.Bounds b = input.localToScreen(input.getBoundsInLocal());
+            if (b == null) return;
+            if (!popup.isShowing()) popup.show(input, b.getMinX(), b.getMinY());
+            list.applyCss();
+            list.layout();
+            popup.setX(b.getMinX());
+            popup.setY(b.getMinY() - list.prefHeight(-1) - 4);
+        };
+        input.textProperty().addListener((o, a, b) -> refresh.run());
+        input.focusedProperty().addListener((o, a, now) -> {
+            if (!now) popup.hide();
+        });
+        input.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (!popup.isShowing() || shown.isEmpty()) return;
+            if (e.getCode() == javafx.scene.input.KeyCode.TAB) {
+                pick.accept(shown.get(0));
+                e.consume();
+            } else if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE) {
+                popup.hide();
+                e.consume();
+            }
+        });
+    }
+
     void jumpToChat(String chatId) {
         if (chatId == null || chatListView == null) return;
         for (int i = logEntries.size() - 1; i >= 0; i--) {
             if (chatId.equals(logEntries.get(i).chatId())) {
-                chatListView.scrollTo(i);
-                chatListView.getSelectionModel().select(i);
+                int v = chatViewIndex(i);
+                chatListView.scrollTo(v);
+                chatListView.getSelectionModel().select(v);
                 return;
             }
         }
@@ -8240,7 +8418,7 @@ public class Main extends Application {
             go.setOnAction(ev -> {
                 int i = logEntries.indexOf(unreadFirst);
                 for (int k = logEntries.size() - 1; k >= 0; k--) if (logEntries.get(k) == unreadFirst) i = k;
-                if (i >= 0 && chatListView != null) chatListView.scrollTo(Math.max(0, i - 1));
+                if (i >= 0 && chatListView != null) chatListView.scrollTo(Math.max(0, chatViewIndex(i) - 1));
                 chatUnreadBar.setVisible(false);
                 chatUnreadBar.setManaged(false);
             });
@@ -8323,8 +8501,9 @@ public class Main extends Application {
                 if (l.entry().chatId() != null ? l.entry().chatId().equals(e.chatId()) : l.entry().equals(e)) at = i;
             }
             if (at >= 0 && chatListView != null) {
-                chatListView.scrollTo(Math.max(0, at - 1));
-                chatListView.getSelectionModel().select(at);
+                int v = chatViewIndex(at);
+                chatListView.scrollTo(Math.max(0, v - 1));
+                chatListView.getSelectionModel().select(v);
             }
         };
         results.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> open.run());
@@ -11846,6 +12025,23 @@ public class Main extends Application {
     /** Token de monstro a partir da ficha de monstro selecionada: PV medio,
      * iniciativa pelo mod. de DES, tamanho em celulas pelo tamanho, PV
      * escondido dos jogadores. Repetidos ganham numero ("Goblin 2"). */
+    /** Texto do arrasto de uma linha da lista de fichas / de monstros ate o mapa. */
+    static final String DRAG_SHEET = "customizr-ficha:";
+    static final String DRAG_MOB = "customizr-monstro:";
+
+    /** Arrastar uma linha da lista pro mapa (a ficha/monstro vira token onde soltar). */
+    private void dragFromList(ListView<String> list, String prefix) {
+        list.setOnDragDetected(e -> {
+            String name = list.getSelectionModel().getSelectedItem();
+            if (name == null || name.isBlank()) return;
+            javafx.scene.input.Dragboard db = list.startDragAndDrop(javafx.scene.input.TransferMode.COPY);
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(prefix + name);
+            db.setContent(cc);
+            e.consume();
+        });
+    }
+
     void onPlaceSelectedMob() {
         if (!masterOnly("coloca monstros no mapa")) return;
         String name = mobListView.getSelectionModel().getSelectedItem();
@@ -11853,6 +12049,12 @@ public class Main extends Application {
             showError("Selecione um monstro na lista primeiro.");
             return;
         }
+        placeMob(name, null, null);
+    }
+
+    /** Poe o monstro da lista no mapa: em (x, y) ou, sem lugar, no meio da vista. */
+    void placeMob(String name, Double x, Double y) {
+        if (!masterOnly("coloca monstros no mapa")) return;
         try {
             MobSheet mob = mobService.open(name);
             long same = sceneService.getScene().getTokens().stream()
@@ -11880,7 +12082,13 @@ public class Main extends Application {
                     // fica embutida mesmo -- funciona, so e mais pesado na rede
                 }
             }
-            placeAtViewCenter(token);
+            if (x != null && y != null) {
+                token.setX(x);
+                token.setY(y);
+                token.setFloor(sceneService.getViewFloor());
+            } else {
+                placeAtViewCenter(token);
+            }
             addTokenToScene(token);
         } catch (IOException | RuntimeException ex) {
             showError("Não foi possível colocar o monstro: " + ex.getMessage());
@@ -12994,15 +13202,21 @@ public class Main extends Application {
             e.consume();
             return;
         }
-        if (e.isControlDown() || e.isAltDown() || e.isMetaDown()) return;
-        if (e.isShiftDown() && com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode()) >= 0 && networkService.isGm()) {
-            soundUi.playBoardSlot(com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode())); // mesa de efeitos
-            e.consume();
-            return;
+        Keybindings.Combo pressed = comboOf(e);
+        String exact = Keybindings.actionFor(pressed, false);
+        if (exact != null && Keybindings.isGlobal(exact)) exact = null;
+        if (exact == null) {
+            if (e.isControlDown() || e.isAltDown() || e.isMetaDown()) return;
+            if (e.isShiftDown() && com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode()) >= 0 && networkService.isGm()) {
+                soundUi.playBoardSlot(com.vttcaseiro.library.SoundBoard.slotForKey(e.getCode())); // mesa de efeitos
+                e.consume();
+                return;
+            }
         }
         List<TokenModel> sel = mapView.getSelectedTokens();
         boolean handled = true;
-        String action = Keybindings.actionFor(e.getCode());
+        String action = exact != null ? exact : Keybindings.actionFor(pressed, true);
+        if (action != null && Keybindings.isGlobal(action)) action = null;
         if (action != null && e.getCode() != javafx.scene.input.KeyCode.ESCAPE) {
             switch (action) {
                 case "target" -> { // a selecao inteira vira o alvo (no lugar dos de antes); de novo, tira
@@ -13027,6 +13241,7 @@ public class Main extends Application {
                     mapView.clearSelection();
                 }
                 case "help" -> showShortcuts();
+                case "mytoken" -> goToMyToken();
                 default -> {
                     int n = Integer.parseInt(action.substring("tool.".length()));
                     if (n <= toolHotkeys.size()) {
@@ -13071,6 +13286,46 @@ public class Main extends Application {
         if (handled) e.consume();
     }
 
+    static Keybindings.Combo comboOf(javafx.scene.input.KeyEvent e) {
+        return new Keybindings.Combo(e.getCode(), e.isShortcutDown(), e.isShiftDown(), e.isAltDown());
+    }
+
+    /** Atalhos "em qualquer lugar" (busca unica, desfazer). Sem Ctrl/Alt, nao valem escrevendo num campo. */
+    private void onGlobalKey(javafx.scene.input.KeyEvent e) {
+        if (e.isConsumed() || Keybindings.modifierOnly(e.getCode())) return;
+        Keybindings.Combo pressed = comboOf(e);
+        String action = Keybindings.actionFor(pressed, false);
+        if (action == null || !Keybindings.isGlobal(action)) return;
+        javafx.scene.Node focus = stage.getScene() == null ? null : stage.getScene().getFocusOwner();
+        if (!pressed.ctrl() && !pressed.alt() && (focus instanceof javafx.scene.control.TextInputControl
+                || focus instanceof javafx.scene.control.ComboBoxBase)) return;
+        switch (action) {
+            case "search" -> showGlobalSearch();
+            case "undo" -> onUndo();
+            default -> {
+                return;
+            }
+        }
+        e.consume();
+    }
+
+    private String lastMyTokenId;
+
+    /** Leva a tela ate o meu token; de novo, ate o proximo (quem tem varios: familiar, montaria...). */
+    void goToMyToken() {
+        if (mapView == null || sceneService.getScene() == null) return;
+        List<TokenModel> mine = com.vttcaseiro.service.MyTokens.mine(sceneService.getScene().getTokens(),
+                table::canControl, sceneService.getViewFloor());
+        TokenModel t = com.vttcaseiro.service.MyTokens.next(mine, lastMyTokenId);
+        if (t == null) {
+            logEntries.add(LogEntry.system("Nenhum token seu neste andar da cena."));
+            return;
+        }
+        lastMyTokenId = t.getId();
+        mapView.centerOnToken(t);
+        mapView.selectTokens(java.util.List.of(t));
+    }
+
     private void showShortcuts() {
         Alert help = new Alert(Alert.AlertType.INFORMATION);
         help.initOwner(stage);
@@ -13078,7 +13333,7 @@ public class Main extends Application {
         help.setHeaderText("Atalhos (com o foco fora dos campos de texto)");
         StringBuilder keys = new StringBuilder();
         for (var a : Keybindings.ACTIONS.entrySet()) {
-            keys.append(Keybindings.label(Keybindings.keyFor(a.getKey()))).append("  ").append(a.getValue()).append('\n');
+            keys.append(Keybindings.label(Keybindings.comboFor(a.getKey()))).append("  ").append(a.getValue()).append('\n');
         }
         help.setContentText(keys + "Esc  desliga a ferramenta e limpa a seleção\n\n"
                 + "Shift+arrastar no mapa vazio: seleciona vários tokens\n"
@@ -13098,15 +13353,25 @@ public class Main extends Application {
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> d = new javafx.scene.control.Dialog<>();
         d.initOwner(stage);
         d.setTitle("Atalhos do teclado");
-        d.setHeaderText("Clique numa tecla e aperte a nova. Esc, setas e Delete são fixos.");
+        d.setHeaderText("Clique num atalho e aperte a tecla nova (pode usar Ctrl, Shift e Alt junto).\n"
+                + "Esc cancela. Delete deixa a ação sem tecla. Setas, Espaço e Enter são fixos.");
         javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
         g.setHgap(12);
         g.setVgap(6);
         g.setPadding(new Insets(10));
         java.util.Map<String, Button> buttons = new java.util.LinkedHashMap<>();
-        Runnable paint = () -> buttons.forEach((a, b) -> b.setText(Keybindings.label(Keybindings.keyFor(a))));
+        Runnable paint = () -> buttons.forEach((a, b) -> b.setText(Keybindings.label(Keybindings.comboFor(a))));
         int row = 0;
-        for (var a : Keybindings.ACTIONS.entrySet()) {
+        Boolean lastGlobal = null;
+        java.util.List<java.util.Map.Entry<String, String>> ordered = new java.util.ArrayList<>(Keybindings.ACTIONS.entrySet());
+        ordered.sort(java.util.Comparator.comparing(en -> Keybindings.isGlobal(en.getKey())));
+        for (var a : ordered) {
+            boolean global = Keybindings.isGlobal(a.getKey());
+            if (lastGlobal == null || lastGlobal != global) {
+                Label section = sectionLabel(global ? "Em qualquer lugar da janela" : "No mapa (com o mapa em foco)");
+                g.add(section, 0, row++, 2, 1);
+                lastGlobal = global;
+            }
             Button key = new Button();
             key.setMinWidth(90);
             key.setFocusTraversable(false);
@@ -13115,18 +13380,29 @@ public class Main extends Application {
                 key.requestFocus();
                 key.setOnKeyPressed(k -> {
                     k.consume();
+                    if (Keybindings.modifierOnly(k.getCode())) {
+                        key.setText(comboOf(k).label().replaceAll("[^+]*$", "") + "...");
+                        return; // segurando Ctrl/Shift/Alt: espera a tecla
+                    }
                     key.setOnKeyPressed(null);
                     if (k.getCode() == javafx.scene.input.KeyCode.ESCAPE) {
                         paint.run();
                         return;
                     }
-                    if (Keybindings.reserved(k.getCode())) {
-                        showError("A tecla " + k.getCode().getName() + " é fixa (ou não pode ser atalho). Escolha outra.");
+                    if (k.getCode() == javafx.scene.input.KeyCode.DELETE || k.getCode() == javafx.scene.input.KeyCode.BACK_SPACE) {
+                        Keybindings.set(a.getKey(), (Keybindings.Combo) null);
                         paint.run();
                         return;
                     }
-                    String lost = Keybindings.set(a.getKey(), k.getCode());
-                    if (lost != null) logEntries.add(LogEntry.system("A tecla " + Keybindings.label(k.getCode())
+                    Keybindings.Combo combo = comboOf(k);
+                    String why = Keybindings.whyNot(combo);
+                    if (why != null) {
+                        showError(why);
+                        paint.run();
+                        return;
+                    }
+                    String lost = Keybindings.set(a.getKey(), combo);
+                    if (lost != null) logEntries.add(LogEntry.system("O atalho " + combo.label()
                             + " saiu de \"" + Keybindings.ACTIONS.get(lost) + "\" (ficou sem tecla)."));
                     paint.run();
                 });

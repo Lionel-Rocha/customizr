@@ -1,5 +1,6 @@
 package com.vttcaseiro.service;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -126,5 +127,36 @@ public final class ChatCommands {
             return new Command(Type.ERROR, null, "Use: /w Nome mensagem  (ou /w mestre mensagem)");
         }
         return new Command(Type.WHISPER, to, message);
+    }
+    /** Um comando do chat pra lista de completar: o que vai na caixa e a explicacao curta. */
+    public record Suggestion(String command, String hint) {
+    }
+
+    /** Comandos que a lista de completar mostra (os apelidos ficam de fora pra lista nao repetir). */
+    public static final List<Suggestion> SUGGESTIONS = List.of(
+            new Suggestion("/r ", "rola pra todos: /r 2d6+3"),
+            new Suggestion("/gr ", "rola escondido (só você e o mestre)"),
+            new Suggestion("/w ", "sussurro: /w Nome mensagem"),
+            new Suggestion("/me ", "ação: /me saca a espada"),
+            new Suggestion("/em ", "fala num idioma: /em Elvish texto"),
+            new Suggestion("/tabela ", "rola uma tabela aleatória"),
+            new Suggestion("/votar ", "enquete: /votar Pergunta? | Sim | Não"),
+            new Suggestion("/sortear", "sorteia um jogador (ou /sortear Ana, Beto)"),
+            new Suggestion("/moeda", "cara ou coroa"),
+            new Suggestion("/calc ", "conta com dados: /calc (2d6+3)*2"),
+            new Suggestion("/nome ", "troca o seu nome na mesa"),
+            new Suggestion("/ausente", "avisa que saiu um pouco"),
+            new Suggestion("/voltei", "avisa que voltou"),
+            new Suggestion("/ajuda", "lista todos os comandos"));
+
+    /** Comandos que comecam com o que foi digitado ("/s" -> /sortear); vazio se nao for comando ou ja tiver espaco. */
+    public static List<Suggestion> complete(String typed) {
+        if (typed == null || !typed.startsWith("/") || typed.contains(" ")) return List.of();
+        String low = typed.toLowerCase(Locale.ROOT);
+        List<Suggestion> out = new java.util.ArrayList<>();
+        for (Suggestion sg : SUGGESTIONS) {
+            if (sg.command().startsWith(low) && !sg.command().trim().equals(low)) out.add(sg);
+        }
+        return out;
     }
 }

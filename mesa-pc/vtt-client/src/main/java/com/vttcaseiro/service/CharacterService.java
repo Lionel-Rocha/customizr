@@ -125,6 +125,11 @@ public class CharacterService {
         return sheet;
     }
 
+    /** Guarda esta instancia como a aberta (a da janela da ficha, pra nao ter duas copias divergindo). */
+    public void keepOpen(CharacterSheet sheet) {
+        if (sheet != null && sheet.getId() != null) openCharacters.put(sheet.getId(), sheet);
+    }
+
     public Optional<CharacterSheet> findOpen(String characterId) {
         return Optional.ofNullable(openCharacters.get(characterId));
     }
