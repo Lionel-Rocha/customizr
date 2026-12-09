@@ -114,6 +114,7 @@ class SafetyNetTest {
             assertEquals(before, beto.pauses.size(), "pedir de novo ou tentar voltar nao muda nada");
             g.send("{\"type\":\"table_pause\",\"locked\":false}");
             waitFor(() -> !beto.last() && !ana.last(), "o mestre continua");
+            waitFor(() -> got(g, "table_pause").size() >= 2, "o mestre ve a volta"); // a tela do mestre pode chegar depois
             assertEquals(2, got(g, "table_pause").size());
         } finally {
             if (gm != null) gm.close();
