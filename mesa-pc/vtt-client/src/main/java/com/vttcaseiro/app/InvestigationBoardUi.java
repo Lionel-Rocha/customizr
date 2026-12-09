@@ -106,7 +106,8 @@ final class InvestigationBoardUi {
             if (ui.networkService.isGm() && ui.networkService.getHostPort() > 0) {
                 load();
                 if (!board.getCards().isEmpty()) ui.networkService.sendBoardState(board);
-            } else if (!ui.networkService.isGm()) {
+            } else if (!ui.networkService.isGm() && stateConnection != ui.networkService.getConnectionCount()) {
+                // o quadro da mesa pode ter chegado antes deste aviso: so limpa se ainda nao veio nada nesta conexao
                 board = new InvestigationBoard();
             }
         } else {
@@ -132,7 +133,11 @@ final class InvestigationBoardUi {
         }
     }
 
+    /** Em que conexao chegou o ultimo quadro inteiro da mesa (ver {@link #onConnectionChanged()}). */
+    private int stateConnection = -1;
+
     void onRemoteState(InvestigationBoard b) {
+        stateConnection = ui.networkService.getConnectionCount();
         board = b == null ? new InvestigationBoard() : b;
         save();
         redraw();

@@ -54,14 +54,12 @@ public final class ScarRules {
             if (Math.hypot(ox - cx, oy - cy) < cell * 0.5) return false;
         }
         int scars = (int) scene.getObjects().stream().filter(MapObject::isScar).count();
-        while (scars >= MAX_PER_SCENE) {
-            for (int i = 0; i < scene.getObjects().size(); i++) {
-                if (scene.getObjects().get(i).isScar()) {
-                    scene.getObjects().remove(i);
-                    break;
-                }
+        // as novas entram no comeco da lista: a mais antiga e a ultima
+        for (int i = scene.getObjects().size() - 1; i >= 0 && scars >= MAX_PER_SCENE; i--) {
+            if (scene.getObjects().get(i).isScar()) {
+                scene.getObjects().remove(i);
+                scars--;
             }
-            scars--;
         }
         if (scene.getObjects().size() >= SceneModel.MAX_OBJECTS) return false;
         scene.getObjects().add(0, scar);

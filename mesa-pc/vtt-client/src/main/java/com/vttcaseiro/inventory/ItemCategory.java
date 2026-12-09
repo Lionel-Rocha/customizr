@@ -52,7 +52,7 @@ public enum ItemCategory {
             "battleaxe", "longbow", "shortbow", "warhammer", "greatclub", "sword","espada", "axe", "machad", "bow", "arco", "crossbow",
             "besta", "dagger", "adaga", "mace", "maca", "hammer", "martelo", "spear", "lanca", "javelin", "azagaia", "dardo",
             "club", "clava", "porrete", "quarterstaff", "bordao", "rapier", "rapieira", "scimitar", "cimitarra", "halberd",
-            "alabarda", "glaive", "glaive", "pike", "pique", "trident", "tridente", "whip", "chicote", "flail", "mangual",
+            "alabarda", "glaive", "pike", "pique", "trident", "tridente", "whip", "chicote", "flail", "mangual",
             "maul", "malho", "morningstar", "maca-estrela", "sickle", "foice", "sling", "funda", "lance", "picareta de guerra",
             "war pick", "blowgun", "zarabatana", "net", "rede", "katana");
     private static final List<String> TOOL_WORDS = List.of("tools", "ferramenta", "kit", "supplies", "suprimentos", "instrument",
@@ -62,10 +62,12 @@ public enum ItemCategory {
             "diamante", "emerald", "esmeralda", "sapphire", "safira", "pearl", "perola", "gold bar", "barra de ouro", "crown",
             "coroa", "art object", "obra de arte", "idol", "idolo", "chalice", "calice");
 
+    private static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\p{M}");
+
     /** Palpite pelo nome (sem acento, minusculo). Nada bate: equipamento geral. */
     public static ItemCategory guess(String name) {
         if (name == null || name.isBlank()) return GEAR;
-        String n = " " + Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT) + " ";
+        String n = " " + MARKS.matcher(Normalizer.normalize(name, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT) + " ";
         if (has(n, CONSUMABLE_WORDS)) return CONSUMABLE;
         if (n.contains("ring mail") || n.contains("cota de aneis")) return ARMOR;
         if (has(n, MAGIC_WORDS) && !n.contains("leather") && !n.contains("couro")) return MAGIC;
@@ -78,18 +80,25 @@ public enum ItemCategory {
 
     private static boolean has(String text, List<String> words) {
         for (String w : words) {
-            String ww = w;
-            int i = text.indexOf(ww);
+            int i = text.indexOf(w);
             while (i >= 0) {
                 boolean startOk = i == 0 || !Character.isLetter(text.charAt(i - 1));
                 // palavra curta ("bow", "set", "gem") tem que acabar ali (ou no plural): nao pega "bowl", "setter"
-                String rest = text.substring(i + ww.length());
-                boolean endOk = ww.length() > 4 || rest.isEmpty() || !Character.isLetter(rest.charAt(0))
-                        || rest.matches("(?s)e?s([^\\p{L}].*)?");
-                if (startOk && endOk) return true; // comeco de palavra ("espada", "espadas"; nao "despadar")
-                i = text.indexOf(ww, i + 1);
+                if (startOk && (w.length() > 4 || endsWord(text, i + w.length()))) return true; // comeco de palavra ("espada", "espadas"; nao "despadar")
+                i = text.indexOf(w, i + 1);
             }
         }
         return false;
+    }
+
+    /** Em {@code e} a palavra acaba, ou vem so o plural ("s" / "es") e depois acaba. */
+    private static boolean endsWord(String text, int e) {
+        if (notLetterAt(text, e)) return true;
+        if (text.charAt(e) == 'e' && e + 1 < text.length() && text.charAt(e + 1) == 's') return notLetterAt(text, e + 2);
+        return text.charAt(e) == 's' && notLetterAt(text, e + 1);
+    }
+
+    private static boolean notLetterAt(String text, int i) {
+        return i >= text.length() || !Character.isLetter(text.charAt(i));
     }
 }

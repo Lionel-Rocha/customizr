@@ -50,6 +50,10 @@ class ScarsAndBoardTest {
             ScarRules.add(s, ScarRules.make(MapObject.SCAR_BLOOD, 1000 + i * cell, 1000, cell, 0));
         }
         assertEquals(ScarRules.MAX_PER_SCENE, s.getObjects().stream().filter(MapObject::isScar).count(), "passou do limite: a mais antiga sai");
+        double newestX = 1000 + (ScarRules.MAX_PER_SCENE + 9) * cell, oldestKeptX = 1000 + 10 * cell;
+        assertTrue(s.getObjects().stream().anyMatch(o -> Math.abs(o.getX() + o.getWidth() / 2 - newestX) < 1), "a mais nova fica");
+        assertTrue(s.getObjects().stream().anyMatch(o -> Math.abs(o.getX() + o.getWidth() / 2 - oldestKeptX) < 1), "saem so as 10 primeiras");
+        assertTrue(s.getObjects().stream().noneMatch(o -> Math.abs(o.getX() + o.getWidth() / 2 - 1000) < 1), "a primeira saiu");
         assertEquals(ScarRules.MAX_PER_SCENE, ScarRules.clear(s));
         assertTrue(s.getObjects().isEmpty());
     }

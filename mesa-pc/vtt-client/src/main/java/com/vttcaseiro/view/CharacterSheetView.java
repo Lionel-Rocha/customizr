@@ -1747,12 +1747,15 @@ public class CharacterSheetView {
         Runnable reload = () -> {
             int idx = show.getSelectionModel().getSelectedIndex();
             com.vttcaseiro.inventory.ItemCategory only = idx <= 0 ? null : com.vttcaseiro.inventory.ItemCategory.values()[idx - 1];
-            List<InventoryItem> all = sheet.getInventory().getItems();
-            List<InventoryItem> shown = new java.util.ArrayList<>();
-            for (com.vttcaseiro.inventory.ItemCategory c : com.vttcaseiro.inventory.ItemCategory.values()) {
-                if (only != null && only != c) continue;
-                for (InventoryItem it : all) if (com.vttcaseiro.inventory.ItemCategory.of(it) == c) shown.add(it); // agrupado por tipo
+            // agrupado por tipo; o palpite pelo nome roda uma vez so por item
+            java.util.Map<com.vttcaseiro.inventory.ItemCategory, List<InventoryItem>> byType =
+                    new java.util.EnumMap<>(com.vttcaseiro.inventory.ItemCategory.class);
+            for (InventoryItem it : sheet.getInventory().getItems()) {
+                com.vttcaseiro.inventory.ItemCategory c = com.vttcaseiro.inventory.ItemCategory.of(it);
+                if (only == null || only == c) byType.computeIfAbsent(c, k -> new java.util.ArrayList<>()).add(it);
             }
+            List<InventoryItem> shown = new java.util.ArrayList<>();
+            byType.values().forEach(shown::addAll);
             list.getItems().setAll(shown);
         };
         show.setOnAction(e -> reload.run());

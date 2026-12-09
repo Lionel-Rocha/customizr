@@ -705,6 +705,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenRemoved(TokenModel token) {
+                if (token != null) lastHp.remove(token.getId());
                 refreshFloors();
                 mapView.rebuildTokens();
                 initiative.refreshInitiativeList();

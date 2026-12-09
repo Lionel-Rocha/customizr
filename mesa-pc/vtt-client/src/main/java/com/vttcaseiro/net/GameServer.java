@@ -1232,16 +1232,16 @@ public class GameServer {
                 case "board_op" -> {
                     if (msg.boardOp == null) break;
                     if (board.apply(msg.boardOp, from.getSession().playerName())) {
-                        NetMessage out = NetMessage.boardOp(msg.boardOp);
-                        for (ClientHandler c : clients) if (c.getSession() != null) c.send(out); // inclusive quem mandou
+                        String out = NetCodec.encode(NetMessage.boardOp(msg.boardOp)); // codifica uma vez so
+                        for (ClientHandler c : clients) if (c.getSession() != null) c.sendEncoded(out); // inclusive quem mandou
                     }
                 }
                 case "board_state" -> {
                     // o mestre que hospeda devolve o quadro guardado na mesa dele
                     if (!from.isGm() || msg.board == null) break;
                     board = msg.board.sanitize();
-                    NetMessage out = NetMessage.boardState(board);
-                    for (ClientHandler c : clients) if (c.getSession() != null && c != from) c.send(out);
+                    String out = NetCodec.encode(NetMessage.boardState(board));
+                    for (ClientHandler c : clients) if (c.getSession() != null && c != from) c.sendEncoded(out);
                 }
                 case "group_note_remove" -> {
                     com.vttcaseiro.model.Handout old = msg.text == null ? null : groupNotes.get(msg.text);
@@ -1456,7 +1456,8 @@ public class GameServer {
                     if (ids.isEmpty()) break;
                     NetMessage out = NetMessage.imagePrefetch(ids);
                     lastPrefetch = out;
-                    for (ClientHandler c : clients) if (c != from && c.getSession() != null) c.send(out);
+                    String line = NetCodec.encode(out);
+                    for (ClientHandler c : clients) if (c != from && c.getSession() != null) c.sendEncoded(line);
                 }
                 case "image_request" -> {
                     if (imageAssetStore != null && imageAssetStore.exists(msg.assetId)) {
