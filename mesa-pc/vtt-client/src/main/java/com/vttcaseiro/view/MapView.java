@@ -3765,6 +3765,10 @@ public class MapView extends Pane {
                 menu.getItems().add(menuItem("Histórico de PV...", () -> tokenActions.showHpHistory(token)));
                 menu.getItems().add(menuItem(token.hasPublicName() ? "Nome pros jogadores: " + token.getPublicName() + "..."
                         : "Nome pros jogadores...", () -> askPublicName(token)));
+                boolean ally = token.isAlly();
+                menu.getItems().add(menuItem(ally ? "Tirar dos aliados do grupo" : "Aliado do grupo (aparece na aba Grupo com a vida)",
+                        () -> tokenActions.editToken(token, (ally ? "Tirar dos aliados: " : "Aliado do grupo: ") + token.getName(),
+                                t -> t.setAlly(!ally))));
                 menu.getItems().add(token.isHiddenFromPlayers()
                         ? menuItem("Revelar aos jogadores", () -> tokenActions.setHidden(token, false))
                         : menuItem("Esconder dos jogadores (camada do mestre)", () -> tokenActions.setHidden(token, true)));

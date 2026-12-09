@@ -113,6 +113,12 @@ public class TokenModel implements OnFloor {
     }
     public boolean hasPublicName() { return publicName != null && !publicName.isBlank(); }
 
+    /** PdM que anda com o grupo: aparece com a barra de PV na aba Grupo (so o mestre marca). null = nao. */
+    private Boolean ally;
+
+    public boolean isAlly() { return Boolean.TRUE.equals(ally); }
+    public void setAlly(boolean on) { this.ally = on ? Boolean.TRUE : null; }
+
     public String getImagePath() { return imagePath; }
     public void setImagePath(String imagePath) { this.imagePath = imagePath; }
 

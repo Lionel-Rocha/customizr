@@ -37,6 +37,36 @@ public class ChatLogStore {
 
     public ChatLogStore(Path mesaRoot) {
         this.file = mesaRoot.resolve("chat-log.jsonl");
+        this.textDir = mesaRoot.resolve(TEXT_DIR);
+    }
+
+    /** Pasta com a conversa de cada dia em texto ("2026-12-08.txt"), pra ler ou guardar; nunca e encurtada. */
+    public static final String TEXT_DIR = "conversas";
+    private final Path textDir;
+
+    public Path textDir() {
+        return textDir;
+    }
+
+    /** "[20:31] Ana: texto" (sussurro e rolagem escondida dizem pra quem; aviso do sistema com "*"). */
+    public static String textLine(long time, LogEntry e) {
+        String hour = java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(time), java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        String who = e.author() == null || e.author().isBlank() ? "*" : e.author() + ":";
+        String text = e.text() == null ? "" : e.text().replace("\r", "").replace("\n", "\n        ");
+        String extra = e.isPrivate() ? " (" + e.privacy() + ")" : "";
+        return "[" + hour + "] " + who + extra + " " + text;
+    }
+
+    private void appendText(long time, LogEntry entry) {
+        try {
+            Files.createDirectories(textDir);
+            String day = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(time), java.time.ZoneId.systemDefault()).toString();
+            Files.writeString(textDir.resolve(day + ".txt"), textLine(time, entry) + System.lineSeparator(),
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ex) {
+            log.warn("Não foi possível guardar a conversa em texto: " + ex.getMessage());
+        }
     }
 
     public synchronized void append(LogEntry entry) {
@@ -45,8 +75,10 @@ public class ChatLogStore {
             // numa linha nova -- senao esta mensagem grudaria na quebrada e as
             // duas se perderiam.
             String prefix = endsWithoutNewline() ? "\n" : "";
-            Files.writeString(file, prefix + GSON.toJson(new Line(System.currentTimeMillis(), entry)) + "\n",
+            long now = System.currentTimeMillis();
+            Files.writeString(file, prefix + GSON.toJson(new Line(now, entry)) + "\n",
                     StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            appendText(now, entry);
         } catch (IOException ex) {
             log.warn("Não foi possível guardar a mensagem no histórico: " + ex.getMessage());
         }

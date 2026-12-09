@@ -86,6 +86,12 @@ public class NetworkService {
         default void onTablePause(boolean on) {
         }
 
+        default void onChatLock(boolean on) {
+        }
+
+        default void onCallAll(String who) {
+        }
+
         default void onStory(com.vttcaseiro.model.StoryScene story) {
         }
 
@@ -785,6 +791,17 @@ public class NetworkService {
             }
 
             @Override
+            public void onChatLock(boolean on) {
+                chatLocked = on;
+                listener.onChatLock(on);
+            }
+
+            @Override
+            public void onCallAll(String who) {
+                listener.onCallAll(who);
+            }
+
+            @Override
             public void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
                 listener.onLimit(request);
             }
@@ -995,6 +1012,19 @@ public class NetworkService {
                 }
                 java.util.Map<String, String> gone = new java.util.LinkedHashMap<>();
                 for (var p : players) if (p.away && p.name != null) gone.put(p.name, p.awayNote == null ? "" : p.awayNote);
+                java.util.Map<String, String> colors = new java.util.HashMap<>();
+                boolean mineOk = true;
+                for (var p : players) {
+                    String c = com.vttcaseiro.net.NetMessage.validColor(p.nameColor);
+                    if (p.name != null && c != null) colors.put(p.name, c);
+                    if (p.name != null && p.name.equals(getPlayerName()) && !java.util.Objects.equals(c, myNameColor)) mineOk = false;
+                }
+                colorByName = colors;
+                // o servidor ainda nao sabe a minha cor (acabei de entrar ou voltei): manda uma vez
+                if (!mineOk && client != null && !java.util.Objects.equals(sentNameColor, myNameColor + "|" + client.hashCode())) {
+                    sentNameColor = myNameColor + "|" + client.hashCode();
+                    client.sendNameColor(myNameColor);
+                }
                 playerIdsByName = ids;
                 playerSceneByName = where;
                 awayByName = gone;
@@ -1531,6 +1561,48 @@ public class NetworkService {
 
     public void sendAway(boolean on, String note) {
         if (client != null) client.sendAway(on, note);
+    }
+
+    private volatile java.util.Map<String, String> colorByName = java.util.Map.of();
+    private volatile String myNameColor;
+    private volatile String sentNameColor;
+    private volatile boolean chatLocked;
+
+    /** A cor do meu nome no chat ("#RRGGBB" ou null); conectado, vai pros outros. */
+    public void setMyNameColor(String color) {
+        myNameColor = com.vttcaseiro.net.NetMessage.validColor(color);
+        if (client != null) {
+            sentNameColor = myNameColor + "|" + client.hashCode();
+            client.sendNameColor(myNameColor);
+        }
+    }
+
+    /** Cor do nome de quem escreveu ("Ana", ou "Lyra (Ana)" pega a da Ana); null = sem cor propria. */
+    public String nameColorFor(String author) {
+        if (author == null) return null;
+        java.util.Map<String, String> m = colorByName;
+        String c = m.get(author);
+        String me = getPlayerName();
+        if (c == null && author.endsWith(")") && author.lastIndexOf(" (") > 0) {
+            String owner = author.substring(author.lastIndexOf(" (") + 2, author.length() - 1);
+            c = m.get(owner);
+            if (c == null && owner.equals(me)) c = myNameColor;
+        }
+        if (c == null && author.equals(me)) c = myNameColor;
+        return c;
+    }
+
+    /** O mestre silenciou o chat dos jogadores (so vale conectado). */
+    public boolean isChatLocked() {
+        return chatLocked && isConnected();
+    }
+
+    public void sendChatLock(boolean on) {
+        if (client != null) client.sendChatLock(on);
+    }
+
+    public void sendCallAll() {
+        if (client != null) client.sendCallAll();
     }
 
     public java.util.Map<String, String> getPlayerScenes() {

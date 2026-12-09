@@ -110,6 +110,10 @@ class ClientHandler implements Runnable {
     /** Saiu um pouco (/ausente) e o recado. */
     volatile boolean away;
     volatile String awayNote;
+    /** Cor do nome no chat ("#RRGGBB" ou null). */
+    volatile String nameColor;
+    /** Ultima vez que este mestre chamou todos (pra nao virar sirene). */
+    volatile long lastCallAllAt;
     /** Bytes de imagem que este cliente ja mandou (jogador tem cota: nao enche o disco do mestre). */
     long uploadedImageBytes;
     /** Entrou com a senha de mestre (o co-mestre e mestre sem ela: nao muda papel de ninguem). */

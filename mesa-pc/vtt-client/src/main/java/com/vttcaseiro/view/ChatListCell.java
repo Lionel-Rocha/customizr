@@ -180,9 +180,14 @@ public class ChatListCell extends ListCell<LogEntry> {
         Label meta = new Label(entry.isPrivate() ? who + "  •  " + entry.privacy() : who);
         meta.getStyleClass().add("chat-entry-meta");
         if (entry.isPrivate()) meta.setStyle("-fx-text-fill: #B79BEA; -fx-font-style: italic;");
+        else if (entry.author() != null) {
+            String nameColor = com.vttcaseiro.net.NetMessage.validColor(nameColors.apply(entry.author()));
+            if (nameColor != null) meta.setStyle("-fx-text-fill: " + nameColor + "; -fx-font-weight: bold;");
+        }
 
         String emote = entry.type() == LogEntry.Type.CHAT ? com.vttcaseiro.dice.InlineRolls.emote(entry.text()) : null;
-        javafx.scene.Node text = richText(emote != null ? who + " " + emote : entry.text(), emote != null);
+        javafx.scene.Node text = richText(emote != null ? who + " " + emote : entry.text(), emote != null,
+                entry.type() == LogEntry.Type.CHAT);
         if (text instanceof javafx.scene.text.TextFlow flow) {
             // TextFlow nao quebra linha sozinho dentro da lista: largura = a da celula
             flow.prefWidthProperty().bind(widthProperty().subtract(34));
@@ -413,6 +418,13 @@ public class ChatListCell extends ListCell<LogEntry> {
         ChatLook.set(size, color);
     }
 
+    /** Cor do nome de quem escreveu (escolhida por cada jogador); null = a do tema. */
+    private static volatile java.util.function.Function<String, String> nameColors = a -> null;
+
+    public static void setNameColors(java.util.function.Function<String, String> lookup) {
+        nameColors = lookup == null ? a -> null : lookup;
+    }
+
     private static String textStyle(boolean label, boolean ownColor) {
         return ChatLook.textStyle(label, ownColor);
     }
@@ -426,10 +438,22 @@ public class ChatListCell extends ListCell<LogEntry> {
 
     /** Texto do chat com as rolagens [[...]] em destaque (total grande, conta no tooltip) e magias/condicoes clicaveis. */
     static javafx.scene.Node richText(String raw, boolean emote) {
+        return richText(raw, emote, false);
+    }
+
+    /** Falas entre aspas / depois de travessao em outra cor (so mensagem de chat; opcao "chat.falas"). */
+    private static volatile boolean speechOn = true;
+
+    public static void setSpeechHighlight(boolean on) {
+        speechOn = on;
+    }
+
+    static javafx.scene.Node richText(String raw, boolean emote, boolean chat) {
         java.util.List<com.vttcaseiro.dice.InlineRolls.Part> parts = com.vttcaseiro.dice.InlineRolls.split(raw);
         ChatLinks l = links;
         boolean anyLink = l != null && raw != null && l.hasLink(raw);
-        if (!emote && !anyLink && parts.size() <= 1 && (parts.isEmpty() || !parts.get(0).isRoll())) {
+        boolean speech = chat && !emote && speechOn && SpeechSplit.hasSpeech(raw);
+        if (!emote && !anyLink && !speech && parts.size() <= 1 && (parts.isEmpty() || !parts.get(0).isRoll())) {
             Label text = new Label(raw);
             text.getStyleClass().add("chat-entry-text");
             text.setStyle(textStyle(true, false));
@@ -445,11 +469,18 @@ public class ChatListCell extends ListCell<LogEntry> {
                 chipLabel.getStyleClass().add("inline-roll");
                 javafx.scene.control.Tooltip.install(chipLabel, new javafx.scene.control.Tooltip(p.detail()));
                 flow.getChildren().add(chipLabel);
-            } else if (anyLink) {
-                for (ChatLinks.Piece piece : l.split(p.text())) {
+                continue;
+            }
+            java.util.List<SpeechSplit.Piece> said = speech ? SpeechSplit.split(p.text())
+                    : java.util.List.of(new SpeechSplit.Piece(p.text(), false));
+            for (SpeechSplit.Piece sp : said) {
+                java.util.List<ChatLinks.Piece> pieces = anyLink ? l.split(sp.text())
+                        : java.util.List.of(new ChatLinks.Piece(sp.text(), null));
+                for (ChatLinks.Piece piece : pieces) {
                     javafx.scene.text.Text t = new javafx.scene.text.Text(piece.text());
                     t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");
-                    t.setStyle(textStyle(false, emote || piece.isLink()));
+                    if (sp.speech()) t.getStyleClass().add("chat-speech");
+                    t.setStyle(textStyle(false, emote || piece.isLink() || sp.speech()));
                     if (piece.isLink()) {
                         t.getStyleClass().add("chat-link");
                         t.setUnderline(true);
@@ -465,11 +496,6 @@ public class ChatListCell extends ListCell<LogEntry> {
                     }
                     flow.getChildren().add(t);
                 }
-            } else {
-                javafx.scene.text.Text t = new javafx.scene.text.Text(p.text());
-                t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");
-                t.setStyle(textStyle(false, emote));
-                flow.getChildren().add(t);
             }
         }
         return flow;

@@ -1337,7 +1337,34 @@ public class Main extends Application {
         }
         HBox row = new HBox(8, new Label("Letra do chat"), size, new Label("Cor"), color, reset);
         row.setAlignment(Pos.CENTER_LEFT);
-        return new VBox(4, row, sample);
+        javafx.scene.control.ColorPicker nameColor = new javafx.scene.control.ColorPicker();
+        String myColor = com.vttcaseiro.net.NetMessage.validColor(AppSettings.getString("chat.corNome", ""));
+        nameColor.setValue(myColor == null ? javafx.scene.paint.Color.web("#FFCF7F") : javafx.scene.paint.Color.web(myColor));
+        nameColor.setOnAction(e -> {
+            javafx.scene.paint.Color c = nameColor.getValue();
+            if (c == null) return;
+            String hex = String.format("#%02X%02X%02X", (int) Math.round(c.getRed() * 255),
+                    (int) Math.round(c.getGreen() * 255), (int) Math.round(c.getBlue() * 255));
+            AppSettings.setString("chat.corNome", hex);
+            networkService.setMyNameColor(hex);
+            if (chatListView != null) chatListView.refresh();
+        });
+        Button noNameColor = new Button("Sem cor");
+        noNameColor.setOnAction(e -> {
+            AppSettings.setString("chat.corNome", "");
+            networkService.setMyNameColor(null);
+            if (chatListView != null) chatListView.refresh();
+        });
+        HBox nameRow = new HBox(8, new Label("Cor do seu nome (todos veem)"), nameColor, noNameColor);
+        nameRow.setAlignment(Pos.CENTER_LEFT);
+        CheckBox speech = new CheckBox("Destacar falas no chat (entre aspas ou depois de travessão: — Parem!)");
+        speech.setSelected(AppSettings.getBool("chat.falas", true));
+        speech.setOnAction(e -> {
+            AppSettings.setBool("chat.falas", speech.isSelected());
+            com.vttcaseiro.view.ChatListCell.setSpeechHighlight(speech.isSelected());
+            if (chatListView != null) chatListView.refresh();
+        });
+        return new VBox(4, row, sample, nameRow, speech);
     }
 
     /** Modo leve (PC mais fraco): desliga de uma vez o que mais pesa (clima, dados 3D, efeitos, luz que tremula...). */
@@ -1712,11 +1739,25 @@ public class Main extends Application {
         askPause.setOnAction(e -> requestPause());
         javafx.scene.control.MenuItem limitsItem = new javafx.scene.control.MenuItem("Limites da mesa...");
         limitsItem.setOnAction(e -> openLimits());
-        javafx.scene.control.ContextMenu pauseMenu = new javafx.scene.control.ContextMenu(askPause, limitsItem);
+        javafx.scene.control.MenuItem callAllItem = new javafx.scene.control.MenuItem("Chamar todos (som e aviso na tela de cada um)");
+        callAllItem.setOnAction(e -> networkService.sendCallAll());
+        javafx.scene.control.MenuItem chatLockItem = new javafx.scene.control.MenuItem();
+        chatLockItem.setOnAction(e -> networkService.sendChatLock(!networkService.isChatLocked()));
+        javafx.scene.control.ContextMenu pauseMenu = new javafx.scene.control.ContextMenu(askPause, limitsItem,
+                new javafx.scene.control.SeparatorMenuItem(), callAllItem, chatLockItem);
+        pauseMenu.setOnShowing(e -> {
+            boolean gmHere = networkService.isGm() && networkService.isConnected();
+            callAllItem.setVisible(gmHere);
+            chatLockItem.setVisible(gmHere);
+            pauseMenu.getItems().get(2).setVisible(gmHere);
+            chatLockItem.setText(networkService.isChatLocked() ? "Liberar o chat dos jogadores"
+                    : "Silenciar o chat dos jogadores (rolagens e sussurros continuam)");
+        });
         pauseButton.setOnAction(e -> pauseMenu.show(pauseButton, javafx.geometry.Side.BOTTOM, 0, 4));
         networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
             if (!networkService.isConnected()) { // ao voltar, o servidor diz como esta
                 showTablePause(false);
+                applyChatLock(false);
                 showStory(null);
             }
             if (safetyView != null) safetyView.refresh();
@@ -2532,15 +2573,35 @@ public class Main extends Application {
         if (campaignView != null) campaignView.showTab(tab);
     }
 
-    /** Nomes que viram link no chat: magias do compendio da mesa e as condicoes (ingles e portugues). */
+    /**
+     * Nomes que viram link no chat: magias do compendio da mesa, as condicoes (ingles e portugues), os PdMs da
+     * campanha (jogador so recebe os visiveis) e, pro mestre ou sozinho, os monstros da mesa.
+     */
     private List<String> chatLinkNamesCache = List.of();
-    private int chatLinkNamesFor = -1;
+    private String chatLinkNamesFor = "";
+    private List<String> chatLinkMobs = List.of();
+    private long chatLinkMobsAt;
+
+    private boolean mobLinksAllowed() {
+        return !networkService.isConnected() || networkService.isGm();
+    }
 
     private List<String> chatLinkNames() {
         if (!AppSettings.getBool("chat.links", true)) return List.of();
         List<CompendiumEntry> entries = compendiumService == null ? List.of() : compendiumService.getCompendium().getEntries();
-        if (entries.size() == chatLinkNamesFor) return chatLinkNamesCache;
-        List<String> names = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (mobService != null && now - chatLinkMobsAt > 10_000) { // le a pasta no maximo a cada 10 s
+            chatLinkMobsAt = now;
+            chatLinkMobs = mobLinksAllowed() ? List.copyOf(mobService.list()) : List.of();
+        }
+        List<String> npcNames = new ArrayList<>();
+        for (com.vttcaseiro.model.Campaign.Npc n : campaign.getNpcs()) {
+            if (n.name != null && !n.name.isBlank()) npcNames.add(n.name.strip());
+        }
+        String key = entries.size() + "|" + npcNames.hashCode() + "|" + chatLinkMobs.hashCode();
+        if (key.equals(chatLinkNamesFor)) return chatLinkNamesCache;
+        List<String> names = new ArrayList<>(npcNames);
+        names.addAll(chatLinkMobs);
         for (com.vttcaseiro.model.Condition c : com.vttcaseiro.model.Condition.values()) {
             names.add(c.englishName());
             names.add(c.label());
@@ -2548,8 +2609,8 @@ public class Main extends Application {
         for (CompendiumEntry e : entries) {
             if (e.getType() == CompendiumEntryType.SPELL && e.getName() != null) names.add(e.getName());
         }
-        chatLinkNamesCache = List.copyOf(names);
-        chatLinkNamesFor = entries.size();
+        chatLinkNamesCache = List.copyOf(new java.util.LinkedHashSet<>(names));
+        chatLinkNamesFor = key;
         return chatLinkNamesCache;
     }
 
@@ -2569,10 +2630,49 @@ public class Main extends Application {
                 return;
             }
         }
+        for (com.vttcaseiro.model.Campaign.Npc n : campaign.getNpcs()) {
+            if (n.name != null && n.name.strip().equalsIgnoreCase(name)) {
+                showNpcCard(n);
+                return;
+            }
+        }
+        if (mobService != null && mobLinksAllowed()) {
+            for (String mobName : mobService.list()) {
+                if (mobName.equalsIgnoreCase(name)) {
+                    try {
+                        openMobView(mobService.open(mobName), null);
+                    } catch (IOException ex) {
+                        showError("Não deu pra abrir o monstro: " + ex.getMessage());
+                    }
+                    return;
+                }
+            }
+        }
         if (compendiumService == null) return;
         compendiumService.getCompendium().getEntries().stream()
                 .filter(e -> e.getType() == CompendiumEntryType.SPELL && name.equalsIgnoreCase(e.getName()))
                 .findFirst().ifPresent(this::showCompendiumEntry);
+    }
+
+    /** Ficha curta de um PdM da campanha (anotacao do mestre so aparece pro mestre). */
+    private void showNpcCard(com.vttcaseiro.model.Campaign.Npc n) {
+        StringBuilder sb = new StringBuilder();
+        String head = String.join(" · ", java.util.stream.Stream.of(n.role, n.attitude, n.place, n.faction)
+                .filter(s -> s != null && !s.isBlank()).toList());
+        if (!head.isEmpty()) sb.append(head).append("\n\n");
+        if (n.description != null && !n.description.isBlank()) sb.append(n.description.strip()).append("\n\n");
+        if (n.relations != null && !n.relations.isBlank()) sb.append("Relações: ").append(n.relations.strip()).append("\n\n");
+        boolean gmSees = !networkService.isConnected() || networkService.isGm();
+        if (gmSees && n.gmNotes != null && !n.gmNotes.isBlank()) sb.append("Só o mestre: ").append(n.gmNotes.strip());
+        Alert a = new Alert(Alert.AlertType.INFORMATION);
+        a.initOwner(stage);
+        a.setTitle(n.name);
+        a.setHeaderText(n.name);
+        Label body = new Label(sb.length() == 0 ? "Sem anotações ainda." : sb.toString().strip());
+        body.setWrapText(true);
+        body.setMaxWidth(440);
+        a.getDialogPane().setContent(body);
+        a.show();
     }
 
     /** Texto de uma entrada do compendio, pra ler (magia, item, talento...). */
@@ -7237,6 +7337,32 @@ public class Main extends Application {
         partyUi.partyXpControls = List.of(xpRow, splitCoinsButton);
         partyUi.refreshPartyInventoryList();
 
+        VBox alliesBox = new VBox(4);
+        Label alliesHint = new Label("O mestre marca no menu do token (botão direito): \"Aliado do grupo\".");
+        alliesHint.getStyleClass().add("label-muted");
+        alliesHint.setWrapText(true);
+        Runnable refreshAllies = () -> {
+            alliesBox.getChildren().clear();
+            boolean gm = !networkService.isConnected() || networkService.isGm();
+            for (TokenModel t : sceneService.getScene().getTokens()) {
+                if (!t.isAlly() || !gm && t.isHiddenFromPlayers()) continue;
+                alliesBox.getChildren().add(allyRow(t, gm));
+            }
+            if (alliesBox.getChildren().isEmpty()) alliesBox.getChildren().add(alliesHint);
+        };
+        javafx.animation.PauseTransition alliesLater = new javafx.animation.PauseTransition(javafx.util.Duration.millis(250));
+        alliesLater.setOnFinished(e -> refreshAllies.run());
+        Runnable alliesSoon = () -> Platform.runLater(alliesLater::playFromStart);
+        sceneService.addListener(new SceneService.SceneChangeListener() {
+            @Override public void onTokenAdded(TokenModel t) { alliesSoon.run(); }
+            @Override public void onTokenRemoved(TokenModel t) { alliesSoon.run(); }
+            @Override public void onTokenUpdated(TokenModel t) { alliesSoon.run(); }
+            @Override public void onSceneReplaced(SceneModel s) { alliesSoon.run(); }
+        });
+        networkService.statusProperty().addListener((o, a, b) -> alliesSoon.run());
+        refreshAllies.run();
+        box.getChildren().addAll(sectionLabel("Aliados (PdMs com o grupo)"), alliesBox);
+
         Label hint = new Label("Membros: o mestre escolhe com + quais fichas da mesa (as dele e as dos jogadores) estão no "
                 + "grupo, e todos veem. Baú: o loot de todo mundo; a seta passa 1 unidade do item escolhido pra última "
                 + "ficha aberta.");
@@ -7425,6 +7551,9 @@ public class Main extends Application {
         chatListView = chatList;
         com.vttcaseiro.view.ChatListCell.setLinks(new com.vttcaseiro.view.ChatLinks(this::chatLinkNames, this::openChatLink));
         com.vttcaseiro.view.ChatListCell.setTextLook(chatFontSize(), AppSettings.getString(CHAT_COLOR, ""));
+        com.vttcaseiro.view.ChatListCell.setSpeechHighlight(AppSettings.getBool("chat.falas", true));
+        networkService.setMyNameColor(AppSettings.getString("chat.corNome", ""));
+        com.vttcaseiro.view.ChatListCell.setNameColors(networkService::nameColorFor);
         chatList.setCellFactory(lv -> new ChatListCell(new ChatListCell.ChatActions() {
             @Override
             public javafx.scene.image.Image chatImage(String assetId) {
@@ -8184,7 +8313,17 @@ public class Main extends Application {
         Label hint = new Label("Clique num resultado: se ele ainda estiver no chat da tela, o chat vai até ele.");
         hint.getStyleClass().add("label-muted");
         hint.setWrapText(true);
-        VBox root = new VBox(8, top, count, results, detail, hint);
+        Button saved = new Button("Abrir as conversas salvas (um arquivo por dia)");
+        saved.setOnAction(e -> {
+            if (chatLogStore == null) return;
+            try {
+                java.nio.file.Files.createDirectories(chatLogStore.textDir());
+                java.awt.Desktop.getDesktop().open(chatLogStore.textDir().toFile());
+            } catch (IOException | RuntimeException ex) {
+                showError("Não deu pra abrir a pasta: " + chatLogStore.textDir());
+            }
+        });
+        VBox root = new VBox(8, top, count, results, detail, hint, saved);
         root.setPadding(new Insets(12));
         Scene scene = new Scene(root, 560, 520);
         scene.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
@@ -10201,6 +10340,45 @@ public class Main extends Application {
 
     private Stage gmScreenStage;
 
+    /** Uma linha da lista de aliados: nome, barra de vida, PV e condicoes. */
+    private javafx.scene.Node allyRow(TokenModel t, boolean gm) {
+        String name = t.getName() == null || t.getName().isBlank() ? "?" : t.getName();
+        if (gm && t.hasPublicName()) name += " (jogadores veem: " + t.getPublicName() + ")";
+        if (gm && t.isHiddenFromPlayers()) name += " (escondido)";
+        Label who = new Label(name);
+        who.setStyle("-fx-font-weight: bold;");
+        who.getStyleClass().add(I18n.SKIP);
+        who.setMinWidth(120);
+        who.setMaxWidth(200);
+        HBox row = new HBox(8, who);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Integer hp = t.getCurrentHp();
+        Integer max = t.getMaxHp();
+        if (hp != null && max != null && max > 0) {
+            javafx.scene.control.ProgressBar bar = new javafx.scene.control.ProgressBar(Math.max(0, Math.min(1, hp / (double) max)));
+            bar.setPrefWidth(110);
+            double f = hp / (double) max;
+            bar.setStyle("-fx-accent: " + (f > 0.5 ? "#3FBE6E" : f > 0.25 ? "#E0A93B" : "#D9544C") + ";");
+            String temp = t.getTempHp() != null && t.getTempHp() > 0 ? " (+" + t.getTempHp() + ")" : "";
+            row.getChildren().addAll(bar, new Label(hp + "/" + max + temp));
+        } else {
+            Label none = new Label("sem PV no token");
+            none.getStyleClass().add("label-muted");
+            row.getChildren().add(none);
+        }
+        if (!t.getConditions().isEmpty()) {
+            Label conds = new Label(String.join(", ", t.getConditions().stream().map(this::conditionName).toList()));
+            conds.getStyleClass().add("label-muted");
+            conds.setWrapText(true);
+            row.getChildren().add(conds);
+        }
+        row.setOnMouseClicked(e -> {
+            if (e.getClickCount() == 2 && mapView != null) mapView.centerOnToken(t);
+        });
+        Tooltip.install(row, new Tooltip("Clique duplo: vai até ele no mapa."));
+        return row;
+    }
+
     /** O grupo todo numa tabela: PV, CA, passivas, CD de magia, idiomas e condicoes. */
     void showGmScreen() {
         javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
@@ -12175,6 +12353,16 @@ public class Main extends Application {
         }
 
         @Override
+        public void onChatLock(boolean on) {
+            onTable(() -> applyChatLock(on));
+        }
+
+        @Override
+        public void onCallAll(String who) {
+            onTable(() -> callAllReceived(who));
+        }
+
+        @Override
         public void onLimit(com.vttcaseiro.net.NetMessage.LimitRequest request) {
             onTable(() -> applyLimit(request));
         }
@@ -12686,7 +12874,34 @@ public class Main extends Application {
             }
             case POLL -> startPoll(cmd.text());
             case AWAY -> setAway("on".equals(cmd.target()), cmd.text());
+            case DRAW -> drawLots(cmd.text());
+            case COIN -> rollLabeled("Moeda (1 = cara, 2 = coroa)", "1d2", false);
+            case CALC -> {
+                try {
+                    com.vttcaseiro.dice.Calc.Result r = com.vttcaseiro.dice.Calc.eval(cmd.text());
+                    announce("Conta: " + r.detail() + " = " + r.total());
+                } catch (com.vttcaseiro.dice.DiceException ex) {
+                    logEntries.add(LogEntry.error(ex.getMessage()));
+                }
+            }
         }
+    }
+
+    /** /sortear: um nome da lista; sem lista, um dos jogadores conectados (fora os mestres e quem so assiste). */
+    private void drawLots(String rest) {
+        List<String> options = ChatCommands.drawOptions(rest);
+        if (options.isEmpty()) {
+            for (var p : networkService.getPlayers()) {
+                if (p.name != null && !p.gm && !p.coGm && !p.spectator && !options.contains(p.name)) options.add(p.name);
+            }
+        }
+        if (options.size() < 2) {
+            logEntries.add(LogEntry.error(options.isEmpty() ? "Ninguém pra sortear. Use: /sortear Ana, Beto, Caio"
+                    : "Só tem uma opção (" + options.get(0) + "). Use: /sortear Ana, Beto, Caio"));
+            return;
+        }
+        String picked = options.get(new java.security.SecureRandom().nextInt(options.size()));
+        announce("Sorteio entre " + String.join(", ", options) + ": " + picked + "!");
     }
 
     /** /ausente e /voltei (ou clicar na propria bolinha): so faz sentido numa mesa em rede. */
@@ -13061,6 +13276,27 @@ public class Main extends Application {
         if (text == null || me == null || me.isBlank()) return false;
         return java.util.regex.Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])@?" + java.util.regex.Pattern.quote(me.trim())
                 + "($|[^\\p{L}\\p{N}])").matcher(text).find();
+    }
+
+    /** Chat silenciado pelo mestre: o campo do jogador avisa (o servidor e quem barra). */
+    void applyChatLock(boolean on) {
+        if (chatInputField == null) return;
+        boolean player = on && !networkService.isGm();
+        chatInputField.setPromptText(player ? "O mestre silenciou o chat (rolagens e /w continuam)"
+                : "Mensagem ou /r 2d6+3   (/ajuda)");
+    }
+
+    /** O mestre chamou todos: aviso no chat, som e aviso do Windows (se o programa estiver por tras). */
+    void callAllReceived(String who) {
+        String name = who == null || who.isBlank() ? "O mestre" : who;
+        logEntries.add(LogEntry.system("📣 " + name + " está chamando todo mundo!"));
+        try {
+            java.awt.Toolkit.getDefaultToolkit().beep();
+        } catch (RuntimeException | Error ex) {
+            // sem som, tudo bem
+        }
+        if (desktopAlert != null) desktopAlert.notify("Chamando todos", name + " está chamando todo mundo na mesa!");
+        if (stage != null && stage.isIconified()) stage.setIconified(false);
     }
 
     void alertIfAway(String title, String text) {

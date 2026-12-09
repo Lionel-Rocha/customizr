@@ -1977,3 +1977,12 @@
 .chat-link {
     -fx-fill: -c-accent;
 }
+
+/* fala entre aspas ou depois de travessao no chat */
+.chat-speech {
+    -fx-fill: -c-accent-text;
+    -fx-font-style: italic;
+}
+.chat-speech.chat-link {
+    -fx-fill: -c-accent;
+}

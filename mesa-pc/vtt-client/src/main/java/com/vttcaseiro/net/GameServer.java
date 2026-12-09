@@ -112,6 +112,9 @@ public class GameServer {
     private com.vttcaseiro.model.StoryScene story;
     /** Alguem pediu pausa (nao guarda quem). */
     private boolean paused;
+    /** O mestre silenciou o chat dos jogadores (rolagens e sussurros continuam). */
+    private volatile boolean chatLocked;
+    static final long CALL_ALL_EVERY_MS = 10_000;
     private final List<ClientHandler> clients = new CopyOnWriteArrayList<>();
     /** Musica e ambiente tocando agora (quem entra depois ouve o mesmo). */
     private final java.util.Map<String, com.vttcaseiro.model.AudioCommand> playingAudio = new java.util.LinkedHashMap<>();
@@ -498,6 +501,7 @@ public class GameServer {
         NetMessage lock = cameraLocks.get("");
         if (lock != null && !session.gm() && !curtain(from)) from.send(lock);
         from.send(NetMessage.tablePause(paused));
+        from.send(NetMessage.chatLock(chatLocked));
         from.send(NetMessage.story(story));
         // Quem acabou de entrar precisa receber o estado atual de
         // tudo que ja foi sincronizado antes dele chegar -- senao
@@ -537,7 +541,7 @@ public class GameServer {
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
     static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "chat_edit", "chat_delete", "map_ping", "map_cursor",
-            "image_request", "away", "typing", "map_measure");
+            "image_request", "away", "typing", "map_measure", "name_color");
 
     /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
     private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
@@ -732,7 +736,8 @@ public class GameServer {
 
     /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
     private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_measure", "map_ping", "away", "typing", "image_request",
-            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote");
+            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote", "name_color", "call_all",
+            "chat_lock");
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
     /** Conta as mudancas na mesa: quem guarda o estado (servidor 24h) grava quando o numero muda. */
@@ -844,6 +849,32 @@ public class GameServer {
             try {
             switch (msg.type) {
                 case "away" -> setAway(from, Boolean.TRUE.equals(msg.away), msg.text);
+                case "name_color" -> {
+                    String c = NetMessage.validColor(msg.text);
+                    if (java.util.Objects.equals(c, from.nameColor)) break;
+                    from.nameColor = c;
+                    broadcastPresence();
+                }
+                case "chat_lock" -> {
+                    if (!from.isGm()) {
+                        from.send(NetMessage.chat("servidor", "Só o mestre silencia o chat."));
+                        break;
+                    }
+                    boolean on = Boolean.TRUE.equals(msg.locked);
+                    if (on == chatLocked) break;
+                    chatLocked = on;
+                    broadcast(NetMessage.chatLock(on));
+                    broadcast(NetMessage.chat("servidor", on
+                            ? "O mestre silenciou o chat dos jogadores por enquanto (rolagens e sussurros continuam)."
+                            : "O chat está liberado de novo."));
+                }
+                case "call_all" -> {
+                    if (!from.isGm() || from.getSession() == null) break;
+                    long now = System.currentTimeMillis();
+                    if (now - from.lastCallAllAt < CALL_ALL_EVERY_MS) break;
+                    from.lastCallAllAt = now;
+                    broadcast(NetMessage.callAll(from.getSession().playerName()));
+                }
                 case "map_fx" -> {
                     if (msg.effect != null && msg.effect.valid()) {
                         msg.player = from.getSession() == null ? null : from.getSession().playerName();
@@ -922,6 +953,7 @@ public class GameServer {
                             msg.token.setFloor(token.get().getFloor());
                             msg.token.setForm(token.get().getFormId(), token.get().isFormKeepsMind());
                             msg.token.setSummoner(token.get().getSummonerId(), token.get().isSummonConcentration());
+                            msg.token.setAlly(token.get().isAlly()); // aliado do grupo: so o mestre marca
                             if (token.get().hasPublicName()) { // ele so conhece o nome falso: o verdadeiro fica
                                 msg.token.setName(token.get().getName());
                                 msg.token.setPublicName(token.get().getPublicName());
@@ -1227,6 +1259,10 @@ public class GameServer {
                     }
                 }
                 case "chat" -> {
+                    if (chatLocked && !from.isGm() && (msg.whisperTo == null || msg.whisperTo.isBlank())) {
+                        from.send(NetMessage.chat("servidor", "O mestre silenciou o chat agora. Rolagens e sussurros (/w) continuam."));
+                        break;
+                    }
                     // imagem no chat: so um id de asset valido (nada de caminho de arquivo)
                     if (msg.assetId != null && !com.vttcaseiro.library.ImageAssetStore.isValidAssetId(msg.assetId)) {
                         msg.assetId = null;
@@ -1731,11 +1767,13 @@ public class GameServer {
             pub.coGm = s.gm() && !c.masterProved;
             pub.away = c.away;
             pub.awayNote = c.away ? c.awayNote : null;
+            pub.nameColor = c.nameColor;
             presence.players.add(pub);
             NetMessage.PlayerInfo info = NetMessage.PlayerInfo.of(s);
             info.coGm = pub.coGm;
             info.away = pub.away;
             info.awayNote = pub.awayNote;
+            info.nameColor = pub.nameColor;
             info.sceneKey = c.sideScene;
             forGm.players.add(info);
         }

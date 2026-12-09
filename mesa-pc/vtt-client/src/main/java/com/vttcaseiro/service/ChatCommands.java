@@ -12,7 +12,7 @@ public final class ChatCommands {
     private ChatCommands() {
     }
 
-    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL, AWAY }
+    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL, AWAY, DRAW, COIN, CALC }
 
     /** {@code target} so em WHISPER; {@code text} = mensagem, expressao ou erro. */
     public record Command(Type type, String target, String text) {
@@ -23,7 +23,8 @@ public final class ChatCommands {
             + "/tabela Nome (rola uma tabela aleatoria; /tabela sozinho lista) | /me acao (ex.: /me saca a espada) | "
             + "[[1d20+5]] no meio do texto rola ali mesmo. | /em Elvish texto (fala num idioma: quem nao conhece ve embaralhado) | "
             + "/votar Pergunta? | Opcao 1 | Opcao 2 (enquete) | /ausente recado (avisa que saiu um pouco; /voltei ou qualquer "
-            + "mensagem tira) | ::nome:: manda a imagem desse atalho.";
+            + "mensagem tira) | ::nome:: manda a imagem desse atalho. | /sortear (um jogador ao acaso; ou /sortear Ana, Beto, "
+            + "porta) | /moeda (cara ou coroa) | /calc (2d6+3)*2 (conta com dados, vezes e dividir).";
 
     public static Command parse(String raw) {
         String text = raw == null ? "" : raw.trim();
@@ -62,11 +63,27 @@ public final class ChatCommands {
             return new Command(Type.AWAY, "on", sp < 0 ? "" : text.substring(sp + 1).trim());
         }
         if (lower.equals("/voltei")) return new Command(Type.AWAY, "off", "");
+        if (lower.equals("/sortear") || lower.equals("/sorteio")) return new Command(Type.DRAW, null, "");
+        if (lower.startsWith("/sortear ") || lower.startsWith("/sorteio ")) return new Command(Type.DRAW, null, text.substring(text.indexOf(' ') + 1).trim());
+        if (lower.equals("/moeda") || lower.equals("/coin")) return new Command(Type.COIN, null, "");
+        if (lower.equals("/calc")) return new Command(Type.ERROR, null, "Escreva a conta: /calc (2d6+3)*2");
+        if (lower.startsWith("/calc ")) return new Command(Type.CALC, null, text.substring(6).trim());
         if (lower.equals("/tabela") || lower.equals("/t")) return new Command(Type.TABLE, null, "");
         if (lower.startsWith("/tabela ")) return new Command(Type.TABLE, null, text.substring(8).trim());
         if (lower.startsWith("/t ")) return new Command(Type.TABLE, null, text.substring(3).trim());
         if (text.startsWith("/")) return new Command(Type.ERROR, null, "Comando desconhecido. Digite /ajuda pra ver os comandos.");
         return new Command(Type.TEXT, null, text);
+    }
+
+    /** "/sortear Ana, Beto; porta" -> [Ana, Beto, porta] (virgula, ponto e virgula ou barra; vazios saem). */
+    public static java.util.List<String> drawOptions(String rest) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (rest == null) return out;
+        for (String s : rest.split("[,;|]")) {
+            String t = s.strip();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
     }
 
     /**

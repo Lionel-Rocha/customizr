@@ -238,6 +238,8 @@ public class NetMessage {
         /** Saiu um pouco (/ausente), com o recado dele (pode ser vazio). */
         public boolean away;
         public String awayNote;
+        /** Cor do nome no chat que o jogador escolheu ("#RRGGBB"; null = a padrao). */
+        public String nameColor;
 
         static PlayerInfo of(PlayerSession s) {
             PlayerInfo p = new PlayerInfo(s.playerId(), s.playerName(), s.gm());
@@ -828,6 +830,35 @@ public class NetMessage {
         m.type = "limit";
         m.limit = r;
         return m;
+    }
+
+    /** "name_color": a cor do meu nome no chat ({@code text} = "#RRGGBB" ou null pra tirar). */
+    public static NetMessage nameColor(String color) {
+        NetMessage m = new NetMessage();
+        m.type = "name_color";
+        m.text = color;
+        return m;
+    }
+
+    /** "chat_lock": o mestre silencia ({@code locked} true) ou libera o chat dos jogadores. */
+    public static NetMessage chatLock(boolean on) {
+        NetMessage m = new NetMessage();
+        m.type = "chat_lock";
+        m.locked = on;
+        return m;
+    }
+
+    /** "call_all": o mestre chama todo mundo (som e aviso); {@code player} = quem chamou. */
+    public static NetMessage callAll(String who) {
+        NetMessage m = new NetMessage();
+        m.type = "call_all";
+        m.player = who;
+        return m;
+    }
+
+    /** "#RRGGBB" ou null. */
+    public static String validColor(String c) {
+        return c != null && c.matches("#[0-9A-Fa-f]{6}") ? c.toUpperCase(java.util.Locale.ROOT) : null;
     }
 
     /** Pausa da mesa ({@code locked} = pausada). Nunca leva o nome de quem pediu. */

@@ -75,6 +75,14 @@ public class GameClient {
         default void onTablePause(boolean on) {
         }
 
+        /** O mestre silenciou (ou liberou) o chat dos jogadores. */
+        default void onChatLock(boolean on) {
+        }
+
+        /** O mestre chamou todo mundo. */
+        default void onCallAll(String who) {
+        }
+
         /** So pro mestre: limite anonimo pra guardar ou tirar. */
         default void onLimit(NetMessage.LimitRequest request) {
         }
@@ -707,6 +715,8 @@ public class GameClient {
                 listener.onStory(msg.story);
             }
             case "table_pause" -> listener.onTablePause(Boolean.TRUE.equals(msg.locked));
+            case "chat_lock" -> listener.onChatLock(Boolean.TRUE.equals(msg.locked));
+            case "call_all" -> listener.onCallAll(msg.player);
             case "limit" -> { if (msg.limit != null) listener.onLimit(msg.limit); }
             case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
             case "shop_request" -> { if (msg.shopRequest != null) listener.onShopRequest(msg.shopRequest); }
@@ -1208,6 +1218,18 @@ public class GameClient {
     public void sendStory(com.vttcaseiro.model.StoryScene s) {
         if (s != null) s.images().forEach(this::pushImageAssetIfNew);
         send(NetMessage.story(s));
+    }
+
+    public void sendNameColor(String color) {
+        send(NetMessage.nameColor(color));
+    }
+
+    public void sendChatLock(boolean on) {
+        send(NetMessage.chatLock(on));
+    }
+
+    public void sendCallAll() {
+        send(NetMessage.callAll(null));
     }
 
     public void sendTablePause(boolean on) {
