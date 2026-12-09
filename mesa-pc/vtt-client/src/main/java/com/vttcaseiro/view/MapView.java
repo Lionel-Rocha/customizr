@@ -277,7 +277,7 @@ public class MapView extends Pane {
         visionLayer.setMouseTransparent(true);
         // Desenhos ficam embaixo dos tokens e da neblina (nao revelam area escondida).
         // A mascara de visao fica por cima dos tokens (esconde o que o jogador nao ve).
-        content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, flickerLayer, lightLayer, auraLayer, tokenLayer, fxLayer, visionLayer,
+        content.getChildren().addAll(backgroundView, gridCanvas, objectLayer, drawingLayer, zoneLayer, wallLayer, flickerLayer, lightLayer, auraLayer, tokenLayer, coverLayer, fxLayer, visionLayer,
                 fogCanvas, pinLayer, markLayer, fogPreview, measurePath, measureLine, measureLabel, templateGroup, cursorLayer);
         cursorLayer.setMouseTransparent(true);
         addEventFilter(MouseEvent.MOUSE_MOVED, this::reportCursor);
@@ -2201,6 +2201,9 @@ public class MapView extends Pane {
     }
 
     private final Group objectLayer = new Group();
+    /** Telhados e copas: por cima dos tokens, reagem a quem esta embaixo. */
+    private final Group coverLayer = new Group();
+    private final java.util.Map<javafx.scene.Node, com.vttcaseiro.model.MapObject> coverNodes = new java.util.LinkedHashMap<>();
     private ObjectHandler objectHandler;
     private boolean objectEditing;
     private String selectedObjectId;
@@ -2238,11 +2241,58 @@ public class MapView extends Pane {
 
     public void redrawObjects() {
         objectLayer.getChildren().clear();
+        coverLayer.getChildren().clear();
+        coverNodes.clear();
         boolean gm = isGmView();
         objectLayer.setMouseTransparent(!(objectEditing && gm));
+        coverLayer.setMouseTransparent(!(objectEditing && gm));
         for (com.vttcaseiro.model.MapObject o : here(scene.getObjects())) {
             if (o.isHidden() && !gm) continue;
-            objectLayer.getChildren().add(objectNode(o, gm));
+            javafx.scene.Node n = objectNode(o, gm);
+            if (o.isCover()) {
+                coverLayer.getChildren().add(n);
+                coverNodes.put(n, o);
+            } else {
+                objectLayer.getChildren().add(n);
+            }
+        }
+        refreshCovers(null, null);
+    }
+
+    /**
+     * Telhado some pra quem tem token dentro; copa fica transparente com alguem embaixo. {@code moving}/{@code at}:
+     * token sendo arrastado e o canto dele agora (o telhado reage durante o arraste).
+     */
+    private void refreshCovers(TokenModel moving, double[] at) {
+        if (coverNodes.isEmpty()) return;
+        boolean gm = isGmView();
+        boolean asPlayer = (perspectiveIds != null && gm) || playerScreen;
+        boolean gmView = gm && !asPlayer && !objectEditing;
+        double cell = Math.max(10, scene.getGrid().getCellSize());
+        java.util.List<double[]> all = new java.util.ArrayList<>();
+        java.util.List<double[]> mine = new java.util.ArrayList<>();
+        for (TokenModel t : here(scene.getTokens())) {
+            if (!gm && t.isHiddenFromPlayers() || playerScreen && t.isHiddenFromPlayers()) continue;
+            double x = t.getX(), y = t.getY();
+            if (moving != null && at != null && moving.getId() != null && moving.getId().equals(t.getId())) {
+                x = at[0];
+                y = at[1];
+            }
+            double[] c = {x + cell * t.getWidthCells() / 2, y + cell * t.getHeightCells() / 2};
+            all.add(c);
+            boolean owned = t.getCharacterSheetId() != null || (t.getOwnerId() != null && !t.isForEveryone());
+            boolean isMine = playerScreen ? owned
+                    : asPlayer ? perspectiveIds.contains(t.getId())
+                    : gm ? owned : tokenActions != null && tokenActions.canControl(t) && (!t.isForEveryone() || t.getCharacterSheetId() != null);
+            if (isMine) mine.add(c);
+        }
+        for (var e : coverNodes.entrySet()) {
+            com.vttcaseiro.model.MapObject o = e.getValue();
+            boolean anyUnder = all.stream().anyMatch(c -> com.vttcaseiro.service.CoverRules.contains(o, c[0], c[1]));
+            boolean mineUnder = mine.stream().anyMatch(c -> com.vttcaseiro.service.CoverRules.contains(o, c[0], c[1]));
+            double op = objectEditing && gm ? 0.6 : com.vttcaseiro.service.CoverRules.opacity(o.getCover(), gmView, anyUnder, mineUnder);
+            if (o.isHidden()) op = Math.min(op, 0.5);
+            e.getKey().setOpacity(op);
         }
     }
 
@@ -2361,7 +2411,18 @@ public class MapView extends Pane {
                 menuItem("90\u00b0 hor\u00e1rio", () -> { o.setRotation(o.getRotation() + 90); apply.run(); }),
                 menuItem("90\u00b0 anti-hor\u00e1rio", () -> { o.setRotation(o.getRotation() - 90); apply.run(); }),
                 menuItem("Voltar ao normal", () -> { o.setRotation(0); apply.run(); }));
-        m.getItems().addAll(size, rot,
+        javafx.scene.control.Menu cover = new javafx.scene.control.Menu("Por cima dos tokens");
+        String now = o.getCover();
+        cover.getItems().addAll(
+                menuItem((com.vttcaseiro.model.MapObject.COVER_ROOF.equals(now) ? "\u2713 " : "")
+                        + "Telhado: esconde o interior e some pra quem tiver um token dentro",
+                        () -> { o.setCover(com.vttcaseiro.model.MapObject.COVER_ROOF); apply.run(); }),
+                menuItem((com.vttcaseiro.model.MapObject.COVER_CANOPY.equals(now) ? "\u2713 " : "")
+                        + "Copa, ponte ou toldo: fica transparente quando alguém passa embaixo",
+                        () -> { o.setCover(com.vttcaseiro.model.MapObject.COVER_CANOPY); apply.run(); }),
+                menuItem((now == null ? "\u2713 " : "") + "Objeto comum (embaixo dos tokens)",
+                        () -> { o.setCover(null); apply.run(); }));
+        m.getItems().addAll(size, rot, cover,
                 menuItem("Trazer para a frente", () -> objectHandler.reorder(o, true)),
                 menuItem("Mandar para o fundo", () -> objectHandler.reorder(o, false)),
                 new javafx.scene.control.SeparatorMenuItem(),
@@ -3619,6 +3680,7 @@ public class MapView extends Pane {
             }
         }
         tokenLayer.getChildren().clear();
+        refreshCovers(null, null);
         flickerNodes.removeIf(n -> n.getParent() != flickerLayer); // as tochas dos tokens voltam com eles
         drawAuras();
         updateEmptyStateVisibility();
@@ -4015,6 +4077,7 @@ public class MapView extends Pane {
             return;
         }
         lastDragProgress = p;
+        refreshCovers(token, p);
         double cell = scene.getGrid().getCellSize();
         double half = cell * token.getWidthCells() / 2;
         if (moveRulerLine == null) {

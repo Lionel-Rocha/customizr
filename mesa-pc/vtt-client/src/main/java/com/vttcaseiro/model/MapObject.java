@@ -28,6 +28,19 @@ public class MapObject implements OnFloor {
     private boolean hidden;
     /** Travado: nao arrasta sem querer (o mestre destrava no menu). */
     private boolean locked;
+    /**
+     * Por cima dos tokens: {@link #COVER_ROOF} (telhado: some pra quem tem token dentro) ou {@link #COVER_CANOPY}
+     * (copa/ponte: transparente quando alguem passa embaixo); null = objeto comum, embaixo dos tokens.
+     */
+    private String cover;
+    public static final String COVER_ROOF = "telhado";
+    public static final String COVER_CANOPY = "copa";
+
+    public String getCover() { return cover; }
+    public void setCover(String cover) {
+        this.cover = COVER_ROOF.equals(cover) || COVER_CANOPY.equals(cover) ? cover : null;
+    }
+    public boolean isCover() { return cover != null; }
 
     public MapObject() {
     }
@@ -87,6 +100,7 @@ public class MapObject implements OnFloor {
         c.name = name;
         c.rotation = rotation;
         c.hidden = hidden;
+        c.cover = cover;
         return c;
     }
 
@@ -96,6 +110,7 @@ public class MapObject implements OnFloor {
         setPosition(x, y);
         setRotation(rotation);
         setName(name);
+        setCover(cover);
         if (name.length() > 80) name = name.substring(0, 80);
         if (assetId != null && !assetId.matches("[0-9a-f]{64}(\\.[a-z0-9]{1,5})?")) assetId = null;
     }
