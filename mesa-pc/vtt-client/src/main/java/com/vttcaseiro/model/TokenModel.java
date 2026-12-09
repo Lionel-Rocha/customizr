@@ -104,6 +104,15 @@ public class TokenModel implements OnFloor {
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
 
+    /** Nome que os jogadores veem ("Figura encapuzada"); null = o nome de verdade. O servidor troca antes de mandar. */
+    private String publicName;
+
+    public String getPublicName() { return publicName; }
+    public void setPublicName(String publicName) {
+        this.publicName = publicName == null || publicName.isBlank() ? null : publicName.strip();
+    }
+    public boolean hasPublicName() { return publicName != null && !publicName.isBlank(); }
+
     public String getImagePath() { return imagePath; }
     public void setImagePath(String imagePath) { this.imagePath = imagePath; }
 

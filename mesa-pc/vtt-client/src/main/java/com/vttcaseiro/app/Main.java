@@ -3741,6 +3741,13 @@ public class Main extends Application {
         mapView.setCursorHandler((cx, cy) -> {
             if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapCursor(cx, cy);
         });
+        // nome falso dos tokens: o que o mestre manda pro chat sai com o nome que os jogadores conhecem
+        networkService.setOutgoingMask(text -> com.vttcaseiro.service.PublicNames.mask(text, sceneService.getScene().getTokens()));
+        com.vttcaseiro.view.TokenNode.setNamesOnHover(AppSettings.getBool("tokens.nomeNoMouse", false));
+        // regua compartilhada: quem mede mostra a linha e a distancia pros outros (mesma opcao do mouse)
+        mapView.setMeasureHandler((path, text, done) -> {
+            if (networkService.isConnected() && AppSettings.getBool("cursor.share", true)) networkService.sendMapMeasure(path, text, done);
+        });
         soundUi.startMapSounds();
         mapView.setWallHandler(new MapView.WallHandler() {
             @Override
@@ -6596,18 +6603,26 @@ public class Main extends Application {
             spellFx.setSelected(AppSettings.getBool("efeitosMagia", true));
             spellFx.setOnAction(e -> AppSettings.setBool("efeitosMagia", spellFx.isSelected()));
             settings.getChildren().add(spellFx);
-            CheckBox shareCursor = new CheckBox("Mostrar o meu mouse no mapa pros outros");
+            CheckBox shareCursor = new CheckBox("Mostrar o meu mouse e a minha régua no mapa pros outros");
             shareCursor.setSelected(AppSettings.getBool("cursor.share", true));
             shareCursor.setOnAction(e -> {
                 AppSettings.setBool("cursor.share", shareCursor.isSelected());
                 if (!shareCursor.isSelected() && networkService.isConnected()) networkService.sendMapCursor(null, null);
             });
-            CheckBox showCursors = new CheckBox("Ver o mouse dos outros no mapa (com o nome)");
+            CheckBox showCursors = new CheckBox("Ver o mouse e a régua dos outros no mapa (com o nome)");
             showCursors.setSelected(AppSettings.getBool("cursor.show", true));
             showCursors.setOnAction(e -> {
                 AppSettings.setBool("cursor.show", showCursors.isSelected());
                 if (!showCursors.isSelected()) mapView.clearCursors();
             });
+            CheckBox namesHover = new CheckBox("Nome dos tokens só ao passar o mouse (ou com o token selecionado)");
+            namesHover.setSelected(AppSettings.getBool("tokens.nomeNoMouse", false));
+            namesHover.setOnAction(e -> {
+                AppSettings.setBool("tokens.nomeNoMouse", namesHover.isSelected());
+                com.vttcaseiro.view.TokenNode.setNamesOnHover(namesHover.isSelected());
+                mapView.rebuildTokens();
+            });
+            settings.getChildren().add(namesHover);
             CheckBox slide = new CheckBox("Tokens deslizam ao andar (em vez de pular de casa)");
             slide.setSelected(AppSettings.getBool("tokens.deslizam", true));
             slide.setOnAction(e -> {
@@ -12394,6 +12409,11 @@ public class Main extends Application {
         @Override
         public void onMapCursor(String player, Double x, Double y) {
             if (AppSettings.getBool("cursor.show", true)) Platform.runLater(() -> mapView.showCursor(player, x, y));
+        }
+
+        @Override
+        public void onMapMeasure(String player, java.util.List<Double> path, String text, boolean done) {
+            if (AppSettings.getBool("cursor.show", true)) Platform.runLater(() -> mapView.showRemoteMeasure(player, path, text, done));
         }
 
         @Override

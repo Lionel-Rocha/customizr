@@ -537,7 +537,7 @@ public class GameServer {
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
     static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "chat_edit", "chat_delete", "map_ping", "map_cursor",
-            "image_request", "away", "typing");
+            "image_request", "away", "typing", "map_measure");
 
     /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
     private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
@@ -731,7 +731,7 @@ public class GameServer {
     }
 
     /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
-    private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_ping", "away", "typing", "image_request",
+    private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_measure", "map_ping", "away", "typing", "image_request",
             "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote");
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -922,6 +922,12 @@ public class GameServer {
                             msg.token.setFloor(token.get().getFloor());
                             msg.token.setForm(token.get().getFormId(), token.get().isFormKeepsMind());
                             msg.token.setSummoner(token.get().getSummonerId(), token.get().isSummonConcentration());
+                            if (token.get().hasPublicName()) { // ele so conhece o nome falso: o verdadeiro fica
+                                msg.token.setName(token.get().getName());
+                                msg.token.setPublicName(token.get().getPublicName());
+                            } else {
+                                msg.token.setPublicName(null); // nome falso, so o mestre poe
+                            }
                             // seguir um token escondido mostraria pra onde ele anda
                             String lead = msg.token.getFollowingId();
                             if (lead != null && !lead.equals(token.get().getFollowingId())
@@ -1007,6 +1013,20 @@ public class GameServer {
                     if (on && now - from.lastTypingAt < 1500) break;
                     from.lastTypingAt = on ? now : 0;
                     NetMessage out = NetMessage.typing(on);
+                    out.player = from.getSession().playerName();
+                    broadcastExcept(out, from);
+                }
+                case "map_measure" -> {
+                    // regua ao vivo: mesmo limite do mouse; a ultima (soltou ou apagou) sempre passa
+                    long now = System.currentTimeMillis();
+                    boolean last = Boolean.TRUE.equals(msg.done) || msg.path == null || msg.path.isEmpty();
+                    if (!last && now - from.lastMeasureAt < CURSOR_EVERY_MS) break;
+                    from.lastMeasureAt = now;
+                    java.util.List<Double> pts = msg.path == null ? java.util.List.of() : msg.path;
+                    if (pts.size() > NetMessage.MEASURE_MAX_POINTS * 2 || pts.size() % 2 != 0
+                            || pts.stream().anyMatch(d -> d == null || !Double.isFinite(d))) break;
+                    String text = msg.text == null ? "" : msg.text.length() > 80 ? msg.text.substring(0, 80) : msg.text;
+                    NetMessage out = NetMessage.mapMeasure(new java.util.ArrayList<>(pts), text, Boolean.TRUE.equals(msg.done));
                     out.player = from.getSession().playerName();
                     broadcastExcept(out, from);
                 }
@@ -1873,9 +1893,11 @@ public class GameServer {
         boolean hiddenPins = scene.getPins().stream().anyMatch(com.vttcaseiro.model.MapPin::isHidden)
                 || scene.getObjects().stream().anyMatch(com.vttcaseiro.model.MapObject::isHidden)
                 || scene.getZones().stream().anyMatch(z -> !z.isVisibleToPlayers());
-        if (c.isGm() || (visible.size() == scene.getTokens().size() && !hiddenPins)) return scene;
+        boolean publicNames = scene.getTokens().stream().anyMatch(TokenModel::hasPublicName);
+        if (c.isGm() || (visible.size() == scene.getTokens().size() && !hiddenPins && !publicNames)) return scene;
         SceneModel copy = NetCodec.deepCopy(scene, SceneModel.class);
         copy.getTokens().removeIf(t -> !visible.contains(t.getId()));
+        copy.getTokens().forEach(GameServer::maskName);
         copy.getPins().removeIf(com.vttcaseiro.model.MapPin::isHidden); // pin secreto nem sai do servidor
         copy.getObjects().removeIf(com.vttcaseiro.model.MapObject::isHidden);
         copy.getZones().removeIf(z -> !z.isVisibleToPlayers()); // armadilha secreta nem sai do servidor
@@ -1943,7 +1965,7 @@ public class GameServer {
             if (!now.contains(id)) c.send(NetMessage.removeToken(id));
         }
         for (String id : now) {
-            if (!c.knownTokens.contains(id)) findToken(id).ifPresent(t -> c.send(NetMessage.addToken(t)));
+            if (!c.knownTokens.contains(id)) findToken(id).ifPresent(t -> c.send(NetMessage.addToken(forPlayers(t))));
         }
         c.knownTokens.clear();
         c.knownTokens.addAll(now);
@@ -1971,6 +1993,13 @@ public class GameServer {
      */
     private void routeTokenChange(NetMessage msg, String tokenId) {
         String encoded = NetCodec.encode(msg);
+        String forPlayers = encoded;
+        if (msg.token != null && msg.token.hasPublicName()) {
+            // o jogador recebe o token com o nome falso (o verdadeiro nem sai do servidor)
+            NetMessage copy = NetCodec.deepCopy(msg, NetMessage.class);
+            maskName(copy.token);
+            forPlayers = NetCodec.encode(copy);
+        }
         for (ClientHandler c : clients) {
             if (c.getSession() == null || !inScene(c)) continue;
             if (c.isGm()) {
@@ -1979,8 +2008,22 @@ public class GameServer {
             }
             boolean before = c.knownTokens.contains(tokenId);
             resync(c);
-            if (before && c.knownTokens.contains(tokenId)) c.sendEncoded(encoded);
+            if (before && c.knownTokens.contains(tokenId)) c.sendEncoded(forPlayers);
         }
+    }
+
+    /** Token como o jogador ve: com o nome pros jogadores no lugar do verdadeiro. */
+    static TokenModel forPlayers(TokenModel t) {
+        if (t == null || !t.hasPublicName()) return t;
+        TokenModel copy = NetCodec.deepCopy(t, TokenModel.class);
+        maskName(copy);
+        return copy;
+    }
+
+    private static void maskName(TokenModel t) {
+        if (t == null || !t.hasPublicName()) return;
+        t.setName(t.getPublicName());
+        t.setPublicName(null);
     }
 
     private void broadcastExcept(NetMessage msg, ClientHandler except) {
@@ -2004,7 +2047,7 @@ public class GameServer {
     /** Mensagens que mostram o que tem na cena (nao vao pro jogador enquanto ela esta escondida). */
     private static final java.util.Set<String> SCENE_TYPES = java.util.Set.of("move_token", "add_token", "update_token",
             "remove_token", "objects_sync", "pins_sync", "walls_sync", "door_toggle", "drawing_add", "drawing_remove",
-            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx", "map_cursor");
+            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx", "map_cursor", "map_measure");
 
     /** Intervalo minimo entre duas posicoes do mouse de uma pessoa. */
     static final long CURSOR_EVERY_MS = 60;

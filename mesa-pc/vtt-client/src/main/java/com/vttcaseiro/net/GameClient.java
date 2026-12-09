@@ -171,6 +171,10 @@ public class GameClient {
         default void onTyping(String player, boolean on) {
         }
 
+        /** A regua de outra pessoa (path vazio = apagou). */
+        default void onMapMeasure(String player, java.util.List<Double> path, String text, boolean done) {
+        }
+
         default void onMapLights(java.util.List<com.vttcaseiro.model.MapLight> lights) {
         }
 
@@ -831,6 +835,10 @@ public class GameClient {
             }
             case "map_cursor" -> { if (msg.player != null) listener.onMapCursor(msg.player, msg.x, msg.y); }
             case "typing" -> { if (msg.player != null) listener.onTyping(msg.player, Boolean.TRUE.equals(msg.typing)); }
+            case "map_measure" -> {
+                if (msg.player != null) listener.onMapMeasure(msg.player, msg.path == null ? java.util.List.of() : msg.path,
+                        msg.text, Boolean.TRUE.equals(msg.done));
+            }
             case "map_fx" -> { if (msg.effect != null && msg.effect.valid()) listener.onMapEffect(msg.effect); }
             case "pong" -> {
                 lastPongTime = System.currentTimeMillis();
@@ -1007,6 +1015,10 @@ public class GameClient {
 
     public void sendTyping(boolean on) {
         send(NetMessage.typing(on));
+    }
+
+    public void sendMapMeasure(java.util.List<Double> path, String text, boolean done) {
+        send(NetMessage.mapMeasure(path, text, done));
     }
 
     public void sendMapPing(double x, double y) {

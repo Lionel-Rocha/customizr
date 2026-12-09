@@ -1370,6 +1370,9 @@ public class MapView extends Pane {
         cursorTimers.values().forEach(javafx.animation.PauseTransition::stop);
         cursorTimers.clear();
         cursors.clear();
+        remoteMeasureTimers.values().forEach(javafx.animation.PauseTransition::stop);
+        remoteMeasureTimers.clear();
+        remoteMeasures.clear();
         cursorLayer.getChildren().clear();
     }
 
@@ -2727,6 +2730,7 @@ public class MapView extends Pane {
     public void setMeasuring(boolean measuring) {
         this.measuring = measuring;
         if (!measuring) {
+            if (measureLine.isVisible() && measureHandler != null) measureHandler.measured(java.util.List.of(), "", true);
             measureLine.setVisible(false);
             measureLabel.setVisible(false);
         }
@@ -3606,6 +3610,7 @@ public class MapView extends Pane {
             boolean canSeeHp = playerScreen ? (token.isHpVisibleToAll() || token.getCharacterSheetId() != null)
                     : tokenActions == null || tokenActions.canSeeHp(token);
             TokenNode node = new TokenNode(token, scene.getGrid(), imageAssetService, canSeeHp, canControl);
+            if (!isGmView()) node.usePublicName();
             node.setDraggable(canControl);
             node.setSelected(token == selectedToken || selectedIds.contains(token.getId()));
             node.setTargeted(targetIds.contains(token.getId()));
@@ -3737,6 +3742,8 @@ public class MapView extends Pane {
                 menu.getItems().add(menuItem("Ver o mapa como " + token.getName(), () -> tokenActions.viewAs(token)));
                 menu.getItems().add(menuItem("Nota do mestre...", () -> tokenActions.editGmNote(token)));
                 menu.getItems().add(menuItem("Histórico de PV...", () -> tokenActions.showHpHistory(token)));
+                menu.getItems().add(menuItem(token.hasPublicName() ? "Nome pros jogadores: " + token.getPublicName() + "..."
+                        : "Nome pros jogadores...", () -> askPublicName(token)));
                 menu.getItems().add(token.isHiddenFromPlayers()
                         ? menuItem("Revelar aos jogadores", () -> tokenActions.setHidden(token, false))
                         : menuItem("Esconder dos jogadores (camada do mestre)", () -> tokenActions.setHidden(token, true)));
@@ -4278,6 +4285,19 @@ public class MapView extends Pane {
         return out;
     }
 
+    /** Mestre: nome falso que os jogadores veem ("Figura encapuzada"); vazio = mostra o nome de verdade. */
+    private void askPublicName(TokenModel token) {
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(
+                token.getPublicName() == null ? "" : token.getPublicName());
+        if (getScene() != null) d.initOwner(getScene().getWindow());
+        d.setTitle("Nome pros jogadores");
+        d.setHeaderText("Como os jogadores veem " + token.getName() + " (no mapa, na iniciativa e no chat).\n"
+                + "Deixe vazio pra mostrar o nome de verdade.");
+        d.setContentText("Nome:");
+        d.showAndWait().ifPresent(text -> tokenActions.editToken(token, "Nome pros jogadores de " + token.getName(),
+                t -> t.setPublicName(text.length() > 60 ? text.substring(0, 60) : text)));
+    }
+
     private static String baseName(String name) {
         return name == null ? "" : name.replaceAll("\\s*#?\\d+$", "").strip().toLowerCase(java.util.Locale.ROOT);
     }
@@ -4590,6 +4610,7 @@ public class MapView extends Pane {
             setCursor(Cursor.DEFAULT);
             e.consume();
         }
+        if (measuring && e.getButton() == MouseButton.PRIMARY && measureLine.isVisible()) shareMeasure(true);
         if (fogTool != null && e.getButton() == MouseButton.PRIMARY && fogPreview.isVisible()) {
             Point2D p = content.sceneToLocal(e.getSceneX(), e.getSceneY());
             double cell = Math.max(10, scene.getGrid().getCellSize());
@@ -4737,5 +4758,78 @@ public class MapView extends Pane {
         }
         measureLabel.setLayoutX((x1 + x2) / 2);
         measureLabel.setLayoutY((y1 + y2) / 2 - 10);
+        shareMeasure(false);
+    }
+
+    // ---------------- regua compartilhada
+
+    /** Recebe a regua deste computador pra mandar aos outros: pontos (x1,y1,x2,y2...), texto, soltou o mouse. */
+    public interface MeasureHandler {
+        void measured(java.util.List<Double> path, String text, boolean done);
+    }
+
+    private MeasureHandler measureHandler;
+    private long lastMeasureSent;
+
+    public void setMeasureHandler(MeasureHandler handler) {
+        this.measureHandler = handler;
+    }
+
+    /** Manda a regua atual (no maximo ~12 vezes por segundo; a final sempre vai). */
+    private void shareMeasure(boolean done) {
+        if (measureHandler == null || !measureLine.isVisible()) return;
+        long now = System.currentTimeMillis();
+        if (!done && now - lastMeasureSent < 80) return;
+        lastMeasureSent = now;
+        java.util.List<Double> pts = new java.util.ArrayList<>(measurePath.getPoints().isEmpty()
+                ? java.util.List.of(measureLine.getStartX(), measureLine.getStartY()) : measurePath.getPoints());
+        pts.add(measureLine.getEndX());
+        pts.add(measureLine.getEndY());
+        if (pts.size() > com.vttcaseiro.net.NetMessage.MEASURE_MAX_POINTS * 2) return;
+        measureHandler.measured(pts, measureLabel.getText(), done);
+    }
+
+    private final java.util.Map<String, javafx.scene.Group> remoteMeasures = new java.util.HashMap<>();
+    private final java.util.Map<String, javafx.animation.PauseTransition> remoteMeasureTimers = new java.util.HashMap<>();
+
+    /** A regua de outra pessoa: linha na cor dela com a distancia; some 4 s depois de soltar (ou parada). */
+    public void showRemoteMeasure(String who, java.util.List<Double> path, String text, boolean done) {
+        if (who == null || who.isBlank()) return;
+        javafx.scene.Group g = remoteMeasures.get(who);
+        if (path == null || path.size() < 4 || path.size() % 2 != 0) {
+            if (g != null) g.setVisible(false);
+            return;
+        }
+        if (g == null) {
+            Color c = cursorColor(who);
+            javafx.scene.shape.Polyline line = new javafx.scene.shape.Polyline();
+            line.setStroke(c);
+            line.getStrokeDashArray().addAll(8.0, 5.0);
+            Label label = new Label();
+            label.setStyle("-fx-background-color: rgba(0,0,0,0.75); -fx-text-fill: " + toWeb(c) + ";"
+                    + " -fx-padding: 2 6 2 6; -fx-background-radius: 4; -fx-font-size: 12px;");
+            label.getStyleClass().add(com.vttcaseiro.app.I18n.SKIP);
+            g = new javafx.scene.Group(line, label);
+            g.setMouseTransparent(true);
+            remoteMeasures.put(who, g);
+            cursorLayer.getChildren().add(g);
+            javafx.animation.PauseTransition idle = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(4));
+            javafx.scene.Group gg = g;
+            idle.setOnFinished(ev -> gg.setVisible(false));
+            remoteMeasureTimers.put(who, idle);
+        }
+        javafx.scene.shape.Polyline line = (javafx.scene.shape.Polyline) g.getChildren().get(0);
+        Label label = (Label) g.getChildren().get(1);
+        line.getPoints().setAll(path);
+        double k = 1 / Math.max(0.05, zoom);
+        line.setStrokeWidth(2.5 * k);
+        int n = path.size();
+        label.setText(who + ": " + (text == null ? "" : text));
+        label.setLayoutX(path.get(n - 2) + 10 * k);
+        label.setLayoutY(path.get(n - 1) + 10 * k);
+        label.getTransforms().setAll(new javafx.scene.transform.Scale(k, k, 0, 0));
+        g.setVisible(true);
+        g.toFront();
+        remoteMeasureTimers.get(who).playFromStart();
     }
 }

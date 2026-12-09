@@ -349,6 +349,23 @@ public class NetMessage {
     /** "typing": true = esta escrevendo no chat; false = parou (mandou ou apagou). */
     public Boolean typing;
 
+    /** "map_measure": a regua de alguem (x1,y1,x2,y2,... no mapa; o texto da distancia vai em text). */
+    public java.util.List<Double> path;
+    /** "map_measure": soltou o mouse (a regua fica um pouco e some). */
+    public Boolean done;
+
+    /** Mais pontos que isso numa regua e descartado (ninguem mede com 60 dobras). */
+    public static final int MEASURE_MAX_POINTS = 120;
+
+    public static NetMessage mapMeasure(java.util.List<Double> path, String text, boolean done) {
+        NetMessage m = new NetMessage();
+        m.type = "map_measure";
+        m.path = path;
+        m.text = text;
+        m.done = done;
+        return m;
+    }
+
     public static NetMessage typing(boolean on) {
         NetMessage m = new NetMessage();
         m.type = "typing";

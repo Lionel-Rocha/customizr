@@ -80,10 +80,21 @@ public class TokenNode extends StackPane {
         installDragHandlers();
         setOnMouseEntered(e -> highlightRing.setVisible(true));
         setOnMouseExited(e -> highlightRing.setVisible(selected));
-        Tooltip tip = new Tooltip(tooltipText());
+        tip = new Tooltip(tooltipText());
         tip.setWrapText(true);
         tip.setMaxWidth(420);
         Tooltip.install(this, tip);
+    }
+
+    private Tooltip tip;
+    /** Tela vista pelos jogadores (TV, "ver como jogador"): mostra o nome pros jogadores no lugar do verdadeiro. */
+    private boolean publicView;
+
+    public void usePublicName() {
+        if (!model.hasPublicName()) return;
+        publicView = true;
+        if (nameLabel != null) nameLabel.setText(model.getPublicName());
+        if (tip != null) tip.setText(tooltipText());
     }
 
     private final boolean canSeeHp;
@@ -171,6 +182,24 @@ public class TokenNode extends StackPane {
         highlightRing.setVisible(selected);
         highlightRing.setStroke(Color.web(selected ? "#FFCF7F" : "#E8A23E"));
         highlightRing.setStrokeWidth(selected ? 3 : 2);
+        refreshNameVisible();
+    }
+
+    /** Opcao "nome so ao passar o mouse": o nome aparece com o mouse em cima ou com o token selecionado. */
+    private static volatile boolean namesOnHover;
+
+    public static void setNamesOnHover(boolean on) {
+        namesOnHover = on;
+    }
+
+    public static boolean isNamesOnHover() {
+        return namesOnHover;
+    }
+
+    private Label nameLabel;
+
+    private void refreshNameVisible() {
+        if (nameLabel != null) nameLabel.setVisible(!namesOnHover || selected || isHover());
     }
 
     /** false = token de outro jogador: nao arrasta (o servidor recusaria e
@@ -181,7 +210,8 @@ public class TokenNode extends StackPane {
     }
 
     private String tooltipText() {
-        StringBuilder sb = new StringBuilder(model.getName() == null ? "" : model.getName());
+        StringBuilder sb = new StringBuilder(publicView ? model.getPublicName() : model.getName() == null ? "" : model.getName());
+        if (model.hasPublicName() && !publicView) sb.append(NL).append("Jogadores veem: ").append(model.getPublicName());
         if (canSeeHp && model.getCurrentHp() != null) {
             sb.append(NL).append("PV: ").append(model.getCurrentHp());
             if (model.getMaxHp() != null) sb.append(" / ").append(model.getMaxHp());
@@ -371,6 +401,9 @@ public class TokenNode extends StackPane {
         label.setTranslateY(14);
         label.setMouseTransparent(true);
         getChildren().add(label);
+        nameLabel = label;
+        hoverProperty().addListener((o, a, b) -> refreshNameVisible());
+        refreshNameVisible();
 
         javafx.scene.Node hpBar = canSeeHp ? buildHpBar(w) : buildBloodiedMarker();
         if (hpBar != null) {

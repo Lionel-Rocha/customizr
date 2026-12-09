@@ -170,6 +170,9 @@ public class NetworkService {
         default void onTyping(String player, boolean on) {
         }
 
+        default void onMapMeasure(String player, java.util.List<Double> path, String text, boolean done) {
+        }
+
         default void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
         }
 
@@ -908,6 +911,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onMapMeasure(String player, java.util.List<Double> path, String text, boolean done) {
+                listener.onMapMeasure(player, path, text, done);
+            }
+
+            @Override
             public void onWallsSync(java.util.List<com.vttcaseiro.model.Wall> walls, Boolean visionOn, Boolean dark) {
                 listener.onWallsSync(walls, visionOn, dark);
             }
@@ -1096,19 +1104,32 @@ public class NetworkService {
     }
 
     public void sendRoll(String label, String expression, String mode, int modifier, boolean hidden) {
-        if (client != null) client.sendRoll(playerName, label, expression, mode, modifier, hidden);
+        if (client != null) client.sendRoll(playerName, masked(label), expression, mode, modifier, hidden);
     }
 
     /** Igual, com "as cegas" (so os mestres veem o resultado). */
     public void sendRoll(String label, String expression, String mode, int modifier, boolean hidden, boolean blind) {
-        if (client != null) client.sendRoll(playerName, label, expression, mode, modifier, hidden, blind);
+        if (client != null) client.sendRoll(playerName, masked(label), expression, mode, modifier, hidden, blind);
     }
 
     /** Mensagem do chat com outro nome ("falar como" um personagem ou PdM). */
     public void sendChatAs(String name, String text) {
         if (client == null) return;
-        if (name == null || name.isBlank()) client.sendChat(playerName, text);
-        else client.sendChatAs(playerName, name, text);
+        if (name == null || name.isBlank()) client.sendChat(playerName, masked(text));
+        else client.sendChatAs(playerName, masked(name), masked(text));
+    }
+
+    /** Troca os nomes reais pelos nomes pros jogadores no que o mestre manda pro chat (ver PublicNames). */
+    private java.util.function.UnaryOperator<String> outgoingMask;
+
+    public void setOutgoingMask(java.util.function.UnaryOperator<String> mask) {
+        this.outgoingMask = mask;
+    }
+
+    private String masked(String text) {
+        java.util.function.UnaryOperator<String> m = outgoingMask;
+        if (text == null || m == null || !isGm()) return text;
+        return m.apply(text);
     }
 
     public void sendEncounter(com.vttcaseiro.model.Encounter encounter) {
@@ -1246,6 +1267,10 @@ public class NetworkService {
         if (client != null) client.sendMapCursor(x, y);
     }
 
+    public void sendMapMeasure(java.util.List<Double> path, String text, boolean done) {
+        if (client != null) client.sendMapMeasure(path, text, done);
+    }
+
     public void sendTyping(boolean on) {
         if (client != null) client.sendTyping(on);
     }
@@ -1295,7 +1320,7 @@ public class NetworkService {
     }
 
     public void sendChat(String text) {
-        if (client != null) client.sendChat(playerName, text);
+        if (client != null) client.sendChat(playerName, masked(text));
     }
 
     public void sendChatImage(String assetId, String caption, String whisperTo) {
