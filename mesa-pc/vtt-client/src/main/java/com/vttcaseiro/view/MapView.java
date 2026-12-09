@@ -2258,7 +2258,31 @@ public class MapView extends Pane {
                 objectLayer.getChildren().add(n);
             }
         }
+        if (gm && !playerScreen && perspectiveIds == null && scene.hasEntry() && scene.getEntryFloor() == viewFloor) {
+            objectLayer.getChildren().add(entryMarker());
+        }
         refreshCovers(null, null);
+    }
+
+    /** Marca da entrada do grupo (so o mestre ve). */
+    private javafx.scene.Node entryMarker() {
+        double cell = Math.max(10, scene.getGrid().getCellSize());
+        double x = scene.getEntryX(), y = scene.getEntryY();
+        javafx.scene.shape.Circle ring = new javafx.scene.shape.Circle(x, y, cell * 0.9);
+        ring.setFill(Color.web("#3fa7ff", 0.12));
+        ring.setStroke(Color.web("#3fa7ff", 0.85));
+        ring.setStrokeWidth(2);
+        ring.getStrokeDashArray().setAll(8.0, 6.0);
+        javafx.scene.text.Text label = new javafx.scene.text.Text(com.vttcaseiro.app.I18n.tr("Entrada do grupo"));
+        label.setFill(Color.web("#bfe2ff"));
+        label.setStroke(Color.web("#0b2236"));
+        label.setStrokeWidth(0.5);
+        label.setStyle("-fx-font-size: " + Math.max(10, cell * 0.28) + "px; -fx-font-weight: bold;");
+        label.setX(x - label.getLayoutBounds().getWidth() / 2);
+        label.setY(y + cell * 0.9 + Math.max(12, cell * 0.3));
+        javafx.scene.Group g = new javafx.scene.Group(ring, label);
+        g.setMouseTransparent(true);
+        return g;
     }
 
     /**

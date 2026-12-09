@@ -1726,21 +1726,71 @@ public class CharacterSheetView {
             @Override
             protected void updateItem(InventoryItem item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.getQuantity() + "x " + item.getName());
+                if (empty || item == null) {
+                    setText(null);
+                    setTooltip(null);
+                    return;
+                }
+                com.vttcaseiro.inventory.ItemCategory cat = com.vttcaseiro.inventory.ItemCategory.of(item);
+                setText(cat.icon + "  " + item.getQuantity() + "x " + item.getName());
+                setTooltip(new Tooltip(com.vttcaseiro.app.I18n.tr(cat.label)
+                        + (item.getCategory() == null ? " " + com.vttcaseiro.app.I18n.tr("(palpite pelo nome; botão direito troca)") : "")));
             }
         });
-        Runnable reload = () -> list.getItems().setAll(sheet.getInventory().getItems());
+        // "Mostrar": todos ou so um tipo
+        ComboBox<String> show = new ComboBox<>();
+        show.getItems().add("Todos os tipos");
+        for (com.vttcaseiro.inventory.ItemCategory c : com.vttcaseiro.inventory.ItemCategory.values()) {
+            show.getItems().add(c.icon + " " + com.vttcaseiro.app.I18n.tr(c.label));
+        }
+        show.setValue("Todos os tipos");
+        Runnable reload = () -> {
+            int idx = show.getSelectionModel().getSelectedIndex();
+            com.vttcaseiro.inventory.ItemCategory only = idx <= 0 ? null : com.vttcaseiro.inventory.ItemCategory.values()[idx - 1];
+            List<InventoryItem> all = sheet.getInventory().getItems();
+            List<InventoryItem> shown = new java.util.ArrayList<>();
+            for (com.vttcaseiro.inventory.ItemCategory c : com.vttcaseiro.inventory.ItemCategory.values()) {
+                if (only != null && only != c) continue;
+                for (InventoryItem it : all) if (com.vttcaseiro.inventory.ItemCategory.of(it) == c) shown.add(it); // agrupado por tipo
+            }
+            list.getItems().setAll(shown);
+        };
+        show.setOnAction(e -> reload.run());
         reload.run();
+        javafx.scene.control.ContextMenu typeMenu = new javafx.scene.control.ContextMenu();
+        for (com.vttcaseiro.inventory.ItemCategory c : com.vttcaseiro.inventory.ItemCategory.values()) {
+            javafx.scene.control.MenuItem mi = new javafx.scene.control.MenuItem(c.icon + "  " + com.vttcaseiro.app.I18n.tr(c.label));
+            mi.setOnAction(e -> {
+                InventoryItem sel = list.getSelectionModel().getSelectedItem();
+                if (sel == null) return;
+                sel.setCategory(c.key);
+                reload.run();
+                changed();
+            });
+            typeMenu.getItems().add(mi);
+        }
+        list.setContextMenu(typeMenu);
 
         TextField itemName = new TextField();
         itemName.setPromptText("Item");
         TextField qty = new TextField("1");
         qty.setPrefColumnCount(3);
+        ComboBox<String> type = new ComboBox<>();
+        type.getItems().add("Tipo: pelo nome");
+        for (com.vttcaseiro.inventory.ItemCategory c : com.vttcaseiro.inventory.ItemCategory.values()) type.getItems().add(c.icon + " " + com.vttcaseiro.app.I18n.tr(c.label));
+        type.setValue("Tipo: pelo nome");
+        type.setTooltip(new Tooltip("Tipo do item novo. \"Pelo nome\" adivinha (espada = arma, poção = consumível...)"));
         Button add = new Button("Adicionar");
         Runnable addItem = () -> {
             Integer q = parseInt(qty.getText());
             if (itemName.getText().isBlank() || q == null || q <= 0) return;
-            sheet.getInventory().addItem(itemName.getText().trim(), q, 0, 0);
+            String name = itemName.getText().trim();
+            sheet.getInventory().addItem(name, q, 0, 0);
+            int ti = type.getSelectionModel().getSelectedIndex();
+            if (ti > 0) {
+                sheet.getInventory().findByName(name)
+                        .ifPresent(it -> it.setCategory(com.vttcaseiro.inventory.ItemCategory.values()[ti - 1].key));
+            }
             itemName.clear();
             qty.setText("1");
             reload.run();
@@ -1776,7 +1826,8 @@ public class CharacterSheetView {
         coins.getChildren().add(exchange);
         Button fromCompendium = new Button("Do compêndio...");
         fromCompendium.setOnAction(e -> addFromCompendium(CompendiumEntryType.ITEM));
-        return card(sectionLabel("EQUIPAMENTO"), list, row(itemName, qty, add, remove, fromCompendium),
+        Label showLabel = mutedLabel("Mostrar:");
+        return card(sectionLabel("EQUIPAMENTO"), row(showLabel, show), list, row(itemName, qty, type, add, remove, fromCompendium),
                 sectionLabel("MOEDAS"), coins);
     }
 

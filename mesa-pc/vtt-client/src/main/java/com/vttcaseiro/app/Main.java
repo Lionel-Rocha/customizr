@@ -551,7 +551,11 @@ public class Main extends Application {
         this.groupNotesStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "notas-do-grupo.json",
                 new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.Handout>>() { }.getType());
         boardUi.load();
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(boardUi::onConnectionChanged));
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(() -> {
+            boardUi.onConnectionChanged();
+            lastPrefetched = null;
+            prefetchNextScene();
+        }));
         this.sceneQueueStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "fila-cenas.json",
                 new com.google.gson.reflect.TypeToken<List<String>>() { }.getType());
         buildMainScene();
@@ -5290,7 +5294,32 @@ public class Main extends Application {
             logEntries.add(LogEntry.system(n == 0 ? "Nenhuma cicatriz nesta cena." : n == 1 ? "1 cicatriz tirada da cena."
                     : n + " cicatrizes tiradas da cena."));
         });
-        box.getChildren().addAll(swapMap, floorsButton, clearScars);
+        Button entryButton = new Button("Marcar a entrada do grupo (meio da tela)");
+        entryButton.setTooltip(new Tooltip("Quando você abrir esta cena, os personagens da cena anterior aparecem aqui, um do "
+                + "lado do outro (quem já tem token nela fica onde está)"));
+        entryButton.setOnAction(e -> {
+            double[] c = mapView.viewCenter();
+            sceneService.getScene().setEntry(c[0], c[1], sceneService.getViewFloor());
+            mapView.redrawObjects();
+            scheduleSceneAutosave();
+            logEntries.add(LogEntry.system("Entrada do grupo marcada no meio da tela (o círculo azul, só você vê)."));
+        });
+        Button noEntry = new Button("Tirar a entrada");
+        noEntry.setOnAction(e -> {
+            sceneService.getScene().clearEntry();
+            mapView.redrawObjects();
+            scheduleSceneAutosave();
+        });
+        CheckBox prefetchBox = new CheckBox("Pré-baixar nos jogadores as imagens da próxima cena da fila");
+        prefetchBox.setTooltip(new Tooltip("Enquanto vocês jogam, as imagens descem aos poucos; na troca, a cena abre na hora. "
+                + "Elas ficam guardadas no computador de cada um (o programa não mostra antes da hora)"));
+        prefetchBox.setWrapText(true);
+        prefetchBox.setSelected(AppSettings.getBool(PREFETCH_PREF, true));
+        prefetchBox.setOnAction(e -> {
+            AppSettings.setBool(PREFETCH_PREF, prefetchBox.isSelected());
+            prefetchNextScene();
+        });
+        box.getChildren().addAll(swapMap, floorsButton, clearScars, new HBox(6, entryButton, noEntry), prefetchBox);
         box.getChildren().add(sectionLabel("Grade da cena atual"));
         ComboBox<String> gridType = new ComboBox<>(FXCollections.observableArrayList(
                 "Quadrada", "Hexagonal", "Sem grade"));
@@ -9616,6 +9645,7 @@ public class Main extends Application {
         queue.setPlaceholder(emptyHint("Fila vazia: selecione uma cena acima e \"Por na fila\"."));
         Runnable reload = () -> {
             queue.getItems().setAll(sceneQueueStore.load());
+            prefetchNextScene();
             refreshSceneStrip();
             currentSceneLabel.setText("Cena atual: " + (currentMapName != null ? currentMapName
                     : sceneService.getScene().getName()));
@@ -10001,13 +10031,24 @@ public class Main extends Application {
                 logEntries.add(LogEntry.system("Cena \"" + name + "\" convertida pro formato novo de imagens (arquivo menor)."));
             }
             if (mapView.hasPerspective()) endViewAs();
+            List<TokenModel> arrived = hidden ? List.of()
+                    : com.vttcaseiro.service.PartyArrival.arrivals(sceneService.getScene(), loaded);
+            if (!arrived.isEmpty()) {
+                loaded.getTokens().addAll(arrived);
+                mesaService.saveMap(loaded, name);
+            }
             sceneService.replaceScene(loaded);
             networkService.sendSceneOpen(loaded, name);
+            if (!arrived.isEmpty()) {
+                logEntries.add(LogEntry.system("O grupo chegou na entrada: "
+                        + String.join(", ", arrived.stream().map(TokenModel::getName).toList()) + "."));
+            }
             currentMapName = name;
             groupMapName = name;
             sideViewing = false;
             if (currentSceneLabel != null) currentSceneLabel.setText("Cena atual: " + name);
             logEntries.add(LogEntry.system("Cena aberta: " + name));
+            prefetchNextScene();
         } catch (IOException ex) {
             showError("Não foi possível abrir: " + ex.getMessage());
         } catch (RuntimeException ex) {
@@ -13422,6 +13463,29 @@ public class Main extends Application {
     }
 
     static final String SCARS_PREF = "mapa.cicatrizes";
+    static final String PREFETCH_PREF = "cena.preBaixar";
+    private String lastPrefetched;
+
+    /** Mestre conectado: avisa os jogadores das imagens da proxima cena da fila (eles pedem aos poucos o que falta). */
+    void prefetchNextScene() {
+        if (!networkService.isConnected() || !networkService.isGm() || sceneQueueStore == null
+                || !AppSettings.getBool(PREFETCH_PREF, true)) return;
+        java.util.Optional<String> next = com.vttcaseiro.service.SceneQueue.next(sceneQueueStore.load(), currentMapName);
+        if (next.isEmpty() || next.get().equals(lastPrefetched)) return;
+        String name = next.get();
+        lastPrefetched = name;
+        Thread t = new Thread(() -> {
+            try {
+                SceneModel s = mesaService.loadMap(name);
+                if (s.isHiddenFromPlayers()) return; // cena escondida: nada vai antes da hora
+                networkService.sendImagePrefetch(com.vttcaseiro.service.PartyArrival.imageIds(s));
+            } catch (IOException | RuntimeException ex) {
+                ErrorLog.problem("pré-baixar a próxima cena", ex);
+            }
+        }, "pre-baixa-proxima-cena");
+        t.setDaemon(true);
+        t.start();
+    }
     /** PV que cada token tinha da ultima vez (pra saber quando caiu a 0). */
     private final java.util.Map<String, Integer> lastHp = new java.util.HashMap<>();
 

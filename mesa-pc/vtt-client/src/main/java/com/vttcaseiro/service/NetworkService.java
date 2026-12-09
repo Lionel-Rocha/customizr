@@ -1497,6 +1497,10 @@ public class NetworkService {
     }
 
     /** Mestre abre a cena {@code name} pro grupo. */
+    public void sendImagePrefetch(java.util.List<String> ids) {
+        if (client != null) client.sendImagePrefetch(ids);
+    }
+
     public void sendSceneOpen(SceneModel scene, String name) {
         if (client != null) client.sendSceneOpen(scene, name);
     }

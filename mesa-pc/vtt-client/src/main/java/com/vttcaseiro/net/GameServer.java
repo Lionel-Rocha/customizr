@@ -517,6 +517,8 @@ public class GameServer {
                 .forEach(h -> from.send(NetMessage.handoutSync(h)));
         groupNotes.values().forEach(h -> from.send(NetMessage.groupNote(h)));
         if (!board.getCards().isEmpty()) from.send(NetMessage.boardState(board));
+        NetMessage prefetch = lastPrefetch;
+        if (prefetch != null && !from.isGm()) from.send(prefetch);
         com.vttcaseiro.model.Campaign camp = sharedCampaign;
         if (camp != null) from.send(NetMessage.campaignSync(from.isGm() ? camp : camp.publicCopy()));
         playingAudio.values().forEach(a -> from.send(NetMessage.audio(a)));
@@ -737,9 +739,14 @@ public class GameServer {
         return ip.startsWith("127.") || ip.equals("0:0:0:0:0:0:0:1") || ip.equals("::1");
     }
 
+    /** Imagens no maximo num aviso de "proxima cena". */
+    static final int PREFETCH_MAX = 120;
+    /** O ultimo aviso de "proxima cena" (quem entra depois tambem recebe). */
+    private volatile NetMessage lastPrefetch;
+
     /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
     private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_measure", "map_ping", "away", "typing", "image_request",
-            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote", "name_color", "call_all", "rename",
+            "image_prefetch", "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote", "name_color", "call_all", "rename",
             "chat_lock");
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -1440,6 +1447,16 @@ public class GameServer {
                     if (had) break;
                     ImageAssetRelay.storeIncoming(imageAssetStore, msg);
                     broadcast(msg);
+                }
+                case "image_prefetch" -> {
+                    // so o mestre avisa; vai pros outros, que pedem (com "image_request") so o que nao tem
+                    if (!from.isGm() || msg.assetIds == null) break;
+                    java.util.List<String> ids = msg.assetIds.stream()
+                            .filter(com.vttcaseiro.library.ImageAssetStore::isValidAssetId).distinct().limit(PREFETCH_MAX).toList();
+                    if (ids.isEmpty()) break;
+                    NetMessage out = NetMessage.imagePrefetch(ids);
+                    lastPrefetch = out;
+                    for (ClientHandler c : clients) if (c != from && c.getSession() != null) c.send(out);
                 }
                 case "image_request" -> {
                     if (imageAssetStore != null && imageAssetStore.exists(msg.assetId)) {

@@ -161,6 +161,28 @@ public class SceneModel {
     private boolean hiddenFromPlayers;
 
     public boolean isHiddenFromPlayers() { return hiddenFromPlayers; }
+
+    /** Entrada do grupo (centro, em pixels do mapa): ao abrir a cena, o grupo da cena anterior aparece aqui. */
+    private Double entryX;
+    private Double entryY;
+    private int entryFloor;
+
+    public boolean hasEntry() {
+        return entryX != null && entryY != null && Double.isFinite(entryX) && Double.isFinite(entryY);
+    }
+    public double getEntryX() { return hasEntry() ? entryX : 0; }
+    public double getEntryY() { return hasEntry() ? entryY : 0; }
+    public int getEntryFloor() { return Math.max(0, entryFloor); }
+    public void setEntry(double x, double y, int floor) {
+        this.entryX = x;
+        this.entryY = y;
+        this.entryFloor = Math.max(0, floor);
+    }
+    public void clearEntry() {
+        entryX = null;
+        entryY = null;
+        entryFloor = 0;
+    }
     public void setHiddenFromPlayers(boolean hidden) { this.hiddenFromPlayers = hidden; }
     public void setVisionEnabled(boolean visionEnabled) { this.visionEnabled = visionEnabled; }
 

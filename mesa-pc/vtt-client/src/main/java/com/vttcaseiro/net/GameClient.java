@@ -805,6 +805,9 @@ public class GameClient {
                 if (ImageAssetRelay.storeIncoming(imageAssetStore, msg)) listener.onImageStored(msg.assetId);
             }
             case "image_request" -> respondToImageRequest(msg.assetId);
+            case "image_prefetch" -> {
+                if (msg.assetIds != null) prefetch(msg.assetIds);
+            }
             case "presence" -> {
                 listener.onPresenceUpdate(msg.onlinePlayers != null ? msg.onlinePlayers : java.util.List.of());
                 listener.onPlayers(msg.players != null ? msg.players : java.util.List.of());
@@ -1397,6 +1400,47 @@ public class GameClient {
             return;
         }
         send(NetMessage.imageRequest(assetId));
+    }
+
+    /** Pedidos de "proxima cena" esperando (um a cada {@link #PREFETCH_GAP_MS}, pra nao entupir a rede no meio do jogo). */
+    private final java.util.Deque<String> prefetchQueue = new java.util.concurrent.ConcurrentLinkedDeque<>();
+    private volatile java.util.concurrent.ScheduledExecutorService prefetchTimer;
+    static final long PREFETCH_GAP_MS = 1500;
+
+    /** O mestre avisou as imagens da proxima cena: pede aos poucos as que eu ainda nao tenho. */
+    void prefetch(java.util.List<String> ids) {
+        if (imageAssetStore == null) return;
+        prefetchQueue.clear(); // vale so a ultima "proxima cena"
+        for (String id : ids) if (id != null && !imageAssetStore.exists(id)) prefetchQueue.add(id);
+        if (prefetchQueue.isEmpty() || prefetchTimer != null) return;
+        synchronized (prefetchQueue) {
+            if (prefetchTimer != null) return;
+            java.util.concurrent.ScheduledExecutorService t = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread th = new Thread(r, "pre-baixa-cena");
+                th.setDaemon(true);
+                return th;
+            });
+            prefetchTimer = t;
+            t.scheduleWithFixedDelay(() -> {
+                String id = prefetchQueue.poll();
+                if (id == null || !running) {
+                    synchronized (prefetchQueue) {
+                        if (prefetchQueue.isEmpty() || !running) {
+                            prefetchTimer = null;
+                            t.shutdown();
+                        }
+                    }
+                    return;
+                }
+                requestImageIfMissing(id);
+            }, 0, PREFETCH_GAP_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Mestre: avisa os outros das imagens da proxima cena (o servidor repassa). */
+    public void sendImagePrefetch(java.util.List<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        send(NetMessage.imagePrefetch(ids));
     }
 
     /** Alguem pediu um asset que talvez so EU tenha (ver GameServer,

@@ -17,6 +17,11 @@ public class InventoryItem {
      * verdadeiro fica so com o mestre (Campaign.secrets, por este id). null = item normal/identificado.
      */
     private String secretId;
+    /** Tipo escolhido na ficha ({@link ItemCategory#key}); null = palpite pelo nome. */
+    private String category;
+
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = ItemCategory.fromKey(category) == null ? null : category; }
 
     public InventoryItem() {
     }

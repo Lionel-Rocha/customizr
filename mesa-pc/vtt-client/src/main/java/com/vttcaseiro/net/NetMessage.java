@@ -957,6 +957,16 @@ public class NetMessage {
         return m;
     }
 
+    /** "image_prefetch": imagens da proxima cena da fila; quem nao tem pede aos poucos (a troca de cena fica instantanea). */
+    public java.util.List<String> assetIds;
+
+    public static NetMessage imagePrefetch(java.util.List<String> ids) {
+        NetMessage m = new NetMessage();
+        m.type = "image_prefetch";
+        m.assetIds = ids;
+        return m;
+    }
+
     public static NetMessage imageRequest(String assetId) {
         NetMessage m = new NetMessage();
         m.type = "image_request";
