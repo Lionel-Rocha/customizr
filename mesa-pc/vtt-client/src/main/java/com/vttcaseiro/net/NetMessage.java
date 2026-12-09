@@ -165,6 +165,9 @@ public class NetMessage {
     public com.vttcaseiro.model.Drawing drawing;
     /** "handout_sync" (entrada do diario revelada). */
     public com.vttcaseiro.model.Handout handout;
+    /** "board_state": o quadro de investigacao inteiro; "board_op": uma mudanca nele. */
+    public com.vttcaseiro.model.InvestigationBoard board;
+    public com.vttcaseiro.model.InvestigationBoard.Op boardOp;
     public Double y;
 
     // add_token
@@ -524,6 +527,20 @@ public class NetMessage {
         NetMessage m = new NetMessage();
         m.type = "group_note";
         m.handout = h;
+        return m;
+    }
+
+    public static NetMessage boardState(com.vttcaseiro.model.InvestigationBoard b) {
+        NetMessage m = new NetMessage();
+        m.type = "board_state";
+        m.board = b;
+        return m;
+    }
+
+    public static NetMessage boardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+        NetMessage m = new NetMessage();
+        m.type = "board_op";
+        m.boardOp = op;
         return m;
     }
 

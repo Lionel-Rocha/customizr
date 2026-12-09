@@ -206,6 +206,12 @@ public class NetworkService {
         default void onGroupNoteRemoved(String id) {
         }
 
+        default void onBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+        }
+
+        default void onBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+        }
+
         void onChat(String player, String text);
 
         default void onChatImage(String player, String assetId, String caption, String whisperTo) {
@@ -992,6 +998,16 @@ public class NetworkService {
             }
 
             @Override
+            public void onBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+                listener.onBoardState(board);
+            }
+
+            @Override
+            public void onBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+                listener.onBoardOp(op);
+            }
+
+            @Override
             public void onHandoutRemoved(String id) {
                 listener.onHandoutRemoved(id);
             }
@@ -1288,6 +1304,14 @@ public class NetworkService {
 
     public void sendGroupNoteRemove(String id) {
         if (client != null) client.sendGroupNoteRemove(id);
+    }
+
+    public void sendBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+        if (client != null) client.sendBoardOp(op);
+    }
+
+    public void sendBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+        if (client != null) client.sendBoardState(board);
     }
 
     public void sendHandoutShow(com.vttcaseiro.model.Handout h) {

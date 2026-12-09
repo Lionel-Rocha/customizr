@@ -2246,7 +2246,9 @@ public class MapView extends Pane {
         boolean gm = isGmView();
         objectLayer.setMouseTransparent(!(objectEditing && gm));
         coverLayer.setMouseTransparent(!(objectEditing && gm));
-        for (com.vttcaseiro.model.MapObject o : here(scene.getObjects())) {
+        java.util.List<com.vttcaseiro.model.MapObject> ordered = new java.util.ArrayList<>(here(scene.getObjects()));
+        ordered.sort(java.util.Comparator.comparing(o -> !o.isScar())); // cicatrizes ficam no chao, embaixo do resto
+        for (com.vttcaseiro.model.MapObject o : ordered) {
             if (o.isHidden() && !gm) continue;
             javafx.scene.Node n = objectNode(o, gm);
             if (o.isCover()) {
@@ -2298,9 +2300,11 @@ public class MapView extends Pane {
 
     private javafx.scene.Node objectNode(com.vttcaseiro.model.MapObject o, boolean gm) {
         javafx.scene.Group node = new javafx.scene.Group();
-        Image img = objectImage(o.getAssetId());
+        Image img = o.isScar() ? null : objectImage(o.getAssetId());
         javafx.scene.Node visual;
-        if (img != null) {
+        if (o.isScar()) {
+            visual = ScarArt.node(o.getScar(), o.getWidth(), o.getHeight(), o.getId().hashCode());
+        } else if (img != null) {
             ImageView iv = new ImageView(img);
             iv.setPreserveRatio(false);
             stretchImage(iv, o.getWidth(), o.getHeight());

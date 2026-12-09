@@ -42,6 +42,21 @@ public class MapObject implements OnFloor {
     }
     public boolean isCover() { return cover != null; }
 
+    /**
+     * Cicatriz do mapa (marca deixada pela luta, desenhada pelo programa, sem imagem): {@link #SCAR_BLOOD},
+     * {@link #SCAR_BURN} ou {@link #SCAR_FROST}; null = objeto comum.
+     */
+    private String scar;
+    public static final String SCAR_BLOOD = "sangue";
+    public static final String SCAR_BURN = "queimado";
+    public static final String SCAR_FROST = "gelo";
+
+    public String getScar() { return scar; }
+    public void setScar(String scar) {
+        this.scar = SCAR_BLOOD.equals(scar) || SCAR_BURN.equals(scar) || SCAR_FROST.equals(scar) ? scar : null;
+    }
+    public boolean isScar() { return scar != null; }
+
     public MapObject() {
     }
 
@@ -101,6 +116,7 @@ public class MapObject implements OnFloor {
         c.rotation = rotation;
         c.hidden = hidden;
         c.cover = cover;
+        c.scar = scar;
         return c;
     }
 
@@ -111,6 +127,7 @@ public class MapObject implements OnFloor {
         setRotation(rotation);
         setName(name);
         setCover(cover);
+        setScar(scar);
         if (name.length() > 80) name = name.substring(0, 80);
         if (assetId != null && !assetId.matches("[0-9a-f]{64}(\\.[a-z0-9]{1,5})?")) assetId = null;
     }

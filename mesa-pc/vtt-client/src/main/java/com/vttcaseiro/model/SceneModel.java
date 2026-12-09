@@ -68,7 +68,7 @@ public class SceneModel {
         for (MapObject o : list) {
             if (o == null || objects.size() >= MAX_OBJECTS) continue;
             o.sanitize();
-            if (o.getAssetId() != null) objects.add(o);
+            if (o.getAssetId() != null || o.isScar()) objects.add(o);
         }
     }
 

@@ -122,6 +122,8 @@ public class GameServer {
     private final java.util.Map<String, com.vttcaseiro.model.Handout> sharedHandouts = new java.util.LinkedHashMap<>();
     /** Anotacoes que os jogadores compartilharam com o grupo (quem entra depois recebe). */
     private final java.util.Map<String, com.vttcaseiro.model.Handout> groupNotes = new java.util.LinkedHashMap<>();
+    /** Quadro de investigacao dos jogadores (todo mundo mexe, menos espectador). */
+    private com.vttcaseiro.model.InvestigationBoard board = new com.vttcaseiro.model.InvestigationBoard();
     static final int MAX_GROUP_NOTES = 500;
     private final Object lock = new Object();
 
@@ -514,6 +516,7 @@ public class GameServer {
         sharedHandouts.values().stream().filter(h -> from.isGm() || h.isFor(session.playerName()))
                 .forEach(h -> from.send(NetMessage.handoutSync(h)));
         groupNotes.values().forEach(h -> from.send(NetMessage.groupNote(h)));
+        if (!board.getCards().isEmpty()) from.send(NetMessage.boardState(board));
         com.vttcaseiro.model.Campaign camp = sharedCampaign;
         if (camp != null) from.send(NetMessage.campaignSync(from.isGm() ? camp : camp.publicCopy()));
         playingAudio.values().forEach(a -> from.send(NetMessage.audio(a)));
@@ -756,6 +759,7 @@ public class GameServer {
         Party party;
         Map<String, com.vttcaseiro.model.Handout> handouts;
         Map<String, com.vttcaseiro.model.Handout> notes;
+        com.vttcaseiro.model.InvestigationBoard board;
         List<com.vttcaseiro.model.Shop> shops;
         Map<String, String> statusIcons;
         List<String> sceneNames;
@@ -774,6 +778,7 @@ public class GameServer {
             s.party = sharedParty;
             s.handouts = new java.util.LinkedHashMap<>(sharedHandouts);
             s.notes = new java.util.LinkedHashMap<>(groupNotes);
+            s.board = board;
             s.shops = sharedShops;
             s.statusIcons = statusIcons;
             s.sceneNames = sharedSceneNames;
@@ -807,6 +812,7 @@ public class GameServer {
             sharedParty = s.party;
             if (s.handouts != null) s.handouts.forEach((k, v) -> { if (k != null && v != null) sharedHandouts.put(k, v); });
             if (s.notes != null) s.notes.forEach((k, v) -> { if (k != null && v != null) groupNotes.put(k, v); });
+            if (s.board != null) board = s.board.sanitize();
             sharedShops = s.shops == null ? List.of() : s.shops.stream().filter(Objects::nonNull).toList();
             statusIcons = s.statusIcons == null ? Map.of() : s.statusIcons.entrySet().stream()
                     .filter(e -> e.getKey() != null && e.getValue() != null)
@@ -1215,6 +1221,20 @@ public class GameServer {
                     groupNotes.put(h.getId(), h);
                     NetMessage out = NetMessage.groupNote(h);
                     for (ClientHandler c : clients) if (c.getSession() != null) c.send(out); // inclusive quem mandou (volta carimbada)
+                }
+                case "board_op" -> {
+                    if (msg.boardOp == null) break;
+                    if (board.apply(msg.boardOp, from.getSession().playerName())) {
+                        NetMessage out = NetMessage.boardOp(msg.boardOp);
+                        for (ClientHandler c : clients) if (c.getSession() != null) c.send(out); // inclusive quem mandou
+                    }
+                }
+                case "board_state" -> {
+                    // o mestre que hospeda devolve o quadro guardado na mesa dele
+                    if (!from.isGm() || msg.board == null) break;
+                    board = msg.board.sanitize();
+                    NetMessage out = NetMessage.boardState(board);
+                    for (ClientHandler c : clients) if (c.getSession() != null && c != from) c.send(out);
                 }
                 case "group_note_remove" -> {
                     com.vttcaseiro.model.Handout old = msg.text == null ? null : groupNotes.get(msg.text);

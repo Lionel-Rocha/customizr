@@ -104,6 +104,7 @@ public class Main extends Application {
     final UpdateUi updateUi = new UpdateUi(this);
     final SheetTemplates templatesUi = new SheetTemplates(this);
     final JournalAndNotes journalUi = new JournalAndNotes(this);
+    final InvestigationBoardUi boardUi = new InvestigationBoardUi(this);
     final GmReminders reminders = new GmReminders(this);
     final ListFolders characterFolders = new ListFolders(this, "pastas-fichas.json", this::refreshCharacterList);
     final ListFolders mobFolders = new ListFolders(this, "pastas-monstros.json", this::refreshMobList);
@@ -514,6 +515,7 @@ public class Main extends Application {
         wireCampaign(); // a campanha vai pra mesa assim que o mestre hospedar, mesmo sem abrir a janela
         syncOfficialClasses();
         this.table = new TableService(sceneService, characterService, tablePort);
+        table.setScarsEnabled(() -> AppSettings.getBool(SCARS_PREF, true));
         this.table.setMobLookup(id -> mobService.findById(id).orElse(null));
         this.macroStore = new com.vttcaseiro.library.MacroStore(mesa.getRoot());
         this.handoutStore = new com.vttcaseiro.library.HandoutStore(mesa.getRoot());
@@ -548,6 +550,8 @@ public class Main extends Application {
                 new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.Handout>>() { }.getType());
         this.groupNotesStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "notas-do-grupo.json",
                 new com.google.gson.reflect.TypeToken<List<com.vttcaseiro.model.Handout>>() { }.getType());
+        boardUi.load();
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(boardUi::onConnectionChanged));
         this.sceneQueueStore = new com.vttcaseiro.library.JsonListStore<>(mesa.getRoot(), "fila-cenas.json",
                 new com.google.gson.reflect.TypeToken<List<String>>() { }.getType());
         buildMainScene();
@@ -648,6 +652,8 @@ public class Main extends Application {
         sceneService.addListener(new SceneService.SceneChangeListener() {
             @Override
             public void onSceneReplaced(SceneModel newScene) {
+                lastHp.clear();
+                newScene.getTokens().forEach(Main.this::rememberHp);
                 flushSceneAutosave(); // grava a cena que esta saindo, se tinha mudanca
                 undo.clear();         // desfazer de outra cena nao faz sentido
                 undoOrder.clear();
@@ -677,6 +683,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenAdded(TokenModel token) {
+                rememberHp(token);
                 refreshFloors();
                 mapView.rebuildTokens();
                 initiative.refreshInitiativeList();
@@ -711,6 +718,7 @@ public class Main extends Application {
 
             @Override
             public void onTokenUpdated(TokenModel token) {
+                scarIfDown(token);
                 refreshFloors();
                 mapView.rebuildTokens();
                 initiative.refreshInitiativeList();
@@ -1766,6 +1774,11 @@ public class Main extends Application {
         campaignButton.setTooltip(new Tooltip("Gerenciador de campanha: jogadores (XP, ouro), calendário e clima, PdMs, "
                 + "aventuras, sessões e anotações. O que você marcar como visível os jogadores veem."));
         campaignButton.setOnAction(e -> openCampaign());
+        Button boardButton = new Button("Pistas", com.vttcaseiro.view.Icons.icon("pin", 14));
+        boardButton.getStyleClass().add("button-flat");
+        boardButton.setTooltip(new Tooltip("Quadro de investigação do grupo: pistas pregadas num mural e ligadas por fios. "
+                + "Todos os jogadores mexem; o mestre vê."));
+        boardButton.setOnAction(e -> boardUi.show());
         cameraLockButton = new ToggleButton(null, com.vttcaseiro.view.Icons.icon("eye", 14));
         cameraLockButton.getStyleClass().addAll("button-flat", "camera-lock-button");
         cameraLockButton.setTooltip(new Tooltip("Guiar a câmera: os jogadores veem o mesmo pedaço do mapa que você (zoom e "
@@ -1848,7 +1861,7 @@ public class Main extends Application {
                 + "escolher mesa, sem fechar o programa."));
         leaveButton.setOnAction(e -> leaveMesa());
         bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, myTokenButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
-                playersStrip, hint, campaignButton, gear, connectionButton, netStatusLabel, leaveButton);
+                playersStrip, hint, campaignButton, boardButton, gear, connectionButton, netStatusLabel, leaveButton);
         return bar;
     }
 
@@ -5270,7 +5283,14 @@ public class Main extends Application {
         Button floorsButton = new Button("Andares...");
         floorsButton.setTooltip(new Tooltip("Vários andares na mesma cena, cada um com a sua imagem, paredes, luzes e neblina"));
         floorsButton.setOnAction(e -> showFloorsDialog());
-        box.getChildren().addAll(swapMap, floorsButton);
+        Button clearScars = new Button("Limpar as cicatrizes desta cena");
+        clearScars.setTooltip(new Tooltip("Tira as manchas de sangue, o chão queimado e o gelo que as lutas deixaram aqui"));
+        clearScars.setOnAction(e -> {
+            int n = table.clearScars();
+            logEntries.add(LogEntry.system(n == 0 ? "Nenhuma cicatriz nesta cena." : n == 1 ? "1 cicatriz tirada da cena."
+                    : n + " cicatrizes tiradas da cena."));
+        });
+        box.getChildren().addAll(swapMap, floorsButton, clearScars);
         box.getChildren().add(sectionLabel("Grade da cena atual"));
         ComboBox<String> gridType = new ComboBox<>(FXCollections.observableArrayList(
                 "Quadrada", "Hexagonal", "Sem grade"));
@@ -6901,6 +6921,12 @@ public class Main extends Application {
             turnHere.setSelected(AppSettings.getBool(TURN_ALERT_PREF, true));
             turnHere.setOnAction(e -> AppSettings.setBool(TURN_ALERT_PREF, turnHere.isSelected()));
             settings.getChildren().add(turnHere);
+            CheckBox scarsBox = new CheckBox("Cicatrizes no mapa: sangue onde alguém caiu, chão queimado ou gelo onde "
+                    + "a magia pegou (mestre; limpa em Configurar cena)");
+            scarsBox.setWrapText(true);
+            scarsBox.setSelected(AppSettings.getBool(SCARS_PREF, true));
+            scarsBox.setOnAction(e -> AppSettings.setBool(SCARS_PREF, scarsBox.isSelected()));
+            settings.getChildren().add(scarsBox);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -12901,6 +12927,16 @@ public class Main extends Application {
         }
 
         @Override
+        public void onBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+            onTable(() -> boardUi.onRemoteState(board));
+        }
+
+        @Override
+        public void onBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+            onTable(() -> boardUi.onRemoteOp(op));
+        }
+
+        @Override
         public void onGroupNoteRemoved(String id) {
             onTable(() -> {
                 if (groupNotes.remove(id) == null) return;
@@ -13383,6 +13419,25 @@ public class Main extends Application {
         } catch (IOException ex) {
             showError("Não foi possível salvar a imagem: " + ex.getMessage());
         }
+    }
+
+    static final String SCARS_PREF = "mapa.cicatrizes";
+    /** PV que cada token tinha da ultima vez (pra saber quando caiu a 0). */
+    private final java.util.Map<String, Integer> lastHp = new java.util.HashMap<>();
+
+    private void rememberHp(TokenModel t) {
+        if (t != null && t.getId() != null && t.getCurrentHp() != null) lastHp.put(t.getId(), t.getCurrentHp());
+    }
+
+    /** Caiu de PV acima de 0 pra 0 (ou menos): fica uma mancha de sangue embaixo dele (so o mestre poe). */
+    private void scarIfDown(TokenModel t) {
+        if (t == null || t.getId() == null) return;
+        Integer now = t.getCurrentHp();
+        Integer before = now == null ? lastHp.remove(t.getId()) : lastHp.put(t.getId(), now);
+        if (before == null || now == null || before <= 0 || now > 0) return;
+        if (sceneService.getScene().findToken(t.getId()).isEmpty()) return;
+        double[] c = com.vttcaseiro.service.ZoneRules.center(sceneService.getScene(), t, t.getX(), t.getY());
+        table.addScar(com.vttcaseiro.model.MapObject.SCAR_BLOOD, c[0], c[1], t.getFloor());
     }
 
     private String lastMyTokenId;

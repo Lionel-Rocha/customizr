@@ -1243,6 +1243,7 @@ public class TableService {
             port.error("Nenhum token pra rolar.");
             return results;
         }
+        if (damageExpr != null) scarUnder(tokens, ScarRules.kindForDamage(damageType));
         RollResult damage = null;
         if (damageExpr != null && damageExpr.trim().matches("\\d+")) {
             // Dano ja rolado (ex.: o jogador rolou a Bola de Fogo no chat).
@@ -1407,6 +1408,42 @@ public class TableService {
     // Paredes, portas e visao dinamica
     // ------------------------------------------------------------------
 
+    private java.util.function.BooleanSupplier scarsOn = () -> true;
+
+    /** Liga/desliga as cicatrizes automaticas (opcao das Configuracoes). */
+    public void setScarsEnabled(java.util.function.BooleanSupplier on) {
+        scarsOn = on == null ? () -> true : on;
+    }
+
+    /** Marca no chao em (cx, cy): so o mestre (ou sem rede) poe; vai pra todos como os objetos. */
+    public boolean addScar(String kind, double cx, double cy, int floor) {
+        if (kind == null || !scarsOn.getAsBoolean() || !port.isGm()) return false;
+        com.vttcaseiro.model.MapObject m = ScarRules.make(kind, cx, cy, scene().getGrid().getCellSize(), floor);
+        if (!ScarRules.add(scene(), m)) return false;
+        publishObjects();
+        return true;
+    }
+
+    /** Marca no meio dos tokens atingidos (a area da magia). */
+    private void scarUnder(List<TokenModel> tokens, String kind) {
+        if (kind == null || tokens.isEmpty()) return;
+        double sx = 0, sy = 0;
+        for (TokenModel t : tokens) {
+            double[] c = ZoneRules.center(scene(), t, t.getX(), t.getY());
+            sx += c[0];
+            sy += c[1];
+        }
+        addScar(kind, sx / tokens.size(), sy / tokens.size(), tokens.get(0).getFloor());
+    }
+
+    /** Tira as cicatrizes da cena (so o mestre); devolve quantas. */
+    public int clearScars() {
+        if (!requireGm("limpa as cicatrizes")) return 0;
+        int n = ScarRules.clear(scene());
+        if (n > 0) publishObjects();
+        return n;
+    }
+
     private boolean requireGm(String what) {
         if (port.isGm()) return true;
         port.error("Só o mestre " + what + ".");
@@ -1548,7 +1585,7 @@ public class TableService {
         }
         for (com.vttcaseiro.model.MapObject o : p.getObjects()) {
             o.sanitize();
-            if (o.getAssetId() == null) continue;
+            if (o.getAssetId() == null && !o.isScar()) continue;
             s.getObjects().add(o);
             objects = true;
         }
@@ -1723,7 +1760,7 @@ public class TableService {
             return false;
         }
         o.sanitize();
-        if (o.getAssetId() == null) return false;
+        if (o.getAssetId() == null && !o.isScar()) return false;
         scene().getObjects().add(o);
         publishObjects();
         return true;

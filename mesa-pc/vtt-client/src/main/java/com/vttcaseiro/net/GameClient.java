@@ -212,6 +212,13 @@ public class GameClient {
         default void onGroupNoteRemoved(String id) {
         }
 
+        /** Quadro de investigacao: inteiro (ao entrar) ou uma mudanca. */
+        default void onBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+        }
+
+        default void onBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+        }
+
         /** O mestre mandou abrir esta anotacao na tela. */
         default void onHandoutShow(com.vttcaseiro.model.Handout handout) {
         }
@@ -835,6 +842,12 @@ public class GameClient {
                 if (msg.handout != null) listener.onGroupNote(msg.handout);
             }
             case "group_note_remove" -> listener.onGroupNoteRemoved(msg.text);
+            case "board_state" -> {
+                if (msg.board != null) listener.onBoardState(msg.board.sanitize());
+            }
+            case "board_op" -> {
+                if (msg.boardOp != null) listener.onBoardOp(msg.boardOp);
+            }
             case "campaign_sync" -> {
                 if (msg.campaign != null) listener.onCampaignSync(msg.campaign.sanitize());
             }
@@ -1006,6 +1019,14 @@ public class GameClient {
 
     public void sendGroupNoteRemove(String id) {
         send(NetMessage.groupNoteRemove(id));
+    }
+
+    public void sendBoardOp(com.vttcaseiro.model.InvestigationBoard.Op op) {
+        send(NetMessage.boardOp(op));
+    }
+
+    public void sendBoardState(com.vttcaseiro.model.InvestigationBoard board) {
+        send(NetMessage.boardState(board));
     }
 
     public void sendHandoutShow(com.vttcaseiro.model.Handout h) {
