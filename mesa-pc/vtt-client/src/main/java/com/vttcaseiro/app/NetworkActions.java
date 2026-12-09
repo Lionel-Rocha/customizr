@@ -502,11 +502,12 @@ final class NetworkActions {
         try {
             Path made = com.vttcaseiro.library.AutoBackup.restoreAsNewMesa(list.getSelectionModel().getSelectedItem().file(),
                     root, root.getParent(), name.getText());
+            javafx.scene.control.ButtonType openNow = new javafx.scene.control.ButtonType("Abrir agora (janela nova)");
             Alert done = new Alert(Alert.AlertType.INFORMATION, "Pronto: a mesa \"" + made.getFileName()
-                    + "\" foi criada com a cópia.\n\nPra usar, feche e abra o Customizr e escolha ela na lista de mesas.");
+                    + "\" foi criada com a cópia. Ela também aparece na lista de mesas.", openNow, javafx.scene.control.ButtonType.CLOSE);
             done.setHeaderText("Backup restaurado");
             done.initOwner(ui.stage);
-            done.showAndWait();
+            if (done.showAndWait().orElse(null) == openNow) ui.openInNewWindow(made, null);
         } catch (IOException ex) {
             ui.showError("Não deu pra restaurar: " + ex.getMessage());
         }

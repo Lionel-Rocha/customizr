@@ -541,7 +541,7 @@ public class GameServer {
 
     /** O que um espectador pode mandar: conversar, apontar no mapa e pedir imagem que ainda nao chegou. */
     static final java.util.Set<String> SPECTATOR_MAY = java.util.Set.of("hello", "chat", "chat_react", "chat_edit", "chat_delete", "map_ping", "map_cursor",
-            "image_request", "away", "typing", "map_measure", "name_color");
+            "image_request", "away", "typing", "map_measure", "name_color", "rename");
 
     /** Prefixo deste servidor nos ids do chat (outro servidor, outros ids) e o contador. */
     private final String chatPrefix = Long.toString(new java.security.SecureRandom().nextLong() >>> 24, 36);
@@ -736,7 +736,7 @@ public class GameServer {
 
     /** Mensagens que nao mudam nada que precisa ser gravado (o servidor 24h nao grava a mesa a toa). */
     private static final Set<String> NOT_SAVED = Set.of("hello", "map_cursor", "map_measure", "map_ping", "away", "typing", "image_request",
-            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote", "name_color", "call_all",
+            "map_fx", "roll", "chat", "gm_request", "audio", "camera_lock", "poll", "poll_vote", "name_color", "call_all", "rename",
             "chat_lock");
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -849,6 +849,7 @@ public class GameServer {
             try {
             switch (msg.type) {
                 case "away" -> setAway(from, Boolean.TRUE.equals(msg.away), msg.text);
+                case "rename" -> rename(from, msg.text);
                 case "name_color" -> {
                     String c = NetMessage.validColor(msg.text);
                     if (java.util.Objects.equals(c, from.nameColor)) break;
@@ -1737,6 +1738,34 @@ public class GameServer {
 
     public void setImageShortcuts(java.util.function.Supplier<List<com.vttcaseiro.library.ImageShortcuts.Shortcut>> source) {
         this.imageShortcuts = source;
+    }
+
+    static final long RENAME_EVERY_MS = 3000;
+
+    /** Troca o nome de quem esta conectado (o id continua: tokens e fichas seguem dele). */
+    private void rename(ClientHandler from, String wanted) {
+        PlayerSession old = from.getSession();
+        if (old == null || wanted == null) return;
+        String asked = cleanName(wanted);
+        String shown = freeName(asked, old.playerId());
+        if (shown.equals(old.playerName())) return;
+        long now = System.currentTimeMillis();
+        if (now - from.lastRenameAt < RENAME_EVERY_MS) {
+            from.send(NetMessage.chat("servidor", "Espere um pouquinho pra trocar de nome de novo."));
+            return;
+        }
+        from.lastRenameAt = now;
+        PlayerSession renamed = new PlayerSession(old.playerId(), shown, old.gm(), old.spectator());
+        from.setSession(renamed);
+        NetMessage answer = new NetMessage();
+        answer.type = "rename";
+        answer.player = shown;
+        from.send(answer);
+        broadcast(NetMessage.chat("servidor", old.playerName() + " agora se chama " + shown + "."));
+        if (!shown.equals(asked)) {
+            from.send(NetMessage.chat("servidor", "Já tem alguém com o nome \"" + asked + "\" na mesa: ficou \"" + shown + "\"."));
+        }
+        broadcastPresence();
     }
 
     /** Marca quem saiu um pouco (ou voltou), avisa no chat e atualiza a lista de quem esta na mesa. */

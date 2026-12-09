@@ -856,6 +856,14 @@ public class NetMessage {
         return m;
     }
 
+    /** "rename": o jogador pede outro nome ({@code text}); o servidor responde so pra ele com o nome dado ({@code player}). */
+    public static NetMessage rename(String wanted) {
+        NetMessage m = new NetMessage();
+        m.type = "rename";
+        m.text = wanted;
+        return m;
+    }
+
     /** "#RRGGBB" ou null. */
     public static String validColor(String c) {
         return c != null && c.matches("#[0-9A-Fa-f]{6}") ? c.toUpperCase(java.util.Locale.ROOT) : null;

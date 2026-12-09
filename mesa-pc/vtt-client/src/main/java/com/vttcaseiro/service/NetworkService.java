@@ -89,6 +89,9 @@ public class NetworkService {
         default void onChatLock(boolean on) {
         }
 
+        default void onRenamed(String name) {
+        }
+
         default void onCallAll(String who) {
         }
 
@@ -788,6 +791,12 @@ public class NetworkService {
             @Override
             public void onTablePause(boolean on) {
                 listener.onTablePause(on);
+            }
+
+            @Override
+            public void onRenamed(String name) {
+                if (client == link.client) playerName = name;
+                listener.onRenamed(name);
             }
 
             @Override
@@ -1603,6 +1612,13 @@ public class NetworkService {
 
     public void sendCallAll() {
         if (client != null) client.sendCallAll();
+    }
+
+    /** Troca o nome: conectado, pede pra mesa (ela responde com o nome dado); fora da rede, vale na hora. */
+    public void rename(String name) {
+        if (name == null || name.isBlank()) return;
+        if (client != null && isConnected()) client.sendRename(name.strip());
+        else playerName = name.strip();
     }
 
     public java.util.Map<String, String> getPlayerScenes() {

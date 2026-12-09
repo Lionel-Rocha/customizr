@@ -12,7 +12,7 @@ public final class ChatCommands {
     private ChatCommands() {
     }
 
-    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL, AWAY, DRAW, COIN, CALC }
+    public enum Type { TEXT, ROLL, HIDDEN_ROLL, WHISPER, HELP, ERROR, EMPTY, TABLE, EMOTE, LANGUAGE, POLL, AWAY, DRAW, COIN, CALC, RENAME }
 
     /** {@code target} so em WHISPER; {@code text} = mensagem, expressao ou erro. */
     public record Command(Type type, String target, String text) {
@@ -24,7 +24,7 @@ public final class ChatCommands {
             + "[[1d20+5]] no meio do texto rola ali mesmo. | /em Elvish texto (fala num idioma: quem nao conhece ve embaralhado) | "
             + "/votar Pergunta? | Opcao 1 | Opcao 2 (enquete) | /ausente recado (avisa que saiu um pouco; /voltei ou qualquer "
             + "mensagem tira) | ::nome:: manda a imagem desse atalho. | /sortear (um jogador ao acaso; ou /sortear Ana, Beto, "
-            + "porta) | /moeda (cara ou coroa) | /calc (2d6+3)*2 (conta com dados, vezes e dividir).";
+            + "porta) | /moeda (cara ou coroa) | /nome Ana (troca o seu nome na mesa) | /calc (2d6+3)*2 (conta com dados, vezes e dividir).";
 
     public static Command parse(String raw) {
         String text = raw == null ? "" : raw.trim();
@@ -66,6 +66,8 @@ public final class ChatCommands {
         if (lower.equals("/sortear") || lower.equals("/sorteio")) return new Command(Type.DRAW, null, "");
         if (lower.startsWith("/sortear ") || lower.startsWith("/sorteio ")) return new Command(Type.DRAW, null, text.substring(text.indexOf(' ') + 1).trim());
         if (lower.equals("/moeda") || lower.equals("/coin")) return new Command(Type.COIN, null, "");
+        if (lower.equals("/nome")) return new Command(Type.ERROR, null, "Escreva o nome novo: /nome Ana");
+        if (lower.startsWith("/nome ")) return new Command(Type.RENAME, null, text.substring(6).trim());
         if (lower.equals("/calc")) return new Command(Type.ERROR, null, "Escreva a conta: /calc (2d6+3)*2");
         if (lower.startsWith("/calc ")) return new Command(Type.CALC, null, text.substring(6).trim());
         if (lower.equals("/tabela") || lower.equals("/t")) return new Command(Type.TABLE, null, "");

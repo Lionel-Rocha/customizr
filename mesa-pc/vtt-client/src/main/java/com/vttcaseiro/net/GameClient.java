@@ -75,6 +75,10 @@ public class GameClient {
         default void onTablePause(boolean on) {
         }
 
+        /** A mesa aceitou meu nome novo (pode vir "Ana (2)"). */
+        default void onRenamed(String name) {
+        }
+
         /** O mestre silenciou (ou liberou) o chat dos jogadores. */
         default void onChatLock(boolean on) {
         }
@@ -716,6 +720,12 @@ public class GameClient {
             }
             case "table_pause" -> listener.onTablePause(Boolean.TRUE.equals(msg.locked));
             case "chat_lock" -> listener.onChatLock(Boolean.TRUE.equals(msg.locked));
+            case "rename" -> {
+                if (msg.player != null && mySession != null) {
+                    mySession = new PlayerSession(mySession.playerId(), msg.player, mySession.gm(), mySession.spectator());
+                    listener.onRenamed(msg.player);
+                }
+            }
             case "call_all" -> listener.onCallAll(msg.player);
             case "limit" -> { if (msg.limit != null) listener.onLimit(msg.limit); }
             case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
@@ -1230,6 +1240,10 @@ public class GameClient {
 
     public void sendCallAll() {
         send(NetMessage.callAll(null));
+    }
+
+    public void sendRename(String name) {
+        send(NetMessage.rename(name));
     }
 
     public void sendTablePause(boolean on) {

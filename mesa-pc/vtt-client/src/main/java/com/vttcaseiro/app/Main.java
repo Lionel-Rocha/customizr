@@ -375,7 +375,7 @@ public class Main extends Application {
     }
 
     /** "Abrir em nova janela": a mesa abre num Customizr novo e esta tela continua aqui. */
-    private void openInNewWindow(java.nio.file.Path folder, MesaSelectorView.JoinRequest req) {
+    void openInNewWindow(java.nio.file.Path folder, MesaSelectorView.JoinRequest req) {
         try {
             NewWindow.open(folder, req);
         } catch (IOException | RuntimeException ex) {
@@ -1039,6 +1039,7 @@ public class Main extends Application {
         public void sheetChangedOutside(CharacterSheet sheet) {
             CharacterSheetView view = openSheetViews.get(sheet.getId());
             if (view != null) view.reload(sheet);
+            gmScreenSoon();
         }
     };
 
@@ -6984,7 +6985,27 @@ public class Main extends Application {
 
         box.getChildren().add(sectionLabel("Seu nome"));
         TextField nameField = new TextField(networkService.getPlayerName());
-        box.getChildren().addAll(nameField, divider());
+        networkNameField = nameField;
+        Button renameButton = new Button("Trocar");
+        renameButton.setTooltip(new Tooltip("Troca o seu nome na mesa agora, sem sair (a lista e o chat atualizam pra todos)."));
+        Runnable renameNow = () -> {
+            String n = nameField.getText() == null ? "" : nameField.getText().strip();
+            if (n.isEmpty() || n.equals(networkService.getPlayerName())) return;
+            networkService.rename(n);
+        };
+        renameButton.setOnAction(e -> renameNow.run());
+        nameField.setOnAction(e -> renameNow.run());
+        Runnable renameByState = () -> {
+            boolean on = networkService.isConnected();
+            renameButton.setVisible(on);
+            renameButton.setManaged(on);
+        };
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(renameByState));
+        renameByState.run();
+        HBox.setHgrow(nameField, Priority.ALWAYS);
+        HBox nameLine = new HBox(6, nameField, renameButton);
+        nameLine.setAlignment(Pos.CENTER_LEFT);
+        box.getChildren().addAll(nameLine, divider());
 
         box.getChildren().add(sectionLabel("Hospedar"));
         TextField hostPortField = new TextField("55055");
@@ -10381,6 +10402,29 @@ public class Main extends Application {
 
     /** O grupo todo numa tabela: PV, CA, passivas, CD de magia, idiomas e condicoes. */
     void showGmScreen() {
+        showGmScreen(false);
+    }
+
+    /** Escudo aberto: atualiza sozinho quando PV, condicoes ou fichas mudam (sem roubar a frente da janela). */
+    private final javafx.animation.PauseTransition gmScreenLater = new javafx.animation.PauseTransition(javafx.util.Duration.millis(400));
+    private boolean gmScreenWatching;
+
+    private void gmScreenSoon() {
+        if (gmScreenStage != null && gmScreenStage.isShowing()) Platform.runLater(gmScreenLater::playFromStart);
+    }
+
+    private void showGmScreen(boolean refreshOnly) {
+        if (refreshOnly && (gmScreenStage == null || !gmScreenStage.isShowing())) return;
+        if (!gmScreenWatching) {
+            gmScreenWatching = true;
+            gmScreenLater.setOnFinished(e -> showGmScreen(true));
+            sceneService.addListener(new SceneService.SceneChangeListener() {
+                @Override public void onTokenAdded(TokenModel t) { gmScreenSoon(); }
+                @Override public void onTokenRemoved(TokenModel t) { gmScreenSoon(); }
+                @Override public void onTokenUpdated(TokenModel t) { gmScreenSoon(); }
+                @Override public void onSceneReplaced(SceneModel s) { gmScreenSoon(); }
+            });
+        }
         javafx.scene.layout.GridPane g = new javafx.scene.layout.GridPane();
         g.setHgap(14);
         g.setVgap(6);
@@ -10416,7 +10460,7 @@ public class Main extends Application {
         if (sheets.isEmpty()) g.add(new Label("Nenhum personagem: ponha os tokens das fichas no mapa ou na party."), 0, 1, 9, 1);
         Button refresh = new Button("Atualizar", com.vttcaseiro.view.Icons.icon("undo", 14));
         refresh.setOnAction(e -> showGmScreen());
-        Label tip = new Label("Grupo = fichas com token nesta cena + as da party. Passivas = 10 + perícia.");
+        Label tip = new Label("Grupo = fichas com token nesta cena + as da party. Passivas = 10 + perícia. Atualiza sozinho.");
         tip.getStyleClass().add("label-muted");
         HBox bottom = new HBox(10, refresh, tip);
         bottom.setAlignment(Pos.CENTER_LEFT);
@@ -10427,6 +10471,10 @@ public class Main extends Application {
             gmScreenStage.initOwner(stage);
             gmScreenStage.setTitle("Escudo do mestre");
             com.vttcaseiro.view.Icons.applyTo(gmScreenStage);
+        }
+        if (refreshOnly && gmScreenStage.getScene() != null) {
+            gmScreenStage.getScene().setRoot(root);
+            return;
         }
         gmScreenStage.setScene(new Scene(root, 1000, Math.min(700, 140 + 34 * Math.max(1, sheets.size()))));
         gmScreenStage.show();
@@ -11703,8 +11751,9 @@ public class Main extends Application {
         compendiumService.attachToSheet(lastOpenedCharacter, selected);
         try {
             characterService.save(lastOpenedCharacter);
-            logEntries.add(LogEntry.system(selected.getName() + " anexado em " + lastOpenedCharacter.getName()
-                    + ". Reabra a ficha (lista de fichas, duplo clique) para ver o anexo na janela."));
+            CharacterSheetView open = openSheetViews.get(lastOpenedCharacter.getId());
+            if (open != null) open.reload(lastOpenedCharacter); // a janela aberta ja mostra o anexo
+            logEntries.add(LogEntry.system(selected.getName() + " anexado em " + lastOpenedCharacter.getName() + "."));
         } catch (IOException ex) {
             showError("Anexado na ficha em memória, mas não foi possível salvar no arquivo: " + ex.getMessage());
         }
@@ -12358,6 +12407,14 @@ public class Main extends Application {
         }
 
         @Override
+        public void onRenamed(String name) {
+            onTable(() -> {
+                if (networkNameField != null) networkNameField.setText(name);
+                refreshAfterRename();
+            });
+        }
+
+        @Override
         public void onCallAll(String who) {
             onTable(() -> callAllReceived(who));
         }
@@ -12748,6 +12805,7 @@ public class Main extends Application {
             if (character == null) return;
             onTable(() -> {
                 received.add(character.getId());
+                gmScreenSoon();
                 try {
                     // Guarda a ficha recebida na biblioteca da mesa (igual
                     // salvar localmente) e no cache de "fichas abertas" do
@@ -12875,6 +12933,13 @@ public class Main extends Application {
             case POLL -> startPoll(cmd.text());
             case AWAY -> setAway("on".equals(cmd.target()), cmd.text());
             case DRAW -> drawLots(cmd.text());
+            case RENAME -> {
+                networkService.rename(cmd.text());
+                if (!networkService.isConnected()) {
+                    if (networkNameField != null) networkNameField.setText(networkService.getPlayerName());
+                    logEntries.add(LogEntry.system("Seu nome agora é " + networkService.getPlayerName() + "."));
+                }
+            }
             case COIN -> rollLabeled("Moeda (1 = cara, 2 = coroa)", "1d2", false);
             case CALC -> {
                 try {
@@ -13276,6 +13341,14 @@ public class Main extends Application {
         if (text == null || me == null || me.isBlank()) return false;
         return java.util.regex.Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])@?" + java.util.regex.Pattern.quote(me.trim())
                 + "($|[^\\p{L}\\p{N}])").matcher(text).find();
+    }
+
+    private TextField networkNameField;
+
+    /** Nome novo: o que mostra "voce" (lista, fichas sem jogador, chat) volta a bater. */
+    private void refreshAfterRename() {
+        if (chatListView != null) chatListView.refresh();
+        if (mapView != null) mapView.rebuildTokens();
     }
 
     /** Chat silenciado pelo mestre: o campo do jogador avisa (o servidor e quem barra). */
