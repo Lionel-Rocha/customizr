@@ -45,6 +45,17 @@ public final class CombatRules {
     public static RollAdjustment rollAdjustment(List<String> conditions, int exhaustionLevel,
                                                 RollKind kind, Ability ability, RollMode chosen,
                                                 List<String> effects, java.util.function.ToIntFunction<String> roller) {
+        return rollAdjustment(conditions, exhaustionLevel, kind, ability, chosen, effects, roller, List.of());
+    }
+
+    /**
+     * Igual, mais desvantagens que vem de fora da ficha ({@code extraDisadvantage}: as notas, ex. o alcance da arma),
+     * na mesma conta (qualquer vantagem + qualquer desvantagem = normal).
+     */
+    public static RollAdjustment rollAdjustment(List<String> conditions, int exhaustionLevel,
+                                                RollKind kind, Ability ability, RollMode chosen,
+                                                List<String> effects, java.util.function.ToIntFunction<String> roller,
+                                                List<String> extraDisadvantage) {
         List<String> active = conditions == null ? List.of() : conditions;
         boolean adv = chosen == RollMode.ADVANTAGE;
         boolean dis = chosen == RollMode.DISADVANTAGE;
@@ -105,6 +116,10 @@ public final class CombatRules {
         dis |= fx.disadvantage();
         delta += fx.delta();
         notes.addAll(fx.notes());
+        if (extraDisadvantage != null && !extraDisadvantage.isEmpty()) {
+            dis = true;
+            notes.addAll(extraDisadvantage);
+        }
         return new RollAdjustment(RollMode.combine(adv, dis), delta, notes, autoFail);
     }
 

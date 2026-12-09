@@ -1563,9 +1563,13 @@ public class Main extends Application {
             @Override
             public void attack(String attackLabel, int bonus, String damageLabel, String damageExpression,
                                com.vttcaseiro.character.RollMode chosen, boolean hidden) {
+                int cut = attackLabel.indexOf("Ataque: ");
+                String traitName = cut < 0 ? "" : attackLabel.substring(cut + 8);
+                List<String> rangeDis = rangeCheck(token, traitName, mobTraitText(mob, traitName), name);
                 var adj = com.vttcaseiro.character.CombatRules.rollAdjustment(
                         token == null ? List.of() : token.getConditions(), 0, com.vttcaseiro.character.RollKind.ATTACK,
-                        null, chosen, token == null ? List.of() : token.getEffects(), com.vttcaseiro.character.CombatRules::rollDice);
+                        null, chosen, token == null ? List.of() : token.getEffects(), com.vttcaseiro.character.CombatRules::rollDice,
+                        rangeDis);
                 java.util.function.Consumer<RollResult> againstTargets = resolveAgainstTargets(mobKey, name);
                 rollD20WithAdjustment(attackLabel, bonus, adj, hidden, r -> {
                     if (againstTargets != null) againstTargets.accept(r);
@@ -12283,6 +12287,44 @@ public class Main extends Application {
     // ---------------- Alvos: ataque contra a CA e dano nos acertados ----------------
 
     /** Ataque rolado: se ha alvos marcados, compara com a CA de cada um. */
+    /**
+     * Alcance da arma contra os alvos marcados: alem do normal devolve a desvantagem (a nota vai junto na rolagem);
+     * fora do alcance avisa quem rolou (a rolagem sai mesmo assim: a distancia pode estar errada no mapa).
+     */
+    private List<String> rangeCheck(TokenModel attacker, String attackName, String text, String who) {
+        if (attacker == null || mapView == null) return List.of();
+        List<TokenModel> targets = mapView.getTargets();
+        if (targets.isEmpty()) return List.of();
+        var v = com.vttcaseiro.service.WeaponRange.against(sceneService.getScene(), attacker, targets,
+                com.vttcaseiro.service.WeaponRange.of(attackName, text));
+        if (v.outOfRange()) logEntries.add(LogEntry.system("⚠ " + who + " - " + attackName + ": " + v.note() + "."));
+        return v.disadvantage() ? List.of("Alcance: " + v.note()) : List.of();
+    }
+
+    /** O token da ficha nesta cena (o escolhido, se for dela; senao o do andar que estou vendo). */
+    private TokenModel sheetToken(CharacterSheet sheet) {
+        if (sheet == null || sheet.getId() == null) return null;
+        TokenModel sel = mapView == null ? null : mapView.getSelectedToken();
+        if (sel != null && sheet.getId().equals(sel.getCharacterSheetId())) return sel;
+        TokenModel any = null;
+        for (TokenModel t : sceneService.getScene().getTokens()) {
+            if (!sheet.getId().equals(t.getCharacterSheetId())) continue;
+            if (t.getFloor() == sceneService.getViewFloor()) return t;
+            if (any == null) any = t;
+        }
+        return any;
+    }
+
+    /** O texto da acao do monstro com esse nome (onde vem "reach 5 ft." / "range 80/320 ft."). */
+    private static String mobTraitText(MobSheet mob, String traitName) {
+        if (mob == null || traitName == null) return "";
+        for (List<com.vttcaseiro.character.CharacterTrait> list : List.of(mob.getActions(), mob.getTraits(), mob.getLegendaryActions())) {
+            if (list == null) continue;
+            for (var t : list) if (traitName.equals(t.getName())) return t.getDescription() == null ? "" : t.getDescription();
+        }
+        return "";
+    }
+
     private java.util.function.Consumer<RollResult> resolveAgainstTargets(String sourceKey, String attacker) {
         List<TokenModel> targets = mapView.getTargets();
         if (targets.isEmpty()) return null;
@@ -12390,8 +12432,15 @@ public class Main extends Application {
                                 "Dano: " + a.getName() + " (" + a.getDamageAndType() + ")", expr,
                                 (l, x, h) -> this.roll(sheet, l, x, h))));
             }
+            List<String> rangeDis = List.of();
+            if (kind == com.vttcaseiro.character.RollKind.ATTACK && label.startsWith("Ataque: ")) {
+                String attackName = label.substring(8);
+                rangeDis = sheet.getAttacks().stream().filter(a -> a.getName().equals(attackName)).findFirst()
+                        .map(a -> rangeCheck(sheetToken(sheet), a.getName(), a.getNotes() + " " + a.getAttackBonusOrDc(), sheet.getName()))
+                        .orElse(List.of());
+            }
             rollD20WithAdjustment(sheet.getName() + " - " + label, modifier,
-                    sheet.rollAdjustment(kind, ability, chosen), hidden,
+                    sheet.rollAdjustment(kind, ability, chosen, rangeDis), hidden,
                     kind == com.vttcaseiro.character.RollKind.ATTACK
                             ? resolveAgainstTargets("sheet:" + sheet.getId(), sheet.getName()) : null);
         }
@@ -12417,8 +12466,10 @@ public class Main extends Application {
                 return;
             }
             java.util.function.Consumer<RollResult> againstTargets = resolveAgainstTargets("sheet:" + sheet.getId(), sheet.getName());
+            List<String> rangeDis = rangeCheck(sheetToken(sheet), attack.getName(),
+                    attack.getNotes() + " " + attack.getAttackBonusOrDc(), sheet.getName());
             rollD20WithAdjustment(sheet.getName() + " - Ataque: " + attack.getName(), bonus.getAsInt(),
-                    sheet.rollAdjustment(com.vttcaseiro.character.RollKind.ATTACK, null, chosen), hidden, r -> {
+                    sheet.rollAdjustment(com.vttcaseiro.character.RollKind.ATTACK, null, chosen, rangeDis), hidden, r -> {
                         if (againstTargets != null) againstTargets.accept(r);
                         if (r.isCriticalFail()) {
                             announce(sheet.getName() + ": falha crítica com " + attack.getName() + " -- sem dano.");

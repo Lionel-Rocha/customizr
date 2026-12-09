@@ -977,8 +977,13 @@ public class CharacterSheet {
      * conta como mais uma fonte de vantagem/desvantagem.
      */
     public RollAdjustment rollAdjustment(RollKind kind, Ability ability, RollMode chosen) {
+        return rollAdjustment(kind, ability, chosen, java.util.List.of());
+    }
+
+    /** Igual, com desvantagens de fora da ficha (ex. alvo alem do alcance normal da arma). */
+    public RollAdjustment rollAdjustment(RollKind kind, Ability ability, RollMode chosen, java.util.List<String> extraDisadvantage) {
         return CombatRules.rollAdjustment(getConditions(), exhaustionLevel, kind, ability, chosen,
-                getEffects(), CombatRules::rollDice);
+                getEffects(), CombatRules::rollDice, extraDisadvantage);
     }
 
     /**
