@@ -1972,3 +1972,8 @@
     -fx-font-size: 11px;
     -fx-cursor: hand;
 }
+
+/* magia ou condicao clicavel no chat */
+.chat-link {
+    -fx-fill: -c-accent;
+}

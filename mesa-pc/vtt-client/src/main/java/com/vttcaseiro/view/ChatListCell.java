@@ -409,10 +409,19 @@ public class ChatListCell extends ListCell<LogEntry> {
         return view;
     }
 
-    /** Texto do chat com as rolagens [[...]] em destaque (total grande, conta no tooltip). */
+    /** Nomes de magia e condicao que viram link no chat (null = sem links). */
+    private static volatile ChatLinks links;
+
+    public static void setLinks(ChatLinks l) {
+        links = l;
+    }
+
+    /** Texto do chat com as rolagens [[...]] em destaque (total grande, conta no tooltip) e magias/condicoes clicaveis. */
     static javafx.scene.Node richText(String raw, boolean emote) {
         java.util.List<com.vttcaseiro.dice.InlineRolls.Part> parts = com.vttcaseiro.dice.InlineRolls.split(raw);
-        if (!emote && parts.size() <= 1 && (parts.isEmpty() || !parts.get(0).isRoll())) {
+        ChatLinks l = links;
+        boolean anyLink = l != null && raw != null && l.hasLink(raw);
+        if (!emote && !anyLink && parts.size() <= 1 && (parts.isEmpty() || !parts.get(0).isRoll())) {
             Label text = new Label(raw);
             text.getStyleClass().add("chat-entry-text");
             text.setWrapText(true);
@@ -427,6 +436,25 @@ public class ChatListCell extends ListCell<LogEntry> {
                 chipLabel.getStyleClass().add("inline-roll");
                 javafx.scene.control.Tooltip.install(chipLabel, new javafx.scene.control.Tooltip(p.detail()));
                 flow.getChildren().add(chipLabel);
+            } else if (anyLink) {
+                for (ChatLinks.Piece piece : l.split(p.text())) {
+                    javafx.scene.text.Text t = new javafx.scene.text.Text(piece.text());
+                    t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");
+                    if (piece.isLink()) {
+                        t.getStyleClass().add("chat-link");
+                        t.setUnderline(true);
+                        t.setCursor(javafx.scene.Cursor.HAND);
+                        javafx.scene.control.Tooltip.install(t, new javafx.scene.control.Tooltip(
+                                com.vttcaseiro.app.I18n.tr("Clique pra ler") + ": " + piece.name()));
+                        t.setOnMouseClicked(e -> {
+                            if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY) {
+                                l.open(piece.name());
+                                e.consume();
+                            }
+                        });
+                    }
+                    flow.getChildren().add(t);
+                }
             } else {
                 javafx.scene.text.Text t = new javafx.scene.text.Text(p.text());
                 t.getStyleClass().add(emote ? "chat-emote-text" : "chat-flow-text");

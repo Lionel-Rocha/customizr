@@ -2453,6 +2453,49 @@ public class Main extends Application {
         if (campaignView != null) campaignView.showTab(tab);
     }
 
+    /** Nomes que viram link no chat: magias do compendio da mesa e as condicoes (ingles e portugues). */
+    private List<String> chatLinkNamesCache = List.of();
+    private int chatLinkNamesFor = -1;
+
+    private List<String> chatLinkNames() {
+        if (!AppSettings.getBool("chat.links", true)) return List.of();
+        List<CompendiumEntry> entries = compendiumService == null ? List.of() : compendiumService.getCompendium().getEntries();
+        if (entries.size() == chatLinkNamesFor) return chatLinkNamesCache;
+        List<String> names = new ArrayList<>();
+        for (com.vttcaseiro.model.Condition c : com.vttcaseiro.model.Condition.values()) {
+            names.add(c.englishName());
+            names.add(c.label());
+        }
+        for (CompendiumEntry e : entries) {
+            if (e.getType() == CompendiumEntryType.SPELL && e.getName() != null) names.add(e.getName());
+        }
+        chatLinkNamesCache = List.copyOf(names);
+        chatLinkNamesFor = entries.size();
+        return chatLinkNamesCache;
+    }
+
+    /** Clicou num nome no chat: condicao mostra a regra; magia abre o texto do compendio. */
+    private void openChatLink(String name) {
+        for (com.vttcaseiro.model.Condition c : com.vttcaseiro.model.Condition.values()) {
+            if (c.englishName().equalsIgnoreCase(name) || c.label().equalsIgnoreCase(name)) {
+                Alert a = new Alert(Alert.AlertType.INFORMATION);
+                a.initOwner(stage);
+                a.setTitle(c.title());
+                a.setHeaderText(c.title());
+                Label body = new Label(c.rules());
+                body.setWrapText(true);
+                body.setMaxWidth(420);
+                a.getDialogPane().setContent(body);
+                a.show();
+                return;
+            }
+        }
+        if (compendiumService == null) return;
+        compendiumService.getCompendium().getEntries().stream()
+                .filter(e -> e.getType() == CompendiumEntryType.SPELL && name.equalsIgnoreCase(e.getName()))
+                .findFirst().ifPresent(this::showCompendiumEntry);
+    }
+
     /** Texto de uma entrada do compendio, pra ler (magia, item, talento...). */
     private void showCompendiumEntry(com.vttcaseiro.compendium.CompendiumEntry e) {
         Stage w = new Stage();
@@ -7275,6 +7318,7 @@ public class Main extends Application {
 
         ListView<LogEntry> chatList = new ListView<>(logEntries);
         chatListView = chatList;
+        com.vttcaseiro.view.ChatListCell.setLinks(new com.vttcaseiro.view.ChatLinks(this::chatLinkNames, this::openChatLink));
         chatList.setCellFactory(lv -> new ChatListCell(new ChatListCell.ChatActions() {
             @Override
             public javafx.scene.image.Image chatImage(String assetId) {
