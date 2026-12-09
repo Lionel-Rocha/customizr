@@ -218,7 +218,7 @@ public class MesaSelectorView {
         right.setPadding(new Insets(26, 30, 22, 28));
         HBox.setHgrow(right, Priority.ALWAYS);
 
-        List<String> names = listMesaNames(baseFolder);
+        List<String> names = com.vttcaseiro.app.FavoriteMesas.order(baseFolder, listMesaNames(baseFolder));
         Label title = new Label("Suas mesas");
         title.getStyleClass().add("label-title");
         title.setStyle("-fx-font-size: 22px;");
@@ -502,6 +502,15 @@ public class MesaSelectorView {
         Label info = new Label(mesaSummary(mesa));
         info.getStyleClass().add("mesa-info");
         info.setMaxWidth(MESA_THUMB_W);
+        if (com.vttcaseiro.app.FavoriteMesas.isFavorite(baseFolder, name)) {
+            Label star = new Label("★");
+            star.getStyleClass().add("mesa-favorite");
+            star.setStyle("-fx-text-fill: #f2c94c; -fx-font-size: 18px; -fx-effect: dropshadow(gaussian, black, 4, 0.5, 0, 0);");
+            star.setTooltip(new javafx.scene.control.Tooltip("Fixada no topo (botão direito: soltar)"));
+            StackPane.setAlignment(star, Pos.TOP_LEFT);
+            StackPane.setMargin(star, new Insets(4, 0, 0, 8));
+            thumb.getChildren().add(star);
+        }
         VBox card = new VBox(6, thumb, n, info);
         card.hoverProperty().addListener((o, a, b) -> coverButton.setVisible(b));
         card.getStyleClass().add("mesa-card");
@@ -642,6 +651,7 @@ public class MesaSelectorView {
                     Path target = baseFolder.resolve(safe);
                     if (Files.exists(target)) throw new IOException("Já existe uma mesa chamada \"" + safe + "\".");
                     Files.move(baseFolder.resolve(name), target);
+                    com.vttcaseiro.app.FavoriteMesas.renamed(baseFolder, name, safe);
                     showMesaList(baseFolder);
                 } catch (IOException | RuntimeException ex) {
                     error("Não deu pra renomear", ex.getMessage());
@@ -684,6 +694,7 @@ public class MesaSelectorView {
             if (a.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).isEmpty()) return;
             try {
                 moveToTrash(baseFolder, name);
+                com.vttcaseiro.app.FavoriteMesas.removed(baseFolder, name);
                 showMesaList(baseFolder);
             } catch (IOException ex) {
                 error("Não deu pra apagar", ex.getMessage());
@@ -701,7 +712,13 @@ public class MesaSelectorView {
                 error("Não deu pra tirar a capa", ex.getMessage());
             }
         });
-        m.getItems().addAll(open, rename, cover, noCover, backup, folder, new javafx.scene.control.SeparatorMenuItem(), delete);
+        boolean fav = com.vttcaseiro.app.FavoriteMesas.isFavorite(baseFolder, name);
+        javafx.scene.control.MenuItem pin = new javafx.scene.control.MenuItem(fav ? "Soltar do topo" : "Fixar no topo ★");
+        pin.setOnAction(e -> {
+            com.vttcaseiro.app.FavoriteMesas.toggle(baseFolder, name);
+            showMesaList(baseFolder);
+        });
+        m.getItems().addAll(open, pin, rename, cover, noCover, backup, folder, new javafx.scene.control.SeparatorMenuItem(), delete);
         return m;
     }
 

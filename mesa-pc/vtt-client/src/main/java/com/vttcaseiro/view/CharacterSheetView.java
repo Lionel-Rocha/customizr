@@ -222,6 +222,8 @@ public class CharacterSheetView {
         var css = getClass().getResource("/style.css");
         if (css != null) scene.getStylesheets().add(css.toExternalForm());
         stage.setScene(scene);
+        com.vttcaseiro.app.WindowMemory.remember(stage, "ficha");
+        com.vttcaseiro.app.WindowMemory.cascade(stage, "ficha");
         // Fechar a janela grava o que estiver pendente na hora.
         stage.setOnHidden(e -> {
             flushSave();

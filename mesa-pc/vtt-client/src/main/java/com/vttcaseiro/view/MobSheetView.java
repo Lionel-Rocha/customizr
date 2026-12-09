@@ -122,6 +122,8 @@ public class MobSheetView {
         Scene scene = new Scene(scroll, 600, 760);
         scene.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
         stage.setScene(scene);
+        com.vttcaseiro.app.WindowMemory.remember(stage, "monstro");
+        com.vttcaseiro.app.WindowMemory.cascade(stage, "monstro");
         stage.show();
     }
 

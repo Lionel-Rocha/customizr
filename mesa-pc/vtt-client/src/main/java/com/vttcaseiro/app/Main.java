@@ -4207,6 +4207,14 @@ public class Main extends Application {
         stack.getChildren().add(perspectiveBar);
         StackPane.setAlignment(perspectiveBar, Pos.TOP_CENTER);
         StackPane.setMargin(perspectiveBar, new Insets(10, 0, 0, 0));
+        turnBanner.getStyleClass().addAll("camera-banner", "turn-banner");
+        turnBanner.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        turnBanner.setMouseTransparent(true);
+        turnBanner.setVisible(false);
+        turnBanner.setViewOrder(-15);
+        stack.getChildren().add(turnBanner);
+        StackPane.setAlignment(turnBanner, Pos.TOP_CENTER);
+        StackPane.setMargin(turnBanner, new Insets(96, 0, 0, 0));
         cameraBanner.getStyleClass().add("camera-banner");
         cameraBanner.setMouseTransparent(true);
         cameraBanner.setVisible(false);
@@ -4891,13 +4899,18 @@ public class Main extends Application {
         pinViewBtn.setOnAction(e -> showPinView(pinViewBtn));
         tip(pinViewBtn, "Tamanho dos pins e quais tipos aparecem (só na sua tela)");
         refreshPinViewButton();
-        VBox editGroup = new VBox(4, undoBtn, centerBtn, findBtn, pinViewBtn);
+        Button photoBtn = new Button("Salvar imagem do mapa", com.vttcaseiro.view.Icons.icon("image", 14));
+        photoBtn.getStyleClass().add("tool-button");
+        photoBtn.setOnAction(e -> saveMapImage());
+        tip(photoBtn, "Salva o pedaço do mapa que está na sua tela como imagem PNG, do jeito que você vê (pra mandar no grupo)");
+        VBox editGroup = new VBox(4, undoBtn, centerBtn, findBtn, pinViewBtn, photoBtn);
         editGroup.getStyleClass().addAll("tool-group", "tool-column");
         java.util.List<javafx.scene.control.Labeled> iconOnly = new java.util.ArrayList<>(List.of(catButtons));
         iconOnly.add(undoBtn);
         iconOnly.add(centerBtn);
         iconOnly.add(findBtn);
         iconOnly.add(pinViewBtn);
+        iconOnly.add(photoBtn);
         for (javafx.scene.control.Labeled l : iconOnly) {
             if (l.getTooltip() == null) l.setTooltip(new Tooltip(l.getText()));
             else if (!l.getTooltip().getText().startsWith(l.getText())) {
@@ -5503,7 +5516,7 @@ public class Main extends Application {
         moreChar.setTooltip(new Tooltip("Exportar, salvar agora, modelos de ficha"));
         importCharButton.setText("Importar ficha (PDF ou JSON)...");
         box.getChildren().addAll(sectionHeader("Fichas desta mesa", iconize(newCharButton), iconize(guidedButton), iconize(importCharButton),
-                iconize(moreChar)), characterFolders.bar(), characterListView);
+                iconize(moreChar)), characterFolders.bar(), characterFilterField, characterListView);
 
         // Tudo que e de preparar a campanha (importar, conteudo pronto, buscar no compendio) fica numa janela propria.
         VBox compendium = new VBox(8);
@@ -5614,7 +5627,7 @@ public class Main extends Application {
                 + "nasce com PV médio (ou rolado, em Configurações) e bônus de iniciativa; o PV fica escondido dos jogadores.");
         mobHint.getStyleClass().add("label-muted");
         mobHint.setWrapText(true);
-        box.getChildren().addAll(mobFolders.bar(), mobListView, mobHint, divider());
+        box.getChildren().addAll(mobFolders.bar(), mobFilterField, mobListView, mobHint, divider());
 
         compendium.getChildren().add(sectionLabel("Buscar e anexar na ficha aberta"));
         TextField compendiumSearchField = new TextField();
@@ -6883,6 +6896,11 @@ public class Main extends Application {
             winAlerts.setSelected(AppSettings.getBool(DesktopAlert.PREF, true));
             winAlerts.setOnAction(e -> AppSettings.setBool(DesktopAlert.PREF, winAlerts.isSelected()));
             settings.getChildren().add(winAlerts);
+            CheckBox turnHere = new CheckBox("Aviso da sua vez com o programa aberto (som curto e faixa no mapa)");
+            turnHere.setWrapText(true);
+            turnHere.setSelected(AppSettings.getBool(TURN_ALERT_PREF, true));
+            turnHere.setOnAction(e -> AppSettings.setBool(TURN_ALERT_PREF, turnHere.isSelected()));
+            settings.getChildren().add(turnHere);
             Button keysButton = new Button("Atalhos do teclado...", com.vttcaseiro.view.Icons.icon("tune", 14));
             keysButton.setOnAction(e -> showKeybindings());
             settings.getChildren().addAll(sectionLabel("Teclado"), keysButton);
@@ -10883,14 +10901,42 @@ public class Main extends Application {
         }
     }
 
+    private final TextField characterFilterField = listFilterField("Filtrar fichas", this::refreshCharacterList);
+    private final TextField mobFilterField = listFilterField("Filtrar monstros e NPCs", this::refreshMobList);
+
+    /** Caixinha que filtra uma lista enquanto digita (pelo nome de verdade, sem ligar pra acento). */
+    private static TextField listFilterField(String prompt, Runnable refresh) {
+        TextField f = new TextField();
+        f.setPromptText(prompt);
+        f.getStyleClass().add("list-filter");
+        f.textProperty().addListener((o, a, b) -> refresh.run());
+        f.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE && !f.getText().isEmpty()) {
+                f.clear();
+                e.consume();
+            }
+        });
+        return f;
+    }
+
+    private List<String> filtered(List<String> files, TextField field, java.util.function.Function<String, String> label) {
+        String q = field.getText();
+        if (q == null || q.isBlank()) return files;
+        List<String> out = new ArrayList<>();
+        for (String file : files) {
+            if (SettingsSearch.matches(file + " " + label.apply(file), q)) out.add(file);
+        }
+        return out;
+    }
+
     void refreshCharacterList() {
         searchNames.keySet().removeIf(k -> k.startsWith("F:")); // renomeou/salvou: le os nomes de novo
-        characterListView.getItems().setAll(characterFolders.filter(characterService.list()));
+        characterListView.getItems().setAll(filtered(characterFolders.filter(characterService.list()), characterFilterField, this::sheetLabel));
     }
 
     void refreshMobList() {
         searchNames.keySet().removeIf(k -> k.startsWith("M:"));
-        mobListView.getItems().setAll(mobFolders.filter(mobService.list()));
+        mobListView.getItems().setAll(filtered(mobFolders.filter(mobService.list()), mobFilterField, this::mobLabel));
     }
 
     void onOpenMobFromMesa(String name) {
@@ -13309,6 +13355,36 @@ public class Main extends Application {
         e.consume();
     }
 
+    /** Foto do mapa como esta na tela (zoom, neblina, tokens), gravada num PNG que a pessoa escolhe. */
+    void saveMapImage() {
+        if (mapView == null || mapView.getWidth() < 2 || mapView.getHeight() < 2) return;
+        javafx.scene.SnapshotParameters params = new javafx.scene.SnapshotParameters();
+        javafx.scene.image.WritableImage shot = mapView.snapshot(params, null);
+        byte[] png = com.vttcaseiro.view.ImageFiles.toPng(shot);
+        if (png == null) {
+            showError("Não deu pra tirar a imagem do mapa (a janela está grande demais?).");
+            return;
+        }
+        javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
+        fc.setTitle("Salvar imagem do mapa");
+        String scene = sceneService.getScene() == null || sceneService.getScene().getName() == null ? "mapa"
+                : sceneService.getScene().getName();
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm"));
+        fc.setInitialFileName(com.vttcaseiro.library.MesaBackup.safeName(scene + " " + stamp) + ".png");
+        java.nio.file.Path pictures = java.nio.file.Path.of(System.getProperty("user.home"), "Pictures");
+        if (java.nio.file.Files.isDirectory(pictures)) fc.setInitialDirectory(pictures.toFile());
+        fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("Imagem PNG", "*.png"));
+        File f = fc.showSaveDialog(stage);
+        if (f == null) return;
+        if (!f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".png")) f = new File(f.getPath() + ".png");
+        try {
+            java.nio.file.Files.write(f.toPath(), png);
+            logEntries.add(LogEntry.system("Imagem do mapa salva em " + f.getPath()));
+        } catch (IOException ex) {
+            showError("Não foi possível salvar a imagem: " + ex.getMessage());
+        }
+    }
+
     private String lastMyTokenId;
 
     /** Leva a tela ate o meu token; de novo, ate o proximo (quem tem varios: familiar, montaria...). */
@@ -13652,6 +13728,27 @@ public class Main extends Application {
         if (desktopAlert != null) desktopAlert.notify(title, text);
     }
 
+    static final String TURN_ALERT_PREF = "aviso.vezAberto";
+    private final Label turnBanner = new Label();
+    private javafx.animation.PauseTransition turnBannerHide;
+
+    /** Faixa "Sua vez" no alto do mapa + um som curto, com o programa aberto (a opcao desliga). */
+    void showMyTurnHere(String tokenName) {
+        if (!AppSettings.getBool(TURN_ALERT_PREF, true)) return;
+        try {
+            java.awt.Toolkit.getDefaultToolkit().beep();
+        } catch (RuntimeException | Error ex) {
+            // sem som, tudo bem
+        }
+        turnBanner.setText("⚔  Sua vez: " + tokenName);
+        turnBanner.setVisible(true);
+        if (turnBannerHide == null) {
+            turnBannerHide = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(5));
+            turnBannerHide.setOnFinished(e -> turnBanner.setVisible(false));
+        }
+        turnBannerHide.playFromStart();
+    }
+
     /** Chamado quando a iniciativa muda: avisa quando chega a vez de um token meu. */
     void checkMyTurnAlert() {
         if (desktopAlert == null || !networkService.isConnected()) return;
@@ -13660,9 +13757,13 @@ public class Main extends Application {
         String key = t.map(tok -> tok.getId() + "#" + enc.getRound()).orElse(null);
         if (java.util.Objects.equals(key, lastTurnAlert)) return;
         lastTurnAlert = key;
-        String me = networkService.getPlayerId();
-        t.filter(tok -> me != null && me.equals(tok.getOwnerId()))
-                .ifPresent(tok -> desktopAlert.notify("Sua vez!", "É a vez de " + tok.getName() + " no combate."));
+        if (networkService.isGm() || networkService.isSpectator()) return; // o mestre ja controla a fila
+        t.filter(tok -> !com.vttcaseiro.service.MyTokens.mine(List.of(tok), table::canControl, tok.getFloor()).isEmpty())
+                .ifPresent(tok -> {
+                    String name = tok.getName() == null ? "" : tok.getName();
+                    desktopAlert.notify("Sua vez!", "É a vez de " + name + " no combate.");
+                    showMyTurnHere(name);
+                });
     }
 
     /** Junta o relatorio de erro e copia (pra colar no WhatsApp). */

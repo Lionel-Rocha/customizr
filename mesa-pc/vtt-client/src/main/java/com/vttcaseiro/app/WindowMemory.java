@@ -64,6 +64,19 @@ public final class WindowMemory {
         return new Bounds(x, y, w, h, saved.maximized());
     }
 
+    /** Janelas do mesmo tipo abertas agora (pra segunda nao abrir exatamente em cima da primeira). */
+    private static final java.util.Map<String, Integer> OPEN = new java.util.HashMap<>();
+
+    /** Desce/anda um pouco cada janela do mesmo tipo que ja esta aberta; conta ate ela fechar. */
+    public static void cascade(Stage stage, String key) {
+        int n = OPEN.merge(key, 1, Integer::sum) - 1;
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, e -> OPEN.merge(key, -1, (a, b) -> Math.max(0, a + b)));
+        if (n <= 0 || Double.isNaN(stage.getX()) || Double.isNaN(stage.getY())) return;
+        double step = 28 * Math.min(n, 8);
+        stage.setX(stage.getX() + step);
+        stage.setY(stage.getY() + step);
+    }
+
     /**
      * Aplica o que foi guardado em {@code key} (antes do {@code show()}) e passa a guardar quando a janela fecha.
      * Chamar uma vez por janela.
