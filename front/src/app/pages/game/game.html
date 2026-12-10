@@ -334,6 +334,11 @@
                 @if (t.hpMax) { <span class="label-muted">/ {{ t.hpMax }}</span> }
                 <button class="chip" (click)="saveTokenHp()">Salvar</button></div>
             }
+            <div class="conds">
+              @for (c of conditionList; track c.key) {
+                <button class="chip cond" [class.on]="tokenHas(t, c.key)" [style.--cond]="c.color" (click)="toggleTokenCondition(c.key)">{{ c.name }}</button>
+              }
+            </div>
             <div class="row">Visão <input type="number" class="num-input" [(ngModel)]="tokenForm.visionFt" name="tVis" placeholder="∞"> pés
               · no escuro <input type="number" class="num-input" [(ngModel)]="tokenForm.darkvisionFt" name="tDv"></div>
             <div class="row">Luz plena <input type="number" class="num-input" [(ngModel)]="tokenForm.brightFt" name="tBr">

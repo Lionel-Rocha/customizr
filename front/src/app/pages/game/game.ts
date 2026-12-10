@@ -9,6 +9,7 @@ import { Icon } from '../../shared/icon';
 import { ThemePicker } from '../../shared/theme-picker';
 import { SheetWindow } from './sheet/sheet';
 import { areaCoversToken } from '../../core/vision';
+import { CONDITIONS_PT } from '../../core/rules-pt';
 import { AreaOptions, MapBoard, MapTool } from './map/map-board';
 
 interface Section { key: string; label: string; icon: string; }
@@ -84,6 +85,7 @@ export class GamePage implements OnInit, OnDestroy {
   protected readonly selectedTokenId = signal<string | null>(null);
   protected readonly selectedToken = computed(() => this.scene()?.tokens.find(t => t.id === this.selectedTokenId()) ?? null);
   protected tokenForm = { hp: null as number | null, visionFt: null as number | null, brightFt: 0, dimFt: 0, darkvisionFt: 0, layer: 'BATTLE' };
+  protected readonly conditionList = CONDITIONS_PT;
   protected readonly layers = [['BATTLE', 'Batalha'], ['SCENERY', 'Cenário'], ['OVERHEAD', 'Por cima'], ['GM', 'Só o mestre']];
   // criar cena e token (mestre)
   protected sceneForm = { name: '', gridType: 'SQUARE', gridSizePx: 70, feetPerCell: 5 };
@@ -400,6 +402,14 @@ export class GamePage implements OnInit, OnDestroy {
   async toggleTokenHidden(): Promise<void> {
     const t = this.selectedToken();
     if (t) await this.run(() => this.api.updateToken(t.id, { hidden: !t.hidden }));
+  }
+  protected tokenHas(t: Token, key: string): boolean { return t.conditions?.includes(key) ?? false; }
+  async toggleTokenCondition(key: string): Promise<void> {
+    const t = this.selectedToken();
+    if (!t) return;
+    const now = t.conditions ?? [];
+    const next = now.includes(key) ? now.filter(c => c !== key) : [...now, key];
+    await this.run(() => this.api.tokenConditions(t.id, next));
   }
   async deleteToken(): Promise<void> {
     const t = this.selectedToken();

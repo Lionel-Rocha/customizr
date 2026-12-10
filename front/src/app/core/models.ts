@@ -45,6 +45,9 @@ export interface Initiative { round: number; turnIndex: number; currentEntryId?:
 
 // ---------------- Ficha (CharacterSheetResponse do servidor) ----------------
 export type Ability = 'STRENGTH' | 'DEXTERITY' | 'CONSTITUTION' | 'INTELLIGENCE' | 'WISDOM' | 'CHARISMA';
+/** Resultado do descanso (dados de vida rolados, cura e o que voltou). */
+export interface RestResult { type: 'SHORT' | 'LONG'; hitDiceRolls: string[]; healed: number; recovered: string[]; sheet: CharacterSheet; }
+
 export type RollMode = 'NORMAL' | 'ADVANTAGE' | 'DISADVANTAGE';
 
 export interface CharacterSummary { characterId: string; name: string; status: string; campaignId: string; ownerId: string; }

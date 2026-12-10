@@ -58,6 +58,10 @@
 .res { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--c-surface-3); }
 .res span:last-child { margin-left: auto; }
 p { margin: 4px 0; }
+.conds { display: flex; flex-wrap: wrap; gap: 4px; }
+.cond { font-size: 12px; opacity: .55; }
+.cond.on { opacity: 1; background: var(--cond); border-color: var(--cond); color: #fff; font-weight: bold; }
+.use { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 900px) {
   .sheet-window { inset: 0; border-radius: 0; }
   .sheet-head { grid-template-columns: auto 1fr auto; }

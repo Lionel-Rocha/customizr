@@ -30,6 +30,7 @@
     <nav class="tabs">
       <button [class.on]="tab() === 'principal'" (click)="tab.set('principal')">Principal</button>
       <button [class.on]="tab() === 'tracos'" (click)="tab.set('tracos')">Traços e magias</button>
+      <button [class.on]="tab() === 'mochila'" (click)="openBag()">Mochila</button>
       <button [class.on]="tab() === 'personagem'" (click)="tab.set('personagem')">Personagem</button>
     </nav>
     @if (error()) { <div class="erro pad">{{ error() }}</div> }
@@ -96,6 +97,21 @@
                 </div>
               </section>
               <section class="panel-card">
+                <h3 class="label-section">CONDIÇÕES</h3>
+                <div class="conds">
+                  @for (c of conditionList; track c.key) {
+                    <button class="chip cond" [class.on]="hasCondition(c.key)" [style.--cond]="c.color"
+                            (click)="toggleCondition(c.key)" [title]="hasCondition(c.key) ? 'Tirar ' + c.name : 'Pôr ' + c.name">{{ c.name }}</button>
+                  }
+                </div>
+                <label class="inline">Exaustão
+                  <select [value]="s.details.exhaustion" (change)="setExhaustion($any($event.target).value)">
+                    @for (n of exhaustionLevels; track n) { <option [value]="n" [selected]="n === s.details.exhaustion">{{ n }}</option> }
+                  </select>
+                  @if (s.details.exhaustion) { <span class="label-muted">regra 2024: −{{ s.details.exhaustion * 2 }} nos testes de d20</span> }
+                </label>
+              </section>
+              <section class="panel-card">
                 <h3 class="label-section">CLASSE DE ARMADURA</h3>
                 <label class="inline">CA <input type="number" min="0" [value]="s.combat.armorClass ?? ''" (change)="setCombat('armorClass', $any($event.target).value)"></label>
               </section>
@@ -111,6 +127,23 @@
                 <div>{{ s.details.hitDiceRemaining }} de {{ s.details.hitDiceTotal }} restando</div>
               </section>
               <section class="panel-card">
+                <h3 class="label-section">DESCANSO</h3>
+                <div class="row">
+                  <label class="inline">Gastar <input type="number" min="0" [max]="s.details.hitDiceRemaining" [(ngModel)]="hitDiceToSpend" class="qtd"> dados de vida</label>
+                </div>
+                <div class="row">
+                  <button class="button" (click)="rest('SHORT')">Descanso curto</button>
+                  <button class="button" (click)="rest('LONG')">Descanso longo</button>
+                </div>
+                @if (lastRest(); as r) {
+                  <p class="label-muted hint">
+                    {{ r.type === 'LONG' ? 'Descanso longo feito.' : 'Descanso curto feito.' }}
+                    @if (r.hitDiceRolls.length) { Dados: {{ r.hitDiceRolls.join(', ') }} · curou {{ r.healed }}. }
+                    @if (r.recovered.length) { Voltou: {{ r.recovered.join(', ') }}. }
+                  </p>
+                }
+              </section>
+              <section class="panel-card">
                 <h3 class="label-section">TESTE CONTRA A MORTE</h3>
                 <div class="death"><span>Sucessos</span>@for (on of dots(s.details.deathSaveSuccesses); track $index) { <i class="dot ok" [class.on]="on"></i> }</div>
                 <div class="death"><span>Falhas</span>@for (on of dots(s.details.deathSaveFailures); track $index) { <i class="dot bad" [class.on]="on"></i> }</div>
@@ -124,22 +157,48 @@
             <section class="panel-card">
               <h3 class="label-section">RECURSOS E USOS</h3>
               @for (r of s.details.resources; track r.id) {
-                <div class="res"><b>{{ r.name }}</b> <span>{{ r.remaining }} / {{ r.max }} {{ r.unit || '' }}</span>
-                  <span class="label-muted">{{ recharge(r.recharge) }}</span></div>
+                <div class="res"><b>{{ r.name }}</b> <span class="label-muted">{{ recharge(r.recharge) }}</span>
+                  <span class="use">
+                    <button class="chip" (click)="useResource(r, -1)" [disabled]="r.spent <= 0" title="Devolver um uso">+</button>
+                    {{ r.remaining }} / {{ r.max }} {{ r.unit || '' }}
+                    <button class="chip" (click)="useResource(r, 1)" [disabled]="r.remaining <= 0" title="Gastar um uso">−</button>
+                  </span></div>
               } @empty { <p class="label-muted">Nenhum recurso.</p> }
             </section>
             <section class="panel-card">
               <h3 class="label-section">ESPAÇOS DE MAGIA</h3>
               @for (sl of s.details.spellSlots; track sl.pool + sl.level) {
-                <div class="res"><b>Nível {{ sl.level }}</b> <span>{{ sl.total - sl.spent }} / {{ sl.total }}</span>
-                  <span class="label-muted">{{ sl.className }}</span></div>
+                <div class="res"><b>Nível {{ sl.level }}</b> <span class="label-muted">{{ sl.className }}</span>
+                  <span class="use">{{ sl.total - sl.spent }} / {{ sl.total }}
+                    <button class="chip" (click)="spendSlot(sl)" [disabled]="sl.total - sl.spent <= 0" title="Gastar um espaço deste nível">Gastar</button>
+                  </span></div>
               } @empty { <p class="label-muted">Sem espaços de magia.</p> }
+              @if (s.details.spellSlots.length) { <p class="label-muted hint">Os espaços voltam no descanso longo (aba Principal).</p> }
             </section>
             <section class="panel-card">
               <h3 class="label-section">TALENTOS</h3>
               @for (f of s.details.feats; track f.id) { <div class="res"><b>{{ f.name }}</b> <span class="label-muted">nível {{ f.characterLevel }}</span></div> }
               @empty { <p class="label-muted">Nenhum talento.</p> }
             </section>
+          </div>
+        }
+        @case ('mochila') {
+          <div class="cols">
+            @if (bag(); as b) {
+              <section class="panel-card">
+                <h3 class="label-section">DINHEIRO</h3>
+                @for (c of coins(b); track c[0]) { <div class="res"><b>{{ c[0] }}</b> <span>{{ c[1] }}</span></div> }
+                @empty { <p>{{ b.moneyGp ? b.moneyGp + ' po' : 'Sem dinheiro.' }}</p> }
+              </section>
+              <section class="panel-card">
+                <h3 class="label-section">ITENS</h3>
+                @for (e of b.entries; track e.itemId) {
+                  <div class="res"><b>{{ e.name }}</b> <span class="label-muted">{{ e.rarity || '' }}</span> <span>× {{ e.quantity }}</span></div>
+                } @empty { <p class="label-muted">Mochila vazia.</p> }
+              </section>
+            } @else if (bagLoaded()) {
+              <p class="label-muted">Este personagem ainda não tem mochila.</p>
+            } @else { <p class="label-muted">Abrindo a mochila...</p> }
           </div>
         }
         @case ('personagem') {

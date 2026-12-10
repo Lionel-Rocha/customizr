@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
-import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, Pin, RollMode, Scene, Token, TemplateResolve, Wall } from './models';
+import { Campaign, CharacterSheet, CharacterSummary, ChatMessage, Initiative, Inventory, Invite, JournalEntry, Party, Pin, RestResult, RollMode, Scene, Token, TemplateResolve, Wall } from './models';
 
 /** Chamadas ao servidor usadas pelo site (mesmas rotas que a tela /mesa usa). */
 @Injectable({ providedIn: 'root' })
@@ -95,6 +95,22 @@ export class Api {
   attributes(id: string, a: NonNullable<CharacterSheet['attributes']>) {
     return firstValueFrom(this.http.put<CharacterSheet>('/character/' + id + '/attributes', a));
   }
+  /** Condicoes da ficha (lista inteira) e exaustao (0 a 6; null = nao muda). */
+  conditions(id: string, conditions: string[], exhaustion: number | null = null) {
+    return firstValueFrom(this.http.put<CharacterSheet>('/character/' + id + '/conditions', { conditions, exhaustion }));
+  }
+  spendSlot(id: string, pool: string, level: number) {
+    return firstValueFrom(this.http.post<CharacterSheet>('/character/' + id + '/spell-slots/spend', { pool, level }));
+  }
+  rest(id: string, type: 'SHORT' | 'LONG', hitDice = 0) {
+    return firstValueFrom(this.http.post<RestResult>('/character/' + id + '/rest', { type, hitDice }));
+  }
+  spendResource(id: string, resource: string, amount = 1) {
+    return firstValueFrom(this.http.post<CharacterSheet>('/character/' + id + '/resources/spend', { resource, amount }));
+  }
+  recoverResource(id: string, resource: string, amount: number | null = 1) {
+    return firstValueFrom(this.http.post<CharacterSheet>('/character/' + id + '/resources/recover', { resource, amount }));
+  }
   inspiration(id: string, value: boolean) {
     return firstValueFrom(this.http.put<CharacterSheet>('/character/' + id + '/inspiration', { heroicInspiration: value }));
   }
@@ -139,6 +155,9 @@ export class Api {
   }
   updateToken(tokenId: string, body: Partial<{ name: string; hidden: boolean; hpCurrent: number; hpMax: number; rotation: number; imageUrl: string; sizeCells: number }>) {
     return firstValueFrom(this.http.put<Token>('/live/tokens/' + tokenId, body));
+  }
+  tokenConditions(tokenId: string, conditions: string[]) {
+    return firstValueFrom(this.http.put<Token>('/live/tokens/' + tokenId + '/conditions', { conditions }));
   }
   deleteToken(tokenId: string) { return firstValueFrom(this.http.delete('/live/tokens/' + tokenId)); }
   monsters(campaignId: string, name: string) {

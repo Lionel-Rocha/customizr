@@ -26,5 +26,16 @@ export const DAMAGE_PT: Record<string, string> = {
 
 export const RECHARGE_PT: Record<string, string> = { SHORT_REST: 'descanso curto', LONG_REST: 'descanso longo', DAWN: 'amanhecer' };
 
+/** Condicoes (mesmos nomes e cores do programa de PC). */
+export const CONDITIONS_PT: { key: string; name: string; color: string }[] = [
+  { key: 'BLINDED', name: 'Cego', color: '#5B6B7A' }, { key: 'CHARMED', name: 'Enfeitiçado', color: '#C77DD4' },
+  { key: 'DEAFENED', name: 'Surdo', color: '#8C8C8C' }, { key: 'FRIGHTENED', name: 'Assustado', color: '#6E4FA8' },
+  { key: 'GRAPPLED', name: 'Agarrado', color: '#B5651D' }, { key: 'INCAPACITATED', name: 'Incapacitado', color: '#9A4F4F' },
+  { key: 'INVISIBLE', name: 'Invisível', color: '#4F8FA8' }, { key: 'PARALYZED', name: 'Paralisado', color: '#D9544C' },
+  { key: 'PETRIFIED', name: 'Petrificado', color: '#707070' }, { key: 'POISONED', name: 'Envenenado', color: '#4E9A4E' },
+  { key: 'PRONE', name: 'Caído', color: '#C9802A' }, { key: 'RESTRAINED', name: 'Restringido', color: '#A85C32' },
+  { key: 'STUNNED', name: 'Atordoado', color: '#E0963C' }, { key: 'UNCONSCIOUS', name: 'Inconsciente', color: '#2E2E2E' },
+];
+
 export function modifier(score: number): number { return Math.floor((score - 10) / 2); }
 export function signed(n: number): string { return n >= 0 ? '+' + n : String(n); }

@@ -66,3 +66,7 @@ a.nav-rail-button { text-decoration: none; }
 .float-card .grow { flex: 1; }
 .num-input { width: 64px; }
 .num-input.wide { width: 110px; flex: 1; }
+
+.conds { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+.cond { font-size: 11px; padding: 1px 6px; opacity: .55; }
+.cond.on { opacity: 1; background: var(--cond); border-color: var(--cond); color: #fff; font-weight: bold; }
