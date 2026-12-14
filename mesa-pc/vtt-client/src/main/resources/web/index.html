@@ -106,8 +106,6 @@
   #map { position: absolute; inset: 0; width: 100%; height: 100%; }
   #maptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap;
     background: #211915EE; border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
-  #camBanner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #3a2510ee; color: var(--gold2);
-    border: 1px solid var(--gold); border-radius: 999px; padding: 4px 14px; font-weight: bold; pointer-events: none; z-index: 5; }
   #reconnectBanner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #4a1414ee; color: #ffd9d4;
     border: 1px solid #D9544C; border-radius: 10px; padding: 10px 18px; font-weight: bold; z-index: 7; pointer-events: none; }
   #actionBar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap;
@@ -199,6 +197,41 @@
   .die small { position: absolute; bottom: 4px; font-size: 9px; color: var(--muted); }
   @keyframes dieDrop { from { transform: translateY(-70px); } to { transform: translateY(0); } }
   @keyframes dieSpin { from { transform: rotate(0); } to { transform: rotate(540deg); } }
+  /* ---- ficha completa ---- */
+  .sheet-top { margin-bottom: 8px; }
+  .sheet-tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; position: sticky; top: -10px; background: var(--bg); padding: 6px 0; z-index: 2; }
+  .sheet-tabs button { flex: 1; white-space: nowrap; padding: 7px 8px; }
+  .sheet-head { display: flex; gap: 10px; align-items: flex-start; }
+  .sheet-head .portrait { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--gold); flex: none; }
+  .sheet-id { flex: 1; min-width: 0; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin: 6px 0; }
+  .fields.one { grid-template-columns: 1fr; }
+  .fields.three { grid-template-columns: repeat(3, 1fr); }
+  .fields.five { grid-template-columns: repeat(5, 1fr); }
+  .field { display: block; min-width: 0; margin-bottom: 4px; }
+  .field > span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+  #panel-sheet input, #panel-sheet textarea, .sheet-dialog input:not([type=checkbox]), .sheet-dialog textarea, .sheet-dialog select { padding: 5px 7px; min-width: 0; }
+  textarea { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; resize: vertical; width: 100%; }
+  button.mini { padding: 1px 7px; min-width: 26px; flex: none; }
+  .line { padding: 2px 0; flex-wrap: nowrap; }
+  .ability-name, button.roll { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 6px; text-align: left; }
+  button.roll { padding: 3px 8px; background: transparent; border-color: transparent; }
+  button.roll:hover, button.detail-head:hover { border-color: var(--gold); }
+  .detail { padding: 4px 0; border-top: 1px solid var(--border); }
+  button.detail-head { flex: 1; min-width: 110px; text-align: left; background: transparent; border-color: transparent; padding: 3px 4px; }
+  .detail-text { white-space: pre-wrap; color: #DCCBB0; padding: 6px 4px 8px 14px; overflow-wrap: anywhere; }
+  .level { color: var(--gold); font-weight: 700; margin-top: 8px; }
+  .bigsheet #panel-sheet { position: fixed; inset: 0; z-index: 20; padding: 14px clamp(10px, 3vw, 40px); }
+  .bigsheet #panel-sheet .sheet-tabs { top: -14px; }
+  .bigsheet #toast { position: fixed; z-index: 30; font-size: 16px; }
+  .bigsheet .sheet-cols { columns: 340px; column-gap: 12px; }
+  .bigsheet .sheet-cols > .card { break-inside: avoid; }
+  .bigsheet .sheet-tabs button { flex: none; padding: 8px 18px; }
+  .sheet-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--gold); border-radius: 12px; width: min(480px, 94vw); max-height: 90vh; overflow: auto; }
+  .sheet-dialog::backdrop { background: #000a; }
+  .sheet-dialog h3 { margin: 0 0 10px; color: var(--gold2); }
+  .sheet-dialog .field > :last-child { width: 100%; }
+  .sheet-dialog .check { display: block; margin: 6px 0; }
   /* dados jogados rolando pelo mapa (a posicao vai em left/top; o giro, no desenho) */
   #diceTable { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   #diceTable .die { position: absolute; left: 0; top: 0; animation: none; }
@@ -266,7 +299,6 @@
     <div id="mapwrap">
       <canvas id="map"></canvas>
       <div id="pinCard" class="hidden"></div>
-      <div id="camBanner" class="hidden">O mestre está guiando a câmera</div>
       <div id="reconnectBanner" class="hidden"></div>
       <div id="floorBar" hidden></div>
       <div id="mapProgress" hidden></div>
@@ -289,7 +321,7 @@
         <button id="btnText" title="Toque pra escrever">Texto</button>
         <button id="btnErase" title="Toque num desenho seu pra apagar">Borracha</button>
         <input type="color" id="drawColor" value="#e2483f" title="Cor" style="width:34px;padding:2px">
-        <span class="muted" style="align-self:center;font-size:12px">arraste seu token; roda/pinça = zoom</span>
+        <span class="muted" style="align-self:center;font-size:12px">arraste seu token; roda/pinça = zoom; WASD anda no mapa; setas andam com o token escolhido</span>
       </div>
       <div id="toast"></div>
       <div id="dice3d"></div>
@@ -574,6 +606,16 @@ const S = {
   targets: new Set(), targetMode: false, gm: false, wantGm: false, master: '', tool: null, drawPts: null, selectedToken: null
 };
 try {
+  // link "Abrir no navegador como eu" do programa: a identidade vem depois do # (essa parte do endereco nao vai pela rede)
+  const me = new URLSearchParams(location.hash.slice(1)), meId = me.get('eu'), meKey = me.get('chave');
+  if (meId || meKey) {
+    history.replaceState(null, '', location.pathname + location.search); // some do endereco antes de qualquer outra coisa
+    if (meId && meKey && meId.length <= 100 && /^[0-9a-f]{32,128}$/i.test(meKey)
+        && (localStorage.getItem('vtt.playerId') === meId
+          || confirm('Entrar no site como a mesma pessoa do seu programa? As suas fichas e tokens de lá aparecem aqui. Só aceite se foi você quem abriu este link.'))) {
+      localStorage.setItem('vtt.playerId', meId); localStorage.setItem('vtt.playerKey', meKey);
+    }
+  }
   S.me.id = localStorage.getItem('vtt.playerId');
   if (!S.me.id) { S.me.id = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('vtt.playerId', S.me.id); }
   // chave secreta deste navegador: prova que o id e mesmo seu (o id aparece pros outros; a chave nao)
@@ -653,13 +695,13 @@ function handle(m) {
       if (!S.joined) { S.joined = true; $('login').classList.add('hidden'); $('app').classList.remove('hidden'); setStatus('na mesa como ' + S.me.name + (S.spectator ? ' (espectador)' : ''), 'ok'); resize();
         if (S.spectator) addLog({ kind: 'system', text: 'Você está assistindo: vê o que os jogadores veem e conversa no chat, sem mexer na mesa.' }); }
       if (S.retry) { S.retry = 0; $('reconnectBanner').classList.add('hidden'); setStatus('na mesa como ' + S.me.name + (S.gm ? ' (mestre)' : ''), 'ok'); addLog({ kind: 'system', text: 'Reconectado! A mesa voltou.' }); }
-      S.scene = m.scene; if (!S.camLock && !m.keepView) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
+      S.scene = m.scene; if (!m.keepView) S.view.init = false; closePinCard(); S.selectedToken = null; renderActionBar(); $('sceneName').textContent = S.scene.name || 'mesa'; S.encounter = S.scene.encounter;
       renderEncounter(); markDirty(); break;
     case 'move_token': { const t = token(m.tokenId); if (t) { startSlide(t, m.x, m.y); t.x = m.x; t.y = m.y; markDirty(); } break; }
     case 'add_token': case 'update_token': upsertToken(m.token); renderEncounter(); if (m.token && m.token.id === S.selectedToken) renderActionBar(); break;
     case 'remove_token': if (S.scene) { S.scene.tokens = S.scene.tokens.filter(t => t.id !== m.tokenId); renderReactions(); markDirty(); } break;
     case 'audio': playAudio(m.audio); break;
-    case 'roll_result': animateDice(m.detail); addLog({ kind: 'roll', who: m.player, text: (m.label ? m.label + ': ' : '') + m.detail, total: m.total, nat: m.naturalD20, hidden: m.hidden }); break;
+    case 'roll_result': animateDice(m.detail); if (big() && m.player === S.me.name) toast((m.label ? m.label + ': ' : '') + m.detail + ' = ' + m.total); addLog({ kind: 'roll', who: m.player, text: (m.label ? m.label + ': ' : '') + m.detail, total: m.total, nat: m.naturalD20, hidden: m.hidden }); break;
     case 'chat':
       if (!S.joined && /Senha da mesa incorreta|desatualizado|Muitas tentativas/.test(m.text || '')) { $('loginError').textContent = m.text; break; }
       {
@@ -693,6 +735,16 @@ function handle(m) {
     case 'character_sync':
       if (m.character && m.character.id) { m.character.__derived = m.derived; S.sheets[m.character.id] = m.character; renderSheet(); renderActionBar(); renderShops(); markDirty(); }
       break;
+    case 'character_remove': {
+      const gone = S.sheets[m.text];
+      if (!gone) break;
+      delete S.sheets[m.text];
+      if (m.sheetDeleted) {
+        if (gone.ownerPlayerId === S.me.id) deletedSheets(l => l.filter(x => x.id !== m.text).concat([{ id: m.text, name: gone.name }]));
+        if (m.player) addLog({ kind: 'system', text: m.player + ' apagou a ficha ' + gone.name + ' da mesa.' });
+      }
+      renderSheet(true); renderActionBar(); renderShops(); markDirty(); break;
+    }
     case 'encounter_sync': S.encounter = m.encounter; if (S.scene) S.scene.encounter = m.encounter; renderEncounter(); markDirty(); break;
     case 'fog_sync':
       if (S.scene) {
@@ -716,9 +768,7 @@ function handle(m) {
       S.pings.push({ x: m.x, y: m.y, who: m.player, t0: performance.now() });
       if (m.pull) { slideTo(m.x, m.y, null); toast((m.player || 'O mestre') + ' chamou sua atenção'); }
       markDirty(); break;
-    case 'camera_lock':
-      S.camLock = !!m.locked; $('camBanner').classList.toggle('hidden', !S.camLock);
-      if (S.camLock && m.x != null) slideTo(m.x, m.y, m.zoom); break;
+    case 'camera_lock': break; // mesas antigas travavam a vista; agora cada um mexe so na sua
     case 'zones_sync': if (S.scene) { S.scene.zones = m.zones || []; markDirty(); } break;
     case 'poll': renderPoll(m); break;
     case 'story': renderStory(m.story || null); break;
@@ -1621,7 +1671,7 @@ function render(now) {
 }
 requestAnimationFrame(render);
 
-/** Leva a vista ate (x, y) do mapa, deslizando (zoom opcional, ex.: o do mestre com a camera guiada). */
+/** Leva a vista ate (x, y) do mapa, deslizando (zoom opcional). */
 function slideTo(x, y, zoom) {
   const r = $('mapwrap').getBoundingClientRect();
   const z1 = zoom ? Math.max(0.2, Math.min(4, zoom)) : S.view.zoom;
@@ -1962,7 +2012,6 @@ canvas.addEventListener('pointerdown', ev => {
   S.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (S.pointers.size === 2) { // pinca
     S.drag = null; S.pan = null;
-    if (S.camLock) return; // o mestre esta guiando a camera
     const [a, b] = [...S.pointers.values()];
     S.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: S.view.zoom, tx: S.view.tx, ty: S.view.ty, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
     return;
@@ -2002,7 +2051,7 @@ canvas.addEventListener('pointerdown', ev => {
     return;
   }
   if (S.selectedToken && !S.gm) { S.selectedToken = null; renderActionBar(); markDirty(); } // tocou no vazio: some a barra
-  if (!S.camLock) S.pan = { x: ev.clientX, y: ev.clientY, tx: S.view.tx, ty: S.view.ty };
+  S.pan = { x: ev.clientX, y: ev.clientY, tx: S.view.tx, ty: S.view.ty };
 });
 // mouse pros outros verem (no maximo ~12 por segundo; tela de toque nao manda)
 let lastCursorSent = 0;
@@ -2030,6 +2079,13 @@ canvas.addEventListener('pointermove', ev => {
   if (S.drag) { const [x, y] = toWorld(ev); S.drag.x = x - S.drag.ox; S.drag.y = y - S.drag.oy; markDirty(); }
   else if (S.pan) { S.view.tx = S.pan.tx + ev.clientX - S.pan.x; S.view.ty = S.pan.ty + ev.clientY - S.pan.y; markDirty(); }
 });
+/** Anda com o token, se nao houver parede no caminho (false = nao andou). */
+function moveTokenTo(t, nx, ny) {
+  const c = cell(), [ax, ay] = centerOf(t), bx = nx + c * (t.widthCells || 1) / 2, by = ny + c * (t.heightCells || 1) / 2;
+  if (!S.gm && blocked(ax, ay, bx, by)) { toast('Uma parede (ou porta fechada) bloqueia o caminho.'); return false; }
+  t.x = nx; t.y = ny; send({ type: 'move_token', tokenId: t.id, x: nx, y: ny }); markDirty();
+  return true;
+}
 function endPointer(ev) {
   S.pointers.delete(ev.pointerId);
   if (S.pointers.size < 2) S.pinch = null;
@@ -2039,14 +2095,10 @@ function endPointer(ev) {
     S.drawPts = null; markDirty();
   }
   if (S.drag) {
-    const d = S.drag; S.drag = null; const c = cell();
+    const d = S.drag; S.drag = null;
     const [nx, ny] = snapTopLeft(d.x, d.y, d.t.widthCells || 1);
     if (nx === d.sx && ny === d.sy) { S.selectedToken = d.t.id; renderGmToken(); renderActionBar(); }
-    if (nx !== d.sx || ny !== d.sy) {
-      const [ax, ay] = centerOf(d.t), bx = nx + c * (d.t.widthCells || 1) / 2, by = ny + c * (d.t.heightCells || 1) / 2;
-      if (!S.gm && blocked(ax, ay, bx, by)) toast('Uma parede (ou porta fechada) bloqueia o caminho.');
-      else { d.t.x = nx; d.t.y = ny; send({ type: 'move_token', tokenId: d.t.id, x: nx, y: ny }); }
-    }
+    if (nx !== d.sx || ny !== d.sy) moveTokenTo(d.t, nx, ny);
     markDirty();
   }
   S.pan = null;
@@ -2055,11 +2107,52 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', ev => {
   ev.preventDefault();
-  if (S.camLock) return;
   const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
   const z = Math.max(0.2, Math.min(4, S.view.zoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1)));
   S.view.tx = mx - (mx - S.view.tx) * z / S.view.zoom; S.view.ty = my - (my - S.view.ty) * z / S.view.zoom; S.view.zoom = z; markDirty();
 }, { passive: false });
+
+/** Aproxima ou afasta mantendo no lugar o meio da tela. */
+function zoomView(factor) {
+  const r = canvas.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2, z = Math.max(0.2, Math.min(4, S.view.zoom * factor));
+  S.view.tx = mx - (mx - S.view.tx) * z / S.view.zoom; S.view.ty = my - (my - S.view.ty) * z / S.view.zoom; S.view.zoom = z; markDirty();
+}
+// ---------- teclado: WASD (e as setas, sem token escolhido) andam pelo mapa, so nesta tela;
+// com um token seu escolhido, as setas andam com ele uma casa
+const PAN_KEYS = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+const heldKeys = new Set();
+let panLast = 0, panRunning = false;
+function panStep(now) {
+  if (!heldKeys.size) { panRunning = false; return; }
+  const px = Math.min(0.1, (now - panLast) / 1000) * 900; panLast = now;
+  let dx = 0, dy = 0;
+  for (const k of heldKeys) { dx += PAN_KEYS[k][0]; dy += PAN_KEYS[k][1]; }
+  dx = Math.sign(dx); dy = Math.sign(dy);
+  if (dx || dy) { const n = Math.hypot(dx, dy); S.view.tx -= dx * px / n; S.view.ty -= dy * px / n; markDirty(); }
+  requestAnimationFrame(panStep);
+}
+/** Uma casa pro lado (no mapa hexagonal, a casa vizinha). */
+function stepToken(t, dx, dy) {
+  const g = S.scene.grid || {}, c = cell(), cells = t.widthCells || 1;
+  const to = g.type === 'hex' ? snapTopLeft(t.x + dx * c + (dy ? c / 2 : 0), t.y + dy * c * Math.sqrt(3) / 2, cells) : [t.x + dx * c, t.y + dy * c];
+  moveTokenTo(t, to[0], to[1]);
+}
+const typingNow = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+window.addEventListener('keydown', ev => {
+  if (!S.joined || !S.scene || ev.ctrlKey || ev.metaKey || ev.altKey || typingNow() || big() || document.querySelector('dialog[open]')) return;
+  const dir = PAN_KEYS[ev.code];
+  if (dir) {
+    ev.preventDefault();
+    const t = ev.code.startsWith('Arrow') && S.selectedToken ? token(S.selectedToken) : null;
+    if (t && (isMine(t) || t.ownerId === '*')) { stepToken(t, dir[0], dir[1]); return; }
+    heldKeys.add(ev.code);
+    if (!panRunning) { panRunning = true; panLast = performance.now(); requestAnimationFrame(panStep); }
+  } else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomView(1.15); }
+  else if (ev.key === '-') { ev.preventDefault(); zoomView(1 / 1.15); }
+  else if (ev.key === 'Escape' && S.selectedToken) { S.selectedToken = null; renderActionBar(); markDirty(); }
+});
+window.addEventListener('keyup', ev => heldKeys.delete(ev.code));
+window.addEventListener('blur', () => heldKeys.clear());
 
 // =====================================================================
 // Chat e dados
@@ -2352,10 +2445,12 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 // =====================================================================
 // Ficha (numeros calculados pelo programa do mestre; rolagens com as regras dele)
 // =====================================================================
+/** Ficha aberta na tela inteira? (ai a rolagem nao troca de aba: o resultado aparece no aviso) */
+const big = () => document.body.classList.contains('bigsheet');
 function roll(sheet, kind, extra, stayOnMap) {
   send(Object.assign({ type: 'web_roll', sheetId: sheet.id, rollKind: kind, mode: S.rollMode, hidden: $('hiddenRolls').checked, blind: $('blindRolls').checked,
     targets: [...S.targets] }, extra || {}));
-  if (!stayOnMap) document.querySelector('nav button[data-tab="chat"]').click();
+  if (!stayOnMap && !big()) document.querySelector('nav button[data-tab="chat"]').click();
 }
 const sign = n => (n >= 0 ? '+' : '') + n;
 // Ficha de Tormenta20 / Ordem Paranormal: o servidor manda cada teste ja montado (ex.: "3d20kh1+5").
@@ -2418,105 +2513,370 @@ function importSheetButton() {
   return el('div', { class: 'row', style: 'margin-bottom:8px' }, b, input);
 }
 
-function renderSheet() {
-  const panel = $('panel-sheet'); panel.innerHTML = '';
-  const mine = mySheets();
-  panel.append(importSheetButton());
+// ---------------------------------------------------------------------
+// Ficha completa (a mesma do programa): muda aqui, o programa confere e devolve pra mesa toda.
+// ---------------------------------------------------------------------
+const CONDITIONS = [['BLINDED', 'Cego'], ['CHARMED', 'Enfeitiçado'], ['DEAFENED', 'Surdo'], ['EXHAUSTION', 'Exausto'], ['FRIGHTENED', 'Assustado'],
+  ['GRAPPLED', 'Agarrado'], ['INCAPACITATED', 'Incapacitado'], ['INVISIBLE', 'Invisível'], ['PARALYZED', 'Paralisado'], ['PETRIFIED', 'Petrificado'],
+  ['POISONED', 'Envenenado'], ['PRONE', 'Caído'], ['RESTRAINED', 'Restringido'], ['STUNNED', 'Atordoado'], ['UNCONSCIOUS', 'Inconsciente']];
+const COINS = [['PLATINUM', 'PL'], ['GOLD', 'PO'], ['ELECTRUM', 'PE'], ['SILVER', 'PP'], ['COPPER', 'PC']];
+const ABILITY_FIELDS = { STRENGTH: 'strength', DEXTERITY: 'dexterity', CONSTITUTION: 'constitution', INTELLIGENCE: 'intelligence', WISDOM: 'wisdom', CHARISMA: 'charisma' };
+const SKILL_MARKS = ['○', '●', '◉', '◐'], SKILL_TIPS = ['Sem proficiência', 'Proficiente', 'Especialista (proficiência em dobro)', 'Metade da proficiência'];
+const SHEET_TABS = [['main', 'Principal'], ['magic', 'Traços e magias'], ['bag', 'Mochila'], ['person', 'Personagem']];
+S.sheetTab = 'main'; S.openDetails = new Set();
+const editSheet = (s, set) => send({ type: 'web_sheet_edit', sheetId: s.id, set });
+const sheetAction = (s, action, extra) => send(Object.assign({ type: 'web_sheet_action', sheetId: s.id, action }, extra || {}));
+const copyOf = x => JSON.parse(JSON.stringify(x == null ? null : x));
+function setBig(on) {
+  document.body.classList.toggle('bigsheet', on);
+  renderSheet(true);
+}
+/** Campo que grava ao confirmar (Enter ou sair dele). */
+function sheetField(s, field, opt) {
+  const o = opt || {}, value = o.value !== undefined ? o.value : s[field];
+  const e = el(o.rows ? 'textarea' : 'input', { class: 'no-translate', type: o.number ? 'number' : o.rows ? null : 'text', rows: o.rows || null,
+    style: o.width ? 'width:' + o.width : 'width:100%', title: o.title || null, placeholder: o.hint || null });
+  e.value = value == null ? '' : value;
+  const before = e.value;
+  e.onchange = () => {
+    if (e.value === before) return;
+    if (o.number && e.value.trim() === '') { e.value = before; return; }
+    editSheet(s, o.make ? o.make(e.value) : { [field]: o.number ? Math.round(Number(e.value)) : e.value });
+  };
+  if (!o.rows) e.onkeydown = ev => { if (ev.key === 'Enter') e.blur(); };
+  return e;
+}
+const labeled = (label, field) => el('label', { class: 'field' }, el('span', {}, label), field);
+const sheetCard = (title, ...kids) => el('div', { class: 'card' }, el('h3', {}, title), ...kids);
+const commaList = text => text.split(',').map(x => x.trim()).filter(Boolean);
+
+/** Janelinha de editar um item de lista. fields: [chave, rotulo, tipo?, opcoes?]; tipo = text, number, area, check, select. */
+function editDialog(title, fields, value, onSave) {
+  const dlg = el('dialog', { class: 'sheet-dialog' }), inputs = {};
+  const form = el('form', { method: 'dialog' }, el('h3', {}, title));
+  for (const [key, label, kind, options] of fields) {
+    let e;
+    if (kind === 'area') e = el('textarea', { rows: 8, class: 'no-translate' });
+    else if (kind === 'select') { e = el('select', {}); for (const [v, t] of options) e.append(el('option', { value: v }, t)); }
+    else e = el('input', { type: kind === 'check' ? 'checkbox' : kind === 'number' ? 'number' : 'text', step: kind === 'number' ? 'any' : null, class: 'no-translate' });
+    if (kind === 'check') e.checked = !!value[key]; else e.value = value[key] == null ? '' : value[key];
+    inputs[key] = [e, kind];
+    form.append(kind === 'check' ? el('label', { class: 'check' }, e, ' ' + label) : labeled(label, e));
+  }
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const out = Object.assign({}, value);
+    for (const [key, [e, kind]] of Object.entries(inputs)) {
+      const n = Math.max(0, Number(e.value) || 0);
+      out[key] = kind === 'check' ? e.checked : kind === 'number' ? (key === 'unitWeightLb' ? n : Math.round(n)) : e.value.trim();
+    }
+    if (!out.name) { toast('Falta o nome.'); return; }
+    close(); onSave(out);
+  };
+  form.append(el('div', { class: 'row', style: 'margin-top:10px;justify-content:flex-end' },
+    el('button', { type: 'button', onclick: close }, 'Cancelar'), el('button', { type: 'submit', class: 'primary' }, 'Salvar')));
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.append(form); document.body.append(dlg); dlg.showModal();
+}
+/** A lista da ficha como esta agora (ela pode ter mudado com a janelinha aberta). */
+const listNow = (s, field) => copyOf((S.sheets[s.id] || s)[field]) || [];
+/** Botoes de editar e tirar um item de uma lista da ficha (manda a lista inteira de volta). */
+function listButtons(s, field, index, title, fields) {
+  const item = s[field][index], same = JSON.stringify(item);
+  // acha o MESMO item na lista de agora: se outra mudanca chegou no meio, nao mexe no errado
+  const change = fn => {
+    const list = listNow(s, field);
+    const at = JSON.stringify(list[index]) === same ? index : list.findIndex(x => JSON.stringify(x) === same);
+    if (at < 0) { toast('Esse item mudou enquanto você editava. Tente de novo.'); return; }
+    fn(list, at); editSheet(s, { [field]: list });
+  };
+  return [el('button', { class: 'mini', title: 'Editar', onclick: () => editDialog(title, fields, item, v => change((l, at) => { l[at] = v; })) }, '✎'),
+    el('button', { class: 'mini', title: 'Tirar da ficha', onclick: () => { if (confirm('Tirar "' + (item.name || '') + '" da ficha?')) change((l, at) => { l.splice(at, 1); }); } }, '✕')];
+}
+function addButton(s, field, title, fields, blank) {
+  return el('button', { style: 'margin-top:6px', onclick: () => editDialog(title, fields, blank, v => editSheet(s, { [field]: listNow(s, field).concat([v]) })) }, '+ Adicionar');
+}
+/** Linha que abre e fecha a descricao. */
+function detailRow(key, head, text, buttons) {
+  const open = S.openDetails.has(key), box = el('div', { class: 'detail' });
+  box.append(el('div', { class: 'row' }, el('button', { class: 'detail-head', 'aria-expanded': String(open), onclick: () => { if (open) S.openDetails.delete(key); else S.openDetails.add(key); renderSheet(true); } },
+    open ? '▾ ' : '▸ ', head), ...(buttons || [])));
+  if (open) box.append(text ? el('div', { class: 'detail-text no-translate' }, text) : el('div', { class: 'detail-text muted' }, 'Sem descrição.'));
+  return box;
+}
+const toChat = (s, title, text) => el('button', { class: 'mini', title: 'Mandar ao chat', onclick: () => {
+  send({ type: 'chat', text: (s.name + ': ' + title + (text ? '\n' + text : '')).slice(0, 3900) }); toast('Mandado ao chat.'); } }, '💬');
+
+const ATTACK_FIELDS = [['name', 'Nome'], ['attackBonusOrDc', 'Bônus de acerto ou CD (+5, CD 13)'], ['damageAndType', 'Dano e tipo (1d8+3 cortante)'], ['notes', 'Notas']];
+const TRAIT_FIELDS = [['name', 'Nome'], ['category', 'Tipo', 'select', [['class', 'Característica de classe'], ['species', 'Traço de espécie'], ['feat', 'Talento (feat)'], ['other', 'Outro']]], ['description', 'Descrição', 'area']];
+const FEAT_FIELDS = [['name', 'Nome'], ['description', 'Descrição', 'area']];
+const RESOURCE_FIELDS = [['name', 'Nome'], ['max', 'Usos', 'number'], ['current', 'Restantes', 'number'], ['recharge', 'Volta no descanso', 'select', [['curto', 'Curto'], ['longo', 'Longo'], ['nunca', 'Não volta sozinho']]]];
+const ITEM_FIELDS = [['name', 'Nome'], ['quantity', 'Quantidade', 'number'], ['unitWeightLb', 'Peso de cada um (lb)', 'number'],
+  ['category', 'Tipo', 'select', [['', 'Pelo nome'], ['arma', 'Arma'], ['armadura', 'Armadura e escudo'], ['consumivel', 'Consumível'], ['magico', 'Item mágico'], ['ferramenta', 'Ferramenta e kit'], ['tesouro', 'Tesouro e joia'], ['outro', 'Equipamento geral']]]];
+const SPELL_FIELDS = [['name', 'Nome'], ['level', 'Nível (0 = truque)', 'number'], ['castingTime', 'Tempo de conjuração'], ['range', 'Alcance'],
+  ['concentration', 'Concentração', 'check'], ['ritual', 'Ritual', 'check'], ['materialRequired', 'Pede material', 'check'], ['dice', 'Dados ao conjurar (8d6)'], ['dicePerLevel', 'A mais por nível acima (1d6)'],
+  ['spellAttack', 'Pede jogada de ataque', 'check'],
+  ['saveAbility', 'Salvaguarda', 'select', [['', 'Nenhuma'], ['STRENGTH', 'Força'], ['DEXTERITY', 'Destreza'], ['CONSTITUTION', 'Constituição'], ['INTELLIGENCE', 'Inteligência'], ['WISDOM', 'Sabedoria'], ['CHARISMA', 'Carisma']]],
+  ['halfOnSave', 'Metade do dano se passar', 'check'], ['notes', 'Texto / notas', 'area']];
+
+function sheetHeader(s, d) {
+  const box = el('div', { class: 'card sheet-head' });
+  if (s.portraitImageAssetId) box.append(el('img', { class: 'portrait', src: '/asset/' + s.portraitImageAssetId, alt: '' }));
+  const info = el('div', { class: 'sheet-id' });
+  const name = sheetField(s, 'name', { title: 'Nome' }); name.style.fontSize = '18px'; name.style.fontWeight = '700';
+  info.append(name, el('div', { class: 'fields' }, labeled('Classe', sheetField(s, 'className')), labeled('Subclasse', sheetField(s, 'subclass')),
+    labeled('Nível', sheetField(s, 'level', { number: true })), labeled('Espécie', sheetField(s, 'species')),
+    labeled('Antecedente', sheetField(s, 'background')), labeled('XP', sheetField(s, 'experiencePoints', { number: true }))));
+  if (d.subclassBook) info.append(el('div', { class: 'muted no-translate', title: tr('Livro da subclasse') }, '📖 ' + d.subclassBook));
+  box.append(info);
+  return box;
+}
+function sheetMain(s, d, out) {
+  // ---- vida
+  const amt = el('input', { type: 'number', min: '1', placeholder: 'qtd', style: 'width:80px' });
+  const hit = heal => { const v = parseInt(amt.value, 10); amt.value = ''; if (v > 0) send({ type: 'web_hp', sheetId: s.id, amount: v, heal }); };
+  const deaths = (field, label) => {
+    const row = el('div', { class: 'row' }, el('span', { class: 'muted', style: 'min-width:64px' }, label)), n = s[field] || 0;
+    for (let i = 1; i <= 3; i++) row.append(el('button', { class: 'mini' + (n >= i ? ' on' : ''), title: label + ': ' + i, onclick: () => editSheet(s, { [field]: n === i ? i - 1 : i }) }, n >= i ? '●' : '○'));
+    return row;
+  };
+  out.append(sheetCard('PONTOS DE VIDA', el('div', { class: 'fields three' }, labeled('PV atual', sheetField(s, 'hpCurrent', { number: true })),
+      labeled('Máximo', sheetField(s, 'hpMax', { number: true })), labeled('Temporário', sheetField(s, 'hpTemp', { number: true }))),
+    el('div', { class: 'row', style: 'margin-top:8px' }, amt, el('button', { onclick: () => hit(false) }, 'Dano'), el('button', { onclick: () => hit(true) }, 'Cura')),
+    el('div', { class: 'row', style: 'margin:8px 0 4px' }, el('b', { style: 'flex:1' }, s.stable ? 'Testes contra a morte (estável)' : 'Testes contra a morte'),
+      el('button', { disabled: d.dying ? null : '', title: 'Só a 0 PV. 10+ sucesso; 1 = duas falhas; 20 = volta com 1 PV', onclick: () => sheetAction(s, 'deathSave', { hidden: $('hiddenRolls').checked }) }, 'Rolar')),
+    deaths('deathSaveSuccesses', 'Sucessos'), deaths('deathSaveFailures', 'Falhas')));
+  // ---- defesa e movimento
+  const list = (field, label, hint) => labeled(label, sheetField(s, field, { value: (s[field] || []).join(', '), hint, make: v => ({ [field]: commaList(v) }) }));
+  out.append(sheetCard('DEFESA, INICIATIVA E MOVIMENTO',
+    el('div', { class: 'stats', style: 'margin-bottom:8px' }, stat('CA', d.ac ?? '?'), statBtn('INICIATIVA', sign(d.initiative ?? 0), () => roll(s, 'initiative')),
+      stat('PROF.', sign(d.proficiency ?? 2)), stat('PERCEPÇÃO P.', d.passivePerception ?? '?'), stat('DESLOC.', d.speed || s.speed || '?')),
+    el('div', { class: 'fields' }, labeled('CA com escudo e itens', sheetField(s, 'armorClass', { number: true })),
+      labeled('Bônus de iniciativa', sheetField(s, 'initiativeBonus', { number: true })), labeled('Deslocamento', sheetField(s, 'speed')), labeled('Tamanho', sheetField(s, 'size')),
+      list('damageResistances', 'Resistente a', 'fogo, veneno'), list('damageImmunities', 'Imune a'), list('damageVulnerabilities', 'Vulnerável a'))));
+  // ---- descansos
+  const dice = (d.hitDice || []).map(h => el('div', { class: 'row', style: 'margin-bottom:4px' }, el('b', { style: 'flex:1' }, h.die), el('span', { class: 'gold' }, h.left + ' / ' + h.total),
+    el('button', { disabled: h.left > 0 ? null : '', title: 'Rola o dado + Constituição e cura', onclick: () => sheetAction(s, 'hitDie', { die: h.die }) }, 'Gastar')));
+  out.append(sheetCard('DADOS DE VIDA E DESCANSO', ...dice, el('div', { class: 'row', style: 'margin-top:6px' },
+    el('button', { onclick: () => sheetAction(s, 'shortRest') }, 'Descanso curto'),
+    el('button', { onclick: () => { if (confirm('Fazer o descanso longo? Voltam PV, dados de vida, espaços de magia e recursos.')) sheetAction(s, 'longRest'); } }, 'Descanso longo'))));
+  // ---- condicoes
+  const cond = el('div', { class: 'row' });
+  for (const [id, label] of CONDITIONS) {
+    const on = (s.conditions || []).includes(id);
+    cond.append(el('button', { class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => editSheet(s, { conditions: on ? s.conditions.filter(c => c !== id) : (s.conditions || []).concat([id]) }) }, label));
+  }
+  const exh = el('select', { onchange: ev => { const v = Number(ev.target.value); ev.target.blur(); editSheet(s, { exhaustionLevel: v }); } });
+  for (let i = 0; i <= 6; i++) { const o = el('option', { value: i }, i === 0 ? 'Sem exaustão' : 'Exaustão ' + i); if ((s.exhaustionLevel || 0) === i) o.selected = true; exh.append(o); }
+  const insp = el('button', { class: 'chip' + (s.heroicInspiration ? ' on' : ''), onclick: () => editSheet(s, { heroicInspiration: !s.heroicInspiration }) }, 'Inspiração heroica');
+  out.append(sheetCard('CONDIÇÕES E EFEITOS', cond, el('div', { class: 'row', style: 'margin:8px 0' }, exh, insp),
+    el('div', { class: 'fields' }, labeled('Concentrando em', sheetField(s, 'concentratingOn')), list('effects', 'Efeitos ativos', 'Bless, Rage...')),
+    d.effects ? el('div', { class: 'gold' }, d.effects) : null));
+  // ---- atributos, salvaguardas e pericias juntos, como no papel
+  for (const a of d.abilities || []) {
+    const saves = s.savingThrowProficiencies || [];
+    const card = el('div', { class: 'card ability' }, el('div', { class: 'row line' },
+      el('button', { class: 'ability-name', title: 'Rolar teste', onclick: () => roll(s, 'ability', { ability: a.id }) }, el('b', {}, a.name || a.abbr), el('b', { class: 'gold' }, sign(a.mod))),
+      sheetField(s, ABILITY_FIELDS[a.id], { number: true, width: '62px', title: 'Valor' })));
+    card.append(el('div', { class: 'row line' }, el('button', { class: 'mini', title: a.saveProf ? 'Proficiente (clique tira)' : 'Sem proficiência (clique marca)',
+      onclick: () => editSheet(s, { savingThrowProficiencies: a.saveProf ? saves.filter(x => x !== a.id) : saves.concat([a.id]) }) }, a.saveProf ? '●' : '○'),
+      el('button', { class: 'roll', onclick: () => roll(s, 'save', { ability: a.id }) }, el('b', {}, 'Salvaguarda'), el('b', {}, sign(a.save)))));
+    for (const k of (d.skills || []).filter(x => x.ability === a.id)) {
+      card.append(el('div', { class: 'row line' }, el('button', { class: 'mini', title: SKILL_TIPS[k.level || 0], onclick: () => {
+        const prof = new Set(s.skillProficiencies || []), exp = new Set(s.skillExpertise || []);
+        if (exp.has(k.id)) { exp.delete(k.id); prof.delete(k.id); } else if (prof.has(k.id)) exp.add(k.id); else prof.add(k.id);
+        editSheet(s, { skillProficiencies: [...prof], skillExpertise: [...exp] });
+      } }, SKILL_MARKS[k.level || 0]), el('button', { class: 'roll', onclick: () => roll(s, 'skill', { skill: k.id }) }, el('span', {}, k.name), el('b', {}, sign(k.bonus)))));
+    }
+    out.append(card);
+  }
+  // ---- ataques
+  const at = sheetCard('ATAQUES');
+  for (const a of d.attacks || []) {
+    const raw = (s.attacks || [])[a.index] || {};
+    const row = el('div', { class: 'row' }, el('b', { class: 'no-translate', style: 'flex:1;min-width:110px' }, a.name || ''));
+    if (a.bonus != null) row.append(el('button', { onclick: () => roll(s, 'attack', { index: a.index }) }, 'Atacar ' + sign(a.bonus)));
+    else if (a.text) row.append(el('span', { class: 'muted' }, a.text));
+    if (a.damage) row.append(el('button', { title: a.damageText || '', onclick: () => roll(s, 'damage', { index: a.index }) }, 'Dano ' + a.damage),
+      el('button', { onclick: () => roll(s, 'crit', { index: a.index }), title: 'Dobra os dados' }, 'Crítico'));
+    row.append(...listButtons(s, 'attacks', a.index, 'Ataque', ATTACK_FIELDS));
+    at.append(el('div', { class: 'detail' }, row, raw.notes ? el('div', { class: 'muted no-translate' }, raw.notes) : null));
+  }
+  at.append(addButton(s, 'attacks', 'Novo ataque', ATTACK_FIELDS, { name: '', attackBonusOrDc: '', damageAndType: '', notes: '' }));
+  out.append(at);
+  // ---- recursos
+  const rs = sheetCard('RECURSOS E USOS');
+  (d.resources || []).forEach((r, i) => {
+    const back = () => { const l = listNow(s, 'resources'); if (!l[i]) return; l[i].current = Math.min(l[i].max, (l[i].current || 0) + 1); editSheet(s, { resources: l }); };
+    rs.append(el('div', { class: 'row detail' }, el('b', { class: 'no-translate', style: 'flex:1;min-width:100px' }, r.name), el('span', { class: 'gold' }, r.uses),
+      el('button', { disabled: r.current > 0 ? null : '', onclick: () => send({ type: 'web_resource', sheetId: s.id, name: r.name }) }, 'Usar'),
+      el('button', { class: 'mini', title: 'Devolver um uso', disabled: r.current < r.max ? null : '', onclick: back }, '+'), ...listButtons(s, 'resources', i, 'Recurso', RESOURCE_FIELDS)));
+  });
+  rs.append(addButton(s, 'resources', 'Novo recurso', RESOURCE_FIELDS, { name: '', max: 1, current: 1, recharge: 'longo' }));
+  out.append(rs);
+}
+function sheetMagic(s, d, out) {
+  const bucket = t => { const c = String(t.category || '').toLowerCase(); return ['class', 'species', 'feat'].includes(c) ? c : 'other'; };
+  for (const [title, cat] of [['CARACTERÍSTICAS DE CLASSE', 'class'], ['TRAÇOS DE ESPÉCIE', 'species'], ['TALENTOS (FEATS)', 'feat'], ['OUTROS', 'other']]) {
+    const c = sheetCard(title);
+    (s.traits || []).forEach((t, i) => { if (bucket(t) === cat) c.append(detailRow('t' + s.id + t.name + i, el('b', { class: 'no-translate' }, t.name || ''), t.description,
+      [toChat(s, t.name, t.description), ...listButtons(s, 'traits', i, 'Característica', TRAIT_FIELDS)])); });
+    if (cat === 'feat') (s.feats || []).forEach((t, i) => c.append(detailRow('f' + s.id + t.name + i, el('b', { class: 'no-translate' }, t.name || ''), t.description,
+      [toChat(s, t.name, t.description), ...listButtons(s, 'feats', i, 'Talento (feat)', FEAT_FIELDS)])));
+    c.append(addButton(s, 'traits', 'Nova característica', TRAIT_FIELDS, { name: '', description: '', category: cat }));
+    out.append(c);
+  }
+  const train = el('div', { class: 'row' });
+  for (const [f, label] of [['armorTrainingLight', 'Leve'], ['armorTrainingMedium', 'Média'], ['armorTrainingHeavy', 'Pesada'], ['armorTrainingShields', 'Escudos']])
+    train.append(el('button', { class: 'chip' + (s[f] ? ' on' : ''), onclick: () => editSheet(s, { [f]: !s[f] }) }, label));
+  out.append(sheetCard('TREINAMENTO E PROFICIÊNCIAS', el('div', { class: 'muted' }, 'Armaduras'), train,
+    el('div', { class: 'fields one' }, labeled('Armas', sheetField(s, 'weaponProficiencies')), labeled('Ferramentas', sheetField(s, 'toolProficiencies')),
+      labeled('Idiomas', sheetField(s, 'languages', { value: (s.languages || []).join(', '), make: v => ({ languages: commaList(v) }) })))));
+  // ---- conjuracao
+  const ab = el('select', { onchange: ev => { const v = ev.target.value; ev.target.blur(); editSheet(s, { spellcastingAbility: v }); } }, el('option', { value: '' }, 'Não conjura'));
+  for (const a of d.abilities || []) { const o = el('option', { value: a.id }, a.name || a.abbr); if (s.spellcastingAbility === a.id) o.selected = true; ab.append(o); }
+  const slots = el('div', {});
+  const slotSet = (l, current, max) => {
+    const c = copyOf((S.sheets[s.id] || s).spellSlots) || { max: Array(10).fill(0), current: Array(10).fill(0) };
+    if (max != null) c.max[l] = Math.max(0, max);
+    c.current[l] = Math.max(0, current);
+    return { spellSlots: c };
+  };
+  for (let l = 1; l <= 9; l++) {
+    const x = (d.slots || []).find(y => y.level === l);
+    if (!x && !S.allSlots) continue;
+    const cur = x ? x.current : 0, max = x ? x.max : 0;
+    slots.append(el('div', { class: 'row line' }, el('span', { style: 'flex:1' }, l + 'º nível'), el('b', { class: 'gold' }, cur + ' / ' + max),
+      el('button', { class: 'mini', title: 'Gastar um', disabled: cur > 0 ? null : '', onclick: () => editSheet(s, slotSet(l, cur - 1)) }, '−'),
+      el('button', { class: 'mini', title: 'Devolver um', disabled: cur < max ? null : '', onclick: () => editSheet(s, slotSet(l, cur + 1)) }, '+'),
+      S.allSlots ? sheetField(s, 'spellSlots', { number: true, width: '60px', title: 'Total de espaços', value: max, make: v => slotSet(l, Number(v) || 0, Number(v) || 0) }) : null));
+  }
+  out.append(sheetCard('CONJURAÇÃO', el('div', { class: 'row', style: 'margin-bottom:8px' }, ab,
+    d.spellAttack != null ? statBtn('ATAQUE', sign(d.spellAttack), () => roll(s, 'spellAttack')) : null, d.spellDc != null ? stat('CD', d.spellDc) : null), slots,
+    el('button', { class: S.allSlots ? 'on' : '', style: 'margin-top:6px', onclick: () => { S.allSlots = !S.allSlots; renderSheet(true); } }, 'Mudar o total de espaços')));
+  const sp = sheetCard('TRUQUES E MAGIAS', el('div', { class: 'muted', style: 'margin-bottom:6px' }, 'Mire os alvos no mapa antes: Fireball faz eles rolarem a salvaguarda; Bless entra neles.'));
+  let lastLevel = -1;
+  for (const m of [...(d.spells || [])].sort((x, y) => x.level - y.level || String(x.name).localeCompare(String(y.name)))) {
+    const raw = (s.spells || [])[m.index] || {};
+    if (m.level !== lastLevel) { lastLevel = m.level; sp.append(el('div', { class: 'level' }, m.level === 0 ? 'Truques' : m.level + 'º nível')); }
+    let slotSel = null;
+    const avail = (d.slots || []).filter(x => x.level >= m.level && x.current > 0);
+    if (m.level > 0 && avail.length > 1) { slotSel = el('select', { title: 'Espaço usado' }); for (const x of avail) slotSel.append(el('option', { value: x.level }, x.level + 'º')); }
+    const flags = [raw.concentration ? 'C' : '', raw.ritual ? 'R' : '', raw.materialRequired ? 'M' : ''].filter(Boolean).join(' ');
+    const text = [raw.castingTime && tr('Tempo: ') + raw.castingTime, raw.range && tr('Alcance: ') + raw.range, raw.area && tr('Área: ') + raw.area,
+      raw.dice && tr('Dados: ') + raw.dice + (raw.dicePerLevel ? ' (+' + raw.dicePerLevel + tr(' por nível)') : ''), raw.notes].filter(Boolean).join('\n');
+    sp.append(detailRow('s' + s.id + m.name + m.index, el('span', {}, el('b', { class: 'no-translate' }, m.name || ''), flags ? el('span', { class: 'muted', title: 'C = concentração, R = ritual, M = material' }, '  ' + flags) : null), text,
+      [slotSel, el('button', { class: 'primary', onclick: () => {
+        send({ type: 'web_cast', sheetId: s.id, index: m.index, slot: slotSel ? parseInt(slotSel.value, 10) : m.level, targets: [...S.targets], hidden: $('hiddenRolls').checked });
+        if (!big()) document.querySelector('nav button[data-tab="chat"]').click();
+      } }, 'Conjurar'), toChat(s, m.name, text), ...listButtons(s, 'spells', m.index, 'Magia', SPELL_FIELDS)].filter(Boolean)));
+  }
+  sp.append(addButton(s, 'spells', 'Nova magia', SPELL_FIELDS, { name: '', level: 0, castingTime: '', range: '', notes: '', dice: '', dicePerLevel: '', saveAbility: '', damageType: '' }));
+  out.append(sp);
+}
+function sheetBag(s, d, out) {
+  const inv = () => { const v = copyOf((S.sheets[s.id] || s).inventory) || {}; v.items = v.items || []; v.money = v.money || {}; v.money.amounts = v.money.amounts || {}; return v; };
+  const items = (s.inventory && s.inventory.items) || [];
+  const bag = sheetCard('EQUIPAMENTO');
+  const put = (l, v) => { if (!v.category) delete v.category; return v; };
+  items.forEach((it, i) => {
+    const same = JSON.stringify(it);
+    const change = fn => {
+      const v = inv(), at = JSON.stringify(v.items[i]) === same ? i : v.items.findIndex(x => JSON.stringify(x) === same);
+      if (at < 0) { toast('Esse item mudou enquanto você editava. Tente de novo.'); return; }
+      fn(v.items, at); editSheet(s, { inventory: v });
+    };
+    bag.append(el('div', { class: 'row line' }, el('span', { style: 'flex:1;min-width:90px' }, ((d.itemIcons || [])[i] || '🎒') + ' ', el('span', { class: 'no-translate' }, it.name || '')),
+      el('button', { class: 'mini', title: 'Um a menos', disabled: it.quantity > 0 ? null : '', onclick: () => change((l, at) => { l[at].quantity = Math.max(0, l[at].quantity - 1); }) }, '−'),
+      el('b', { style: 'min-width:24px;text-align:center' }, String(it.quantity || 0)), el('button', { class: 'mini', title: 'Um a mais', onclick: () => change((l, at) => { l[at].quantity = (l[at].quantity || 0) + 1; }) }, '+'),
+      el('button', { class: 'mini', title: 'Editar', onclick: () => editDialog('Item', ITEM_FIELDS, it, v => change((l, at) => { l[at] = put(l, v); })) }, '✎'),
+      el('button', { class: 'mini', title: 'Tirar da mochila', onclick: () => { if (confirm('Tirar "' + it.name + '" da mochila?')) change((l, at) => { l.splice(at, 1); }); } }, '✕')));
+  });
+  if (!items.length) bag.append(el('div', { class: 'muted' }, 'Mochila vazia.'));
+  bag.append(el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { onclick: () => editDialog('Novo item', ITEM_FIELDS, { name: '', quantity: 1, unitWeightLb: 0, unitValueCopper: 0, category: '' },
+      v => { const x = inv(); x.items.push(put(x.items, v)); editSheet(s, { inventory: x }); }) }, '+ Adicionar'),
+    el('span', { class: 'muted' }, 'Peso: ' + (d.weight || 0) + ' lb')));
+  out.append(bag);
+  const coins = el('div', { class: 'fields five' });
+  for (const [id, label] of COINS) coins.append(labeled(label, sheetField(s, 'inventory', { number: true, value: (d.money || {})[id] || 0,
+    make: v => { const x = inv(); x.money.amounts[id] = Math.max(0, Math.round(Number(v) || 0)); return { inventory: x }; } })));
+  out.append(sheetCard('MOEDAS', coins));
+  const tuned = s.attunedItems || [], tune = sheetCard('SINTONIA COM ITENS MÁGICOS');
+  for (let i = 0; i < 3; i++) tune.append(el('div', { style: 'margin-bottom:6px' }, sheetField(s, 'attunedItems', { value: tuned[i] || '', hint: 'Item ' + (i + 1),
+    make: v => { const l = [0, 1, 2].map(k => ((S.sheets[s.id] || s).attunedItems || [])[k] || ''); l[i] = v; return { attunedItems: l }; } })));
+  out.append(tune);
+}
+function sheetPerson(s, d, out) {
+  const texts = (title, ...f) => sheetCard(title, ...f.map(([k, label, rows]) => labeled(label, sheetField(s, k, { rows }))));
+  const looks = el('div', { class: 'fields' });
+  for (const [k, label] of [['playerName', 'Jogador'], ['age', 'Idade'], ['height', 'Altura'], ['weight', 'Peso'], ['alignment', 'Alinhamento'], ['eyes', 'Olhos'], ['skin', 'Pele'], ['hair', 'Cabelo']]) looks.append(labeled(label, sheetField(s, k)));
+  out.append(sheetCard('APARÊNCIA', looks, labeled('Descrição', sheetField(s, 'appearance', { rows: 4 }))));
+  out.append(texts('PERSONALIDADE', ['personalityTraits', 'Traços de personalidade', 3], ['ideals', 'Ideais', 3], ['bonds', 'Vínculos', 3], ['flaws', 'Defeitos', 3]));
+  out.append(texts('HISTÓRIA', ['backstory', 'História', 14]));
+  const b = s.bastion;
+  if (b && (b.name || b.defenders || (b.specialFacilities || []).some(x => x && x.name))) {
+    const bast = sheetCard('BASTIÃO', el('b', { class: 'no-translate' }, b.name || ''), b.defenders ? el('div', { class: 'no-translate' }, b.defenders) : null);
+    for (const x of (b.specialFacilities || []).filter(x => x && x.name)) bast.append(el('div', { class: 'line no-translate' }, '• ' + x.name));
+    bast.append(el('div', { class: 'muted' }, 'O bastião se edita no programa.'));
+    out.append(bast);
+  }
+  out.append(sheetCard('APAGAR', el('div', { class: 'muted', style: 'margin-bottom:8px' }, 'A ficha some pra todos na mesa, na hora. Dá pra recuperar depois.'),
+    el('button', { onclick: () => { if (confirm('Apagar a ficha "' + s.name + '" pra todos na mesa? Dá pra recuperar depois.')) sheetAction(s, 'delete'); } }, 'Apagar esta ficha')));
+}
+// ---------- fichas minhas que foram apagadas (pra pedir de volta)
+function deletedSheets(change) {
+  let l = [];
+  try { l = JSON.parse(localStorage.getItem('vtt.apagadas') || '[]'); } catch (e) {}
+  if (change) { l = change(l).slice(-20); try { localStorage.setItem('vtt.apagadas', JSON.stringify(l)); } catch (e) {} }
+  return l;
+}
+function deletedBox() {
+  const l = deletedSheets().filter(x => !S.sheets[x.id]);
+  if (!l.length) return null;
+  return sheetCard('FICHAS APAGADAS', ...l.map(x => el('div', { class: 'row line' }, el('span', { class: 'no-translate', style: 'flex:1' }, x.name || '?'),
+    el('button', { onclick: () => send({ type: 'web_sheet_action', sheetId: x.id, action: 'restore' }) }, 'Recuperar'),
+    el('button', { class: 'mini', title: 'Tirar desta lista', onclick: () => { deletedSheets(a => a.filter(y => y.id !== x.id)); renderSheet(true); } }, '✕'))));
+}
+/** Digitando num campo da ficha: espera sair dele pra redesenhar (senao o texto sumia no meio). */
+const typingInSheet = () => typingNow() && $('panel-sheet').contains(document.activeElement);
+$('panel-sheet').addEventListener('focusout', () => setTimeout(() => { if (S.sheetStale && !typingInSheet()) renderSheet(); }, 0));
+
+function renderSheet(force) {
+  const panel = $('panel-sheet');
+  if (force !== true && typingInSheet()) { S.sheetStale = true; return; }
+  S.sheetStale = false;
+  const scroll = panel.scrollTop;
+  panel.innerHTML = '';
+  const mine = mySheets(), gone = deletedBox();
+  const top = el('div', { class: 'row sheet-top' }, el('button', { title: 'Ficha na tela inteira ou só na lateral', onclick: () => setBig(!big()) }, big() ? 'Voltar pro mapa' : 'Ficha grande'));
+  panel.append(top);
   if (mine.length === 0) {
-    panel.append(el('div', { class: 'card muted' }, 'Você ainda não tem ficha nesta mesa. Importe uma (PDF preenchível ou JSON do Foundry, D&D Beyond ou Customizr) ou peça ao mestre: botão direito no token > "Dar controle a..." e escolher você.'));
+    panel.append(importSheetButton(), el('div', { class: 'card muted' }, 'Você ainda não tem ficha nesta mesa. Importe uma (PDF preenchível ou JSON do Foundry, D&D Beyond ou Customizr) ou peça ao mestre: botão direito no token > "Dar controle a..." e escolher você.'),
+      el('div', { class: 'card muted' }, 'Já tem ficha no programa? Abra o site por ele, em "Abrir no navegador como eu" (onde você entra na mesa). Aí o site sabe que você é a mesma pessoa.'));
+    if (gone) panel.append(gone);
     return;
   }
   if (!S.selectedSheet || !S.sheets[S.selectedSheet] || S.sheets[S.selectedSheet].ownerPlayerId !== S.me.id) S.selectedSheet = mine[0].id;
   const s = S.sheets[S.selectedSheet], d = s.__derived || {};
-  if (d.system) { renderSystemSheet(panel, s, d.system, mine); return; }
+  if (d.system) { renderSystemSheet(panel, s, d.system, mine); if (gone) panel.append(gone); return; }
   if (mine.length > 1) {
-    const sel = el('select', { onchange: e => { S.selectedSheet = e.target.value; renderSheet(); } });
+    const sel = el('select', { class: 'no-translate', onchange: e => { S.selectedSheet = e.target.value; renderSheet(true); } });
     for (const x of mine) { const o = el('option', { value: x.id }, x.name); if (x.id === s.id) o.selected = true; sel.append(o); }
-    panel.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, sel));
+    top.append(sel);
   }
-  const modeRow = el('div', { class: 'row', style: 'margin-bottom:8px' });
-  for (const [m, label] of [['normal', 'Normal'], ['advantage', 'Vantagem'], ['disadvantage', 'Desvantagem']]) {
-    const b = el('button', { class: S.rollMode === m ? 'on' : '' }, label); b.onclick = () => { S.rollMode = m; renderSheet(); }; modeRow.append(b);
-  }
-  panel.append(modeRow);
-  const hp = `${s.hpCurrent ?? '?'} / ${s.hpMax ?? '?'}` + (s.hpTemp > 0 ? ` (+${s.hpTemp})` : '');
-  const head = el('div', { class: 'card' }, el('h3', {}, (s.name || '').toUpperCase()),
-    el('div', { class: 'stats' },
-      stat('PV', hp), stat('CA', d.ac ?? '?'),
-      statBtn('INICIATIVA', sign(d.initiative ?? 0), () => roll(s, 'initiative')),
-      stat('PROF.', sign(d.proficiency ?? 2)), stat('PERCEPÇÃO P.', d.passivePerception ?? '?'),
-      d.spellAttack != null ? statBtn('ATQ. MAGIA', sign(d.spellAttack), () => roll(s, 'spellAttack')) : null,
-      d.spellDc != null ? stat('CD MAGIA', d.spellDc) : null));
-  const amt = el('input', { type: 'number', min: '1', placeholder: 'qtd', style: 'width:80px' });
-  const hpRow = el('div', { class: 'row', style: 'margin-top:8px' }, amt,
-    el('button', { onclick: () => { const v = parseInt(amt.value, 10); if (v > 0) send({ type: 'web_hp', sheetId: s.id, amount: v, heal: false }); amt.value = ''; } }, 'Dano'),
-    el('button', { onclick: () => { const v = parseInt(amt.value, 10); if (v > 0) send({ type: 'web_hp', sheetId: s.id, amount: v, heal: true }); amt.value = ''; } }, 'Cura'),
-    el('button', { onclick: () => roll(s, 'death') }, 'Teste contra a morte'));
-  head.append(hpRow);
-  const extras = [];
-  if ((s.conditions || []).length) extras.push('Condições: ' + s.conditions.join(', '));
-  if (s.exhaustionLevel > 0) extras.push('Exaustao ' + s.exhaustionLevel);
-  if (s.concentratingOn) extras.push('Concentrando em ' + s.concentratingOn);
-  if (d.effects) extras.push('Efeitos: ' + d.effects);
-  if (extras.length) head.append(el('div', { class: 'gold', style: 'margin-top:8px' }, extras.join('  ·  ')));
-  panel.append(head);
-
-  const ab = el('div', { class: 'card' }, el('h3', {}, 'ATRIBUTOS (teste / salvaguarda)'));
-  const g = el('div', { class: 'grid2' });
-  for (const a of d.abilities || []) {
-    g.append(el('button', { onclick: () => roll(s, 'ability', { ability: a.id }) }, el('span', {}, `${a.abbr} ${a.score}`), el('b', {}, sign(a.mod))));
-    g.append(el('button', { onclick: () => roll(s, 'save', { ability: a.id }) }, el('span', {}, `Salv. ${a.abbr}${a.saveProf ? ' ●' : ''}`), el('b', {}, sign(a.save))));
-  }
-  ab.append(g); panel.append(ab);
-
-  if ((d.attacks || []).length) {
-    const at = el('div', { class: 'card' }, el('h3', {}, 'ATAQUES'));
-    for (const a of d.attacks) {
-      const row = el('div', { class: 'row', style: 'margin-bottom:6px' }, el('b', { style: 'flex:1' }, a.name || ''));
-      if (a.bonus != null) row.append(el('button', { onclick: () => roll(s, 'attack', { index: a.index }) }, 'Atacar ' + sign(a.bonus)));
-      if (a.damage) {
-        row.append(el('button', { onclick: () => roll(s, 'damage', { index: a.index }) }, 'Dano ' + a.damage));
-        row.append(el('button', { onclick: () => roll(s, 'crit', { index: a.index }), title: 'Dobra os dados' }, 'Crítico'));
-      }
-      at.append(row);
-    }
-    panel.append(at);
-  }
-  const sk = el('div', { class: 'card' }, el('h3', {}, 'PERÍCIAS'));
-  const sg = el('div', { class: 'grid2' });
-  for (const k of d.skills || []) sg.append(el('button', { onclick: () => roll(s, 'skill', { skill: k.id }) }, el('span', {}, k.name + (k.prof ? ' ●' : '')), el('b', {}, sign(k.bonus))));
-  sk.append(sg); panel.append(sk);
-  if ((d.resources || []).length) {
-    panel.append(el('div', { class: 'card' }, el('h3', {}, 'RECURSOS'), ...d.resources.map(r =>
-      el('div', { class: 'row', style: 'margin-bottom:4px' }, el('b', { style: 'flex:1' }, r.name), el('span', { class: 'gold' }, r.uses),
-        el('button', { onclick: () => send({ type: 'web_resource', sheetId: s.id, name: r.name }) }, 'Usar')))));
-  }
-  if ((d.spells || []).length) {
-    const sp = el('div', { class: 'card' }, el('h3', {}, 'MAGIAS'));
-    if ((d.slots || []).length) sp.append(el('div', { class: 'muted', style: 'margin-bottom:6px' },
-      'Espaços: ' + d.slots.map(x => `${x.level}º ${x.current}/${x.max}`).join('   ')));
-    for (const m of d.spells) {
-      const row = el('div', { class: 'row', style: 'margin-bottom:6px' },
-        el('b', { style: 'flex:1' }, (m.level === 0 ? 'Truque' : m.level + 'o') + '  ' + m.name + (m.concentration ? ' (C)' : '')),
-        m.dice ? el('span', { class: 'muted' }, m.dice) : null);
-      let slotSel = null;
-      if (m.level > 0) {
-        const avail = (d.slots || []).filter(x => x.level >= m.level && x.current > 0);
-        if (avail.length > 1) {
-          slotSel = el('select', {}); for (const x of avail) slotSel.append(el('option', { value: x.level }, x.level + 'o'));
-          row.append(slotSel);
-        }
-      }
-      row.append(el('button', { class: 'primary', onclick: () => {
-        send({ type: 'web_cast', sheetId: s.id, index: m.index, slot: slotSel ? parseInt(slotSel.value, 10) : m.level,
-          targets: [...S.targets], hidden: $('hiddenRolls').checked });
-        document.querySelector('nav button[data-tab="chat"]').click();
-      } }, 'Conjurar'));
-      sp.append(row);
-    }
-    sp.append(el('div', { class: 'muted' }, 'Mire os alvos no mapa antes: Fireball faz eles rolarem a salvaguarda; Bless entra neles.'));
-    panel.append(sp);
-  }
+  for (const [m, label] of [['normal', 'Normal'], ['advantage', 'Vantagem'], ['disadvantage', 'Desvantagem']])
+    top.append(el('button', { class: S.rollMode === m ? 'on' : '', onclick: () => { S.rollMode = m; renderSheet(true); } }, label));
+  panel.append(sheetHeader(s, d));
+  const tabs = el('div', { class: 'sheet-tabs' });
+  for (const [id, label] of SHEET_TABS) tabs.append(el('button', { class: S.sheetTab === id ? 'on' : '', onclick: () => { S.sheetTab = id; renderSheet(true); panel.scrollTop = 0; } }, label));
+  panel.append(tabs);
+  const out = el('div', { class: 'sheet-cols' });
+  ({ main: sheetMain, magic: sheetMagic, bag: sheetBag, person: sheetPerson })[S.sheetTab](s, d, out);
+  panel.append(out);
+  if (S.sheetTab === 'person') panel.append(importSheetButton());
+  if (gone) panel.append(gone);
+  panel.scrollTop = scroll;
 }
 function stat(l, v) { return el('div', { class: 'stat' }, el('div', { class: 'l' }, l), el('div', { class: 'v' }, String(v))); }
 function statBtn(l, v, fn) { const b = el('button', { class: 'stat', onclick: fn }, el('div', { class: 'l' }, l), el('div', { class: 'v' }, String(v))); return b; }

@@ -44,7 +44,10 @@ public final class CompendiumToSheet {
                                          Collection<Skill> chosenSkills) {
         List<String> changes = new ArrayList<>();
         sheet.setClassName(dndClass.getClassName());
-        if (subclass != null) sheet.setSubclass(subclass.getName());
+        if (subclass != null) {
+            sheet.setSubclass(subclass.getName());
+            sheet.setSubclassSource(subclass.getSourceCode());
+        }
         if (dndClass.getHitDieFaces() > 0) {
             sheet.setHitDie("d" + dndClass.getHitDieFaces());
             changes.add("dado de vida d" + dndClass.getHitDieFaces());

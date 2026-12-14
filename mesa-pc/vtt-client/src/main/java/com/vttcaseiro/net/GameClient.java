@@ -107,10 +107,6 @@ public class GameClient {
             onMapPing(player, x, y);
         }
 
-        /** O mestre travou (ou soltou) a camera; centro e zoom da tela dele. */
-        default void onCameraLock(boolean locked, double x, double y, double zoom) {
-        }
-
         /** Zonas da cena mudaram. */
         default void onZonesSync(java.util.List<com.vttcaseiro.model.MapZone> zones) {
         }
@@ -275,6 +271,10 @@ public class GameClient {
 
         /** Ficha escondida pelo mestre depois de ja ter chegado: apagar a copia local. */
         default void onCharacterRemoved(String id) {
+        }
+
+        /** A ficha foi apagada da mesa pra todos ({@code by} = quem apagou; null = ja estava apagada quando entrei). */
+        default void onCharacterDeleted(String characterId, String by) {
         }
 
         /** Monstro escondido pelo mestre depois de ja ter chegado. */
@@ -737,10 +737,7 @@ public class GameClient {
             case "limit" -> { if (msg.limit != null) listener.onLimit(msg.limit); }
             case "session_answer" -> { if (msg.sessionAnswer != null) listener.onSessionAnswer(msg.sessionAnswer); }
             case "shop_request" -> { if (msg.shopRequest != null) listener.onShopRequest(msg.shopRequest); }
-            case "camera_lock" -> {
-                if (msg.x != null && msg.y != null) listener.onCameraLock(Boolean.TRUE.equals(msg.locked), msg.x, msg.y,
-                        msg.zoom == null ? 1 : msg.zoom);
-            }
+            case "camera_lock" -> { } // versoes antigas travavam a camera; agora cada um mexe so na sua
             case "zones_sync" -> listener.onZonesSync(msg.zones != null ? msg.zones : java.util.List.of());
             case "zone_event" -> {
                 if (msg.zones != null && !msg.zones.isEmpty() && msg.token != null)
@@ -855,7 +852,9 @@ public class GameClient {
                 if (msg.campaign != null) listener.onCampaignSync(msg.campaign.sanitize());
             }
             case "character_remove" -> {
-                if (msg.text != null) listener.onCharacterRemoved(msg.text);
+                if (msg.text == null) return;
+                if (Boolean.TRUE.equals(msg.sheetDeleted)) listener.onCharacterDeleted(msg.text, msg.player);
+                else listener.onCharacterRemoved(msg.text);
             }
             case "mob_remove" -> {
                 if (msg.text != null) listener.onMobRemoved(msg.text);
@@ -1179,6 +1178,20 @@ public class GameClient {
         }
     }
 
+    /** Ficha criada, importada ou recuperada por aqui: vale mesmo que ela ja tenha sido apagada da mesa. */
+    public void sendCharacterRestored(CharacterSheet character) {
+        NetMessage m = NetMessage.characterSync(character);
+        m.sheetRestored = true;
+        send(m);
+        pushImageAssetIfNew(character.getPortraitImageAssetId());
+        pushTemplatePages(character.getTemplate());
+    }
+
+    /** Apaga a ficha pra mesa inteira (o servidor so aceita do dono ou do mestre). */
+    public void sendCharacterDeleted(String id) {
+        send(NetMessage.characterDeleted(id, null));
+    }
+
     private void pushTemplatePages(com.vttcaseiro.character.SheetTemplate t) {
         if (t == null) return;
         for (com.vttcaseiro.character.SheetTemplate.Page p : t.getPages()) pushImageAssetIfNew(p.assetId);
@@ -1288,10 +1301,6 @@ public class GameClient {
 
     public void sendMapPull(double x, double y) {
         send(NetMessage.mapPull(x, y));
-    }
-
-    public void sendCameraLock(boolean locked, double x, double y, double zoom) {
-        send(NetMessage.cameraLock(locked, x, y, zoom));
     }
 
     public void sendZonesSync(java.util.List<com.vttcaseiro.model.MapZone> zones) {

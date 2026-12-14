@@ -88,6 +88,10 @@ public final class Keybindings {
         add("rotate", "Girar 45° (Shift: volta)", KeyCode.R);
         add("hide", "Esconder / revelar (mestre)", KeyCode.H);
         add("mytoken", "Ir até o meu token (de novo: o próximo)", KeyCode.C);
+        add("pan.up", "Andar pelo mapa: cima (só a sua tela)", KeyCode.W);
+        add("pan.left", "Andar pelo mapa: esquerda", KeyCode.A);
+        add("pan.down", "Andar pelo mapa: baixo", KeyCode.S);
+        add("pan.right", "Andar pelo mapa: direita", KeyCode.D);
         add("help", "Ajuda dos atalhos", KeyCode.F1);
         add("search", "Busca única (fichas, monstros, cenas...)", new Combo(KeyCode.K, true, false, false));
         add("undo", "Desfazer no mapa", new Combo(KeyCode.Z, true, false, false));

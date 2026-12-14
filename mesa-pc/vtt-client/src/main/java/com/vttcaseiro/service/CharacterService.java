@@ -89,6 +89,11 @@ public class CharacterService {
         return null;
     }
 
+    /** Id da ficha deste arquivo (null = nao existe ou nao abre). */
+    public String idOf(String file) {
+        return file == null ? null : idIn(file);
+    }
+
     private String idIn(String file) {
         for (Map.Entry<String, String> e : savedNames.entrySet()) if (e.getValue().equalsIgnoreCase(file)) return e.getKey();
         try {
@@ -231,6 +236,18 @@ public class CharacterService {
         repository.deleteCharacter(name);
         savedNames.remove(characterId);
         openCharacters.remove(characterId);
+        return name;
+    }
+
+    /** Apagada da mesa por outra pessoa: some daqui tambem, mas fica no historico (da pra recuperar). Devolve o nome. */
+    public String deleteById(String characterId) throws IOException {
+        Optional<CharacterSheet> s = findById(characterId);
+        if (s.isEmpty()) return null;
+        String saved = currentFile(characterId);
+        String name = saved != null ? saved : MesaRepository.fileNameOf(s.get().getName());
+        delete(name);
+        openCharacters.remove(characterId);
+        savedNames.remove(characterId);
         return name;
     }
 

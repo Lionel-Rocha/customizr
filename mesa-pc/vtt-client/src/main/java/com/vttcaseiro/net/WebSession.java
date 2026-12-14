@@ -124,6 +124,14 @@ final class WebSession implements TableService.Port {
                     }
                 }
             }
+            case "character_remove" -> {
+                if (m.text == null) break;
+                try {
+                    chars.removeById(m.text);
+                } catch (IOException | RuntimeException ex) {
+                    log.warn("Ficha apagada ficou na copia web: " + ex.getMessage());
+                }
+            }
             case "mob_sync" -> { if (m.mob != null && m.mob.getId() != null) mobs.put(m.mob.getId(), m.mob); }
             case "welcome" -> {
                 if (m.playerId != null) playerId = m.playerId; // o servidor pode ter dado outro id
@@ -370,6 +378,97 @@ final class WebSession implements TableService.Port {
         sendCharacterSync(s);
     }
 
+    /** Campos da ficha mudados no navegador ("set": so os da lista de WebSheetEdit entram). */
+    synchronized void webSheetEdit(JsonObject o) {
+        Optional<CharacterSheet> maybe = mySheet(o);
+        if (maybe.isEmpty() || !o.has("set") || !o.get("set").isJsonObject()) return;
+        CharacterSheet changed;
+        try {
+            changed = WebSheetEdit.apply(maybe.get(), o.getAsJsonObject("set"));
+        } catch (IllegalArgumentException ex) {
+            error("Não deu pra mudar a ficha: " + ex.getMessage());
+            sendBack(maybe.get()); // a tela volta pro que vale
+            return;
+        }
+        store(changed);
+        table.pushSheetToTokens(changed);
+    }
+
+    /** Descansos, dado de vida e apagar/recuperar pela ficha do navegador. */
+    synchronized void webSheetAction(JsonObject o) {
+        String action = String.valueOf(str(o, "action"));
+        if (action.equals("restore")) { // ela nao esta mais aqui: quem confere o dono e o servidor
+            if (str(o, "sheetId") != null) toGame.accept(NetCodec.encode(NetMessage.characterRestore(str(o, "sheetId"))));
+            return;
+        }
+        Optional<CharacterSheet> maybe = mySheet(o);
+        if (maybe.isEmpty()) return;
+        CharacterSheet s = maybe.get();
+        switch (action) {
+            case "delete" -> {
+                toGame.accept(NetCodec.encode(NetMessage.characterDeleted(s.getId(), null)));
+                return;
+            }
+            case "longRest" -> announce(s.getName() + " terminou um descanso longo: " + TableService.longRestDetail(s) + ".");
+            case "shortRest" -> {
+                List<String> back = s.recoverResources(false);
+                announce(s.getName() + " faz um descanso curto" + (back.isEmpty() ? "." : " e recupera " + String.join(", ", back) + "."));
+            }
+            case "hitDie" -> {
+                String die = str(o, "die");
+                if (!CharacterSheet.HIT_DIE_TYPES.contains(String.valueOf(die)) || !s.spendHitDie(die)) {
+                    error(s.getName() + " não tem mais dado de vida " + die + ".");
+                    return;
+                }
+                int con = CharacterSheet.abilityModifier(s.getConstitution());
+                String expression = "1" + die + (con == 0 ? "" : con > 0 ? "+" + con : String.valueOf(con));
+                // quem rola e o servidor, como as outras: a cura entra quando o resultado volta
+                send(rollMsg(s.getName() + " - Dado de vida", expression, null, 0, false), r -> {
+                    CharacterSheet now = chars.findById(s.getId()).orElse(s);
+                    int before = now.hpNow();
+                    now.heal(Math.max(0, r.total()));
+                    announce(now.getName() + " gasta um dado de vida e recupera " + (now.hpNow() - before) + " PV.");
+                    store(now);
+                    table.pushSheetToTokens(now);
+                });
+            }
+            case "deathSave" -> {
+                send(rollMsg(s.getName() + " - Teste contra a morte", "1d20", null, 0, o.has("hidden") && o.get("hidden").getAsBoolean()), r -> {
+                    CharacterSheet now = chars.findById(s.getId()).orElse(s);
+                    int natural = r.naturalD20() == null ? r.total() : r.naturalD20();
+                    CharacterSheet.DeathSaveOutcome outcome = now.applyDeathSave(natural);
+                    String text = CharacterSheet.describeDeathSave(now.getName(), outcome, natural,
+                            now.getDeathSaveSuccesses(), now.getDeathSaveFailures());
+                    if (text != null) announce(text);
+                    store(now);
+                    table.pushSheetToTokens(now);
+                });
+                return;
+            }
+            default -> {
+                return;
+            }
+        }
+        store(s);
+        table.pushSheetToTokens(s);
+    }
+
+    /** Guarda na copia daqui e manda pra mesa (e de volta pro navegador). */
+    private void store(CharacterSheet s) {
+        try {
+            chars.storeFromNetwork(s);
+        } catch (IOException | RuntimeException ex) {
+            log.warn("Ficha não guardada na cópia web: " + ex.getMessage());
+        }
+        sendCharacterSync(s);
+    }
+
+    private void sendBack(CharacterSheet s) {
+        JsonObject obj = com.google.gson.JsonParser.parseString(NetCodec.encode(NetMessage.characterSync(s))).getAsJsonObject();
+        obj.add("derived", WebGateway.derived(s));
+        toBrowser.accept(obj.toString());
+    }
+
     /** Mestre pelo navegador: as acoes essenciais da mesa, com as regras do programa. */
     synchronized void webGm(JsonObject o) {
         if (!gm) {
@@ -442,10 +541,7 @@ final class WebSession implements TableService.Port {
     public void sendCharacterSync(CharacterSheet s) {
         String line = NetCodec.encode(NetMessage.characterSync(s));
         toGame.accept(line);
-        // O servidor manda a ficha pros OUTROS: o proprio navegador recebe daqui.
-        JsonObject obj = com.google.gson.JsonParser.parseString(line).getAsJsonObject();
-        obj.add("derived", WebGateway.derived(s));
-        toBrowser.accept(obj.toString());
+        sendBack(s); // o servidor manda a ficha pros OUTROS: o proprio navegador recebe daqui
     }
 
     @Override

@@ -1838,7 +1838,7 @@
 .action-bar-icon {
     -fx-padding: 4 7 4 7;
 }
-/* camera guiada pelo mestre */
+/* faixa no alto do mapa ("sua vez") */
 .camera-banner {
     -fx-background-color: -c-accent-deep;
     -fx-text-fill: -c-accent-text;
@@ -1847,12 +1847,6 @@
     -fx-background-radius: 999;
     -fx-padding: 4 14 4 14;
     -fx-font-weight: bold;
-}
-.camera-lock-on {
-    -fx-background-color: -c-accent-deep;
-    -fx-border-color: -c-accent;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
 }
 /* mestre vendo o mapa como um jogador */
 .perspective-bar {

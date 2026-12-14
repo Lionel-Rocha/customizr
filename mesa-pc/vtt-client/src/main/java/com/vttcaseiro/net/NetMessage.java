@@ -87,8 +87,8 @@ public class NetMessage {
     public Boolean sideView;
 
     /**
-     * "map_ping" com {@code pull}: o mestre puxa a tela de todos pra aquele ponto. "camera_lock": o mestre trava (ou
-     * solta) a camera dos jogadores; vem com o centro (x, y) e o {@code zoom} da tela dele.
+     * "map_ping" com {@code pull}: o mestre puxa a tela de todos pra aquele ponto. "camera_lock": so
+     * existe pra soltar a tela de quem ainda usa uma versao que deixava o mestre travar a camera dos outros.
      */
     public Boolean pull;
     public Boolean locked;
@@ -749,6 +749,27 @@ public class NetMessage {
         return m;
     }
 
+    /** "character_remove" de verdade: a ficha foi apagada pra todos (sem isto, ela so foi escondida deste jogador). */
+    public Boolean sheetDeleted;
+    /** "character_sync" de uma ficha recuperada: volta a valer mesmo tendo sido apagada. */
+    public Boolean sheetRestored;
+
+    /** A ficha (text = id) foi apagada da mesa por {@code by} (null = ja estava apagada quando este programa entrou). */
+    public static NetMessage characterDeleted(String id, String by) {
+        NetMessage m = characterRemove(id);
+        m.sheetDeleted = true;
+        m.player = by;
+        return m;
+    }
+
+    /** Pede de volta a ficha apagada (text = id) que o servidor ainda guarda. */
+    public static NetMessage characterRestore(String id) {
+        NetMessage m = new NetMessage();
+        m.type = "character_restore";
+        m.text = id;
+        return m;
+    }
+
     /** O monstro (text = id) saiu da vista deste jogador. */
     public static NetMessage mobRemove(String id) {
         NetMessage m = new NetMessage();
@@ -914,13 +935,14 @@ public class NetMessage {
         return m;
     }
 
-    public static NetMessage cameraLock(boolean locked, double x, double y, double zoom) {
+    /** Solta a camera de quem tem uma versao antiga (nela o mestre podia travar a vista de todos). */
+    public static NetMessage cameraUnlock() {
         NetMessage m = new NetMessage();
         m.type = "camera_lock";
-        m.locked = locked;
-        m.x = x;
-        m.y = y;
-        m.zoom = zoom;
+        m.locked = false;
+        m.x = 0.0;
+        m.y = 0.0;
+        m.zoom = 1.0;
         return m;
     }
 

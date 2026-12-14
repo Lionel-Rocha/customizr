@@ -106,8 +106,6 @@ public class GameServer {
         return false;
     }
 
-    /** Camera travada pelo mestre, por cena ("" = a do grupo): quem entra depois ja chega travado. */
-    private final Map<String, NetMessage> cameraLocks = new java.util.HashMap<>();
     /** Cena de historia na tela de todos (null = nenhuma). */
     private com.vttcaseiro.model.StoryScene story;
     /** Alguem pediu pausa (nao guarda quem). */
@@ -140,6 +138,11 @@ public class GameServer {
     private final Map<String, MobSheet> sharedMobs = new ConcurrentHashMap<>();
     /** id da ficha -> playerId de quem a sincronizou primeiro. */
     private final Map<String, String> characterOwners = new ConcurrentHashMap<>();
+    /** Fichas apagadas da mesa: copia velha de quem estava fora nao as traz de volta. So {@link #characterOwners} continua. */
+    private final java.util.LinkedHashSet<String> deletedSheetIds = new java.util.LinkedHashSet<>();
+    /** A ultima versao das apagadas, pra recuperar (menos as que este servidor nunca viu). */
+    private final Map<String, CharacterSheet> deletedSheets = new java.util.LinkedHashMap<>();
+    private static final int MAX_DELETED_SHEETS = 500;
     /** Limite de tentativas de senha por IP (ver LoginGuard). */
     private final LoginGuard loginGuard = new LoginGuard();
     /** O mesmo, so pros chutes da senha de mestre. */
@@ -500,8 +503,7 @@ public class GameServer {
     /** Tudo o que ja foi sincronizado na mesa, do jeito que este papel ve (ao entrar e ao mudar de papel). */
     private void sendTableState(ClientHandler from, PlayerSession session) {
         from.send(NetMessage.sceneSync(sceneFor(from)));
-        NetMessage lock = cameraLocks.get("");
-        if (lock != null && !session.gm() && !curtain(from)) from.send(lock);
+        if (!session.gm()) from.send(NetMessage.cameraUnlock());
         from.send(NetMessage.tablePause(paused));
         from.send(NetMessage.chatLock(chatLocked));
         from.send(NetMessage.story(story));
@@ -511,6 +513,7 @@ public class GameServer {
         // entrada dele.
         sharedCharacters.values().stream().filter(sheet -> canSeeCharacter(from, sheet))
                 .forEach(sheet -> from.send(NetMessage.characterSync(sheet)));
+        deletedSheetIds.forEach(id -> from.send(NetMessage.characterDeleted(id, null)));
         sharedMobs.values().stream().filter(mob -> from.isGm() || !mob.isHiddenFromPlayers())
                 .forEach(mob -> from.send(NetMessage.mobSync(mob)));
         sharedHandouts.values().stream().filter(h -> from.isGm() || h.isFor(session.playerName()))
@@ -761,6 +764,8 @@ public class GameServer {
         String groupKey;
         Map<String, CharacterSheet> characters;
         Map<String, String> owners;
+        List<String> deletedSheetIds;
+        Map<String, CharacterSheet> deletedSheets;
         com.vttcaseiro.model.Campaign campaign;
         Map<String, MobSheet> mobs;
         Party party;
@@ -780,6 +785,8 @@ public class GameServer {
             s.groupKey = groupKey;
             s.characters = new java.util.LinkedHashMap<>(sharedCharacters);
             s.owners = new java.util.LinkedHashMap<>(characterOwners);
+            s.deletedSheetIds = new java.util.ArrayList<>(deletedSheetIds);
+            s.deletedSheets = new java.util.LinkedHashMap<>(deletedSheets);
             s.campaign = sharedCampaign;
             s.mobs = new java.util.LinkedHashMap<>(sharedMobs);
             s.party = sharedParty;
@@ -814,6 +821,8 @@ public class GameServer {
             sideScenes.clear();
             if (s.characters != null) s.characters.forEach((k, v) -> { if (k != null && v != null) sharedCharacters.put(k, v); });
             if (s.owners != null) s.owners.forEach((k, v) -> { if (k != null && v != null) characterOwners.put(k, v); });
+            if (s.deletedSheetIds != null) s.deletedSheetIds.stream().filter(java.util.Objects::nonNull).forEach(deletedSheetIds::add);
+            if (s.deletedSheets != null) s.deletedSheets.forEach((k, v) -> { if (k != null && v != null) deletedSheets.put(k, v); });
             sharedCampaign = s.campaign;
             if (s.mobs != null) s.mobs.forEach((k, v) -> { if (k != null && v != null) sharedMobs.put(k, v); });
             sharedParty = s.party;
@@ -1086,13 +1095,7 @@ public class GameServer {
                     out.player = from.getSession().playerName();
                     broadcastExcept(out, from);
                 }
-                case "camera_lock" -> {
-                    if (!from.isGm() || msg.x == null || msg.y == null) break;
-                    String k = ctxKey == null ? "" : ctxKey;
-                    if (Boolean.TRUE.equals(msg.locked)) cameraLocks.put(k, msg);
-                    else cameraLocks.remove(k);
-                    broadcastExcept(msg, from);
-                }
+                case "camera_lock" -> { } // so versoes antigas mandam: a vista de cada um e so dele
                 case "audio" -> {
                     if (!from.isGm() || msg.audio == null) break;
                     com.vttcaseiro.model.AudioCommand c = msg.audio;
@@ -1372,6 +1375,15 @@ public class GameServer {
                                     "A ficha \"" + msg.character.getName() + "\" pertence a outro jogador."));
                             break;
                         }
+                        if (deletedSheetIds.contains(sheetId)) {
+                            if (!Boolean.TRUE.equals(msg.sheetRestored)) {
+                                from.send(NetMessage.characterDeleted(sheetId, null)); // copia velha: avisa que ja foi apagada
+                                break;
+                            }
+                            deletedSheetIds.remove(sheetId);
+                            deletedSheets.remove(sheetId);
+                        }
+                        msg.sheetRestored = null;
                         // O mestre pode passar a ficha pra outro jogador (ownerPlayerId novo).
                         characterOwners.put(sheetId, from.isGm() && declared != null ? declared : owner);
                         sharedCharacters.put(sheetId, msg.character);
@@ -1386,6 +1398,45 @@ public class GameServer {
                         }
                         resyncAll(); // dono novo da ficha = olhos novos na visao dinamica
                     }
+                }
+                case "character_remove" -> {
+                    if (msg.text == null || msg.text.length() > 100) break;
+                    String sheetId = msg.text;
+                    CharacterSheet sheet = sharedCharacters.get(sheetId);
+                    if (!from.isGm() && (sheet == null || !ownsSheet(from, sheet))) {
+                        if (sheet != null) from.send(NetMessage.chat("servidor", "Só o dono da ficha ou o mestre pode apagar."));
+                        break;
+                    }
+                    if (sheet == null && deletedSheetIds.contains(sheetId)) break;
+                    sharedCharacters.remove(sheetId);
+                    deletedSheetIds.add(sheetId);
+                    if (sheet != null) deletedSheets.put(sheetId, sheet);
+                    while (deletedSheetIds.size() > MAX_DELETED_SHEETS) {
+                        String oldest = deletedSheetIds.iterator().next();
+                        deletedSheetIds.remove(oldest);
+                        deletedSheets.remove(oldest);
+                    }
+                    // todo mundo, junto: mestre, jogadores, navegador e quem apagou
+                    String line = NetCodec.encode(NetMessage.characterDeleted(sheetId, from.getSession().playerName()));
+                    for (ClientHandler c : clients) if (c.getSession() != null) c.sendEncoded(line);
+                    if (sharedParty != null && sharedParty.getCharacterIds().remove(sheetId)) broadcast(NetMessage.partySync(sharedParty));
+                }
+                case "character_restore" -> {
+                    CharacterSheet sheet = msg.text == null ? null : deletedSheets.get(msg.text);
+                    if (sheet == null) {
+                        from.send(NetMessage.chat("servidor", "Essa ficha não está mais guardada aqui. O mestre ou o dono ainda pode "
+                                + "recuperar pelo programa (Fichas > Mais)."));
+                        break;
+                    }
+                    if (!from.isGm() && !ownsSheet(from, sheet)) {
+                        from.send(NetMessage.chat("servidor", "Só o dono da ficha ou o mestre pode recuperar."));
+                        break;
+                    }
+                    deletedSheetIds.remove(msg.text);
+                    deletedSheets.remove(msg.text);
+                    sharedCharacters.put(msg.text, sheet);
+                    String line = NetCodec.encode(NetMessage.characterSync(sheet));
+                    for (ClientHandler c : clients) if (c.getSession() != null && canSeeCharacter(c, sheet)) c.sendEncoded(line);
                 }
                 case "mob_sync" -> {
                     if (!from.isGm()) {
@@ -1918,8 +1969,7 @@ public class GameServer {
             }
         }
         target.send(NetMessage.sceneSwitch(sceneFor(target)));
-        NetMessage lock = cameraLocks.get(key == null ? "" : key);
-        target.send(lock != null ? lock : NetMessage.cameraLock(false, 0, 0, 1)); // a camera da cena nova
+        target.send(NetMessage.cameraUnlock());
         target.send(NetMessage.chat("servidor", key == null ? "Você voltou pra cena do grupo."
                 : "O mestre levou você pra outra cena (o resto do grupo não vê o que acontece aqui)."));
         pruneSides();
@@ -2152,7 +2202,7 @@ public class GameServer {
     /** Mensagens que mostram o que tem na cena (nao vao pro jogador enquanto ela esta escondida). */
     private static final java.util.Set<String> SCENE_TYPES = java.util.Set.of("move_token", "add_token", "update_token",
             "remove_token", "objects_sync", "pins_sync", "walls_sync", "door_toggle", "drawing_add", "drawing_remove",
-            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "camera_lock", "map_fx", "map_cursor", "map_measure");
+            "drawing_clear", "fog_sync", "encounter_sync", "map_ping", "map_fx", "map_cursor", "map_measure");
 
     /** Intervalo minimo entre duas posicoes do mouse de uma pessoa. */
     static final long CURSOR_EVERY_MS = 60;
@@ -2200,12 +2250,16 @@ public class GameServer {
         return false;
     }
 
-    /** Ficha escondida: so o mestre e o dono recebem. */
-    private boolean canSeeCharacter(ClientHandler c, CharacterSheet sheet) {
-        if (c.isGm() || !sheet.isHiddenFromPlayers()) return true;
+    private boolean ownsSheet(ClientHandler c, CharacterSheet sheet) {
         String owner = characterOwners.get(sheet.getId());
         if (owner == null) owner = sheet.getOwnerPlayerId();
         return owner != null && c.getSession() != null && owner.equals(c.getSession().playerId());
+    }
+
+    /** Ficha escondida: so o mestre e o dono recebem. */
+    private boolean canSeeCharacter(ClientHandler c, CharacterSheet sheet) {
+        if (c.isGm() || !sheet.isHiddenFromPlayers()) return true;
+        return ownsSheet(c, sheet);
     }
 
     public void stop() {

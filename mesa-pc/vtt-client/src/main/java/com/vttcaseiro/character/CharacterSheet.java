@@ -132,6 +132,8 @@ public class CharacterSheet {
     // ------------------------------------------------------------------
 
     private String subclass;
+    /** Sigla do livro da subclasse ("XGE"); null = digitada a mao ou ficha antiga. */
+    private String subclassSource;
     private int experiencePoints;
 
     /** PV temporario -- some primeiro quando o personagem toma dano. */
@@ -646,7 +648,21 @@ public class CharacterSheet {
     // ------------------------------------------------------------------
 
     public String getSubclass() { return subclass; }
-    public void setSubclass(String subclass) { this.subclass = subclass; }
+    /** Trocar o nome solta o livro de antes (quem sabe o livro chama {@link #setSubclassSource} depois). */
+    public void setSubclass(String subclass) {
+        if (!java.util.Objects.equals(this.subclass, subclass)) subclassSource = null;
+        this.subclass = subclass;
+    }
+
+    public String getSubclassSource() { return subclassSource == null || subclassSource.isBlank() ? null : subclassSource; }
+    public void setSubclassSource(String code) { this.subclassSource = code; }
+
+    /** "Hexblade — Xanathar's Guide to Everything (XGE)" (sem livro conhecido: so o nome). */
+    public String subclassWithBook() {
+        String name = subclass == null ? "" : subclass;
+        return name.isBlank() || getSubclassSource() == null ? name
+                : name + " — " + com.vttcaseiro.content.Books.label(getSubclassSource());
+    }
 
     public int getExperiencePoints() { return experiencePoints; }
     public void setExperiencePoints(int xp) { this.experiencePoints = Math.max(0, xp); }

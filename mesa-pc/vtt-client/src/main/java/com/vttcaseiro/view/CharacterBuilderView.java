@@ -205,8 +205,7 @@ public class CharacterBuilderView {
         ComboBox<DndClass> classBox = combo(classes, DndClass::toString);
         classBox.setId("builderClass");
         classBox.setValue(builder.getDndClass());
-        ComboBox<Subclass> subclassBox = combo(List.of(), s -> s.getName()
-                + (s.getSourceCode() == null ? "" : " (" + s.getSourceCode() + ")"));
+        ComboBox<Subclass> subclassBox = combo(List.of(), com.vttcaseiro.content.Books::label);
         subclassBox.setId("builderSubclass");
         TextArea text = text();
         boolean[] filling = {false};

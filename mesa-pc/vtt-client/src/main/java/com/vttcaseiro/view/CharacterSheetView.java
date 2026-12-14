@@ -464,8 +464,20 @@ public class CharacterSheetView {
         identity.add(nameField, 0, 0, 4, 1);
         addLabeled(identity, 0, 1, "Classe", textField(sheet::getClassName, sheet::setClassName));
         addLabeled(identity, 1, 1, "Subclasse", textField(sheet::getSubclass, sheet::setSubclass));
+        Label subclassBook = derived(() -> com.vttcaseiro.content.Books.label(sheet.getSubclassSource()));
+        subclassBook.getStyleClass().add("label-muted");
+        subclassBook.setTooltip(new Tooltip("Livro de onde veio a subclasse. Quem preenche é o \"Aplicar classe\" ou o criador "
+                + "guiado; digitar outro nome no campo tira o livro."));
+        Runnable bookVisible = () -> {
+            subclassBook.setVisible(sheet.getSubclassSource() != null);
+            subclassBook.setManaged(sheet.getSubclassSource() != null);
+        };
+        derivedUpdaters.add(bookVisible);
+        bookVisible.run();
         addLabeled(identity, 2, 1, "Espécie", textField(sheet::getSpecies, sheet::setSpecies));
         addLabeled(identity, 3, 1, "Antecedente", textField(sheet::getBackground, sheet::setBackground));
+
+        identity.add(subclassBook, 1, 5, 3, 1);
 
         Spinner<Integer> levelSpinner = new Spinner<>(1, 20, sheet.getLevel());
         levelSpinner.setPrefWidth(70);
@@ -1896,15 +1908,18 @@ public class CharacterSheetView {
         Runnable fillForClass = () -> {
             DndClass c = classBox.getValue();
             subclassBox.getItems().setAll("(nenhuma)");
-            if (c != null) subclassBox.getItems().addAll(c.getSubclasses());
+            if (c != null) subclassBox.getItems().addAll(com.vttcaseiro.content.Books.byBook(c.getSubclasses()));
             subclassBox.setValue("(nenhuma)");
             if (c != null) {
-                for (Subclass sc : c.getSubclasses()) {
-                    if (sc.getName().equalsIgnoreCase(orEmpty(sheet.getSubclass()))) subclassBox.setValue(sc);
-                }
+                // a mesma subclasse existe em mais de um livro: vale a do livro que a ficha guardou
+                List<Subclass> same = com.vttcaseiro.content.Books.byBook(c.getSubclasses()).stream()
+                        .filter(sc -> sc.getName().equalsIgnoreCase(orEmpty(sheet.getSubclass()))).toList();
+                same.stream().filter(sc -> sheet.getSubclassSource() != null
+                                && sheet.getSubclassSource().equalsIgnoreCase(sc.getSourceCode())).findFirst()
+                        .or(() -> same.stream().findFirst()).ifPresent(subclassBox::setValue);
             }
             subclassBox.setConverter(new javafx.util.StringConverter<>() {
-                @Override public String toString(Object o) { return o instanceof Subclass sc ? sc.getName() : String.valueOf(o); }
+                @Override public String toString(Object o) { return o instanceof Subclass sc ? com.vttcaseiro.content.Books.label(sc) : String.valueOf(o); }
                 @Override public Object fromString(String text) { return text; }
             });
             skillsPane.getChildren().clear();
@@ -1933,7 +1948,7 @@ public class CharacterSheetView {
         for (CheckBox cb : skillChecks) if (cb.isSelected()) chosen.add((Skill) cb.getUserData());
         var result = CompendiumToSheet.applyClass(sheet, classBox.getValue(), subclass, chosen);
         actions.chat(sheet, sheet.getName() + " agora e " + classBox.getValue().getClassName()
-                + (subclass == null ? "" : " (" + subclass.getName() + ")") + " nível " + sheet.getLevel()
+                + (subclass == null ? "" : " (" + com.vttcaseiro.content.Books.label(subclass) + ")") + " nível " + sheet.getLevel()
                 + ": " + result.summary() + ".");
         changed();
         flushSave(); // grava antes de remontar (reload zera o "pendente")

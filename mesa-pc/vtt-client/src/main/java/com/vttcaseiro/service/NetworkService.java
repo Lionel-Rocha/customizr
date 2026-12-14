@@ -104,9 +104,6 @@ public class NetworkService {
         default void onShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest request) {
         }
 
-        default void onCameraLock(boolean locked, double x, double y, double zoom) {
-        }
-
         default void onZoneEvent(com.vttcaseiro.model.MapZone zone, TokenModel token, String sceneKey, String ownerName) {
         }
 
@@ -244,6 +241,10 @@ public class NetworkService {
         }
 
         default void onCharacterRemoved(String id) {
+        }
+
+        /** A ficha foi apagada da mesa pra todos ({@code by} = quem apagou; null = ja estava apagada quando entrei). */
+        default void onCharacterDeleted(String characterId, String by) {
         }
 
         default void onMobRemoved(String id) {
@@ -832,11 +833,6 @@ public class NetworkService {
             }
 
             @Override
-            public void onCameraLock(boolean locked, double x, double y, double zoom) {
-                listener.onCameraLock(locked, x, y, zoom);
-            }
-
-            @Override
             public void onZoneEvent(com.vttcaseiro.model.MapZone zone, TokenModel token, String sceneKey, String ownerName) {
                 listener.onZoneEvent(zone, token, sceneKey, ownerName);
             }
@@ -1023,6 +1019,11 @@ public class NetworkService {
             }
 
             @Override
+            public void onCharacterDeleted(String id, String by) {
+                listener.onCharacterDeleted(id, by);
+            }
+
+            @Override
             public void onMobRemoved(String id) {
                 listener.onMobRemoved(id);
             }
@@ -1205,6 +1206,17 @@ public class NetworkService {
         // pela ponte: o som vem pela propria ponte (mesma porta, com o codigo da mesa no cookie)
         if (connectedRelayCode != null) return "http://" + connectedHost + ":" + connectedPort;
         return (tls ? "https://" : "http://") + connectedHost + ":" + connectedPort; // a mesma porta do jogo
+    }
+
+    /** Endereco da pagina desta mesa no navegador (hospedando, conectado direto ou pela ponte); null = sem mesa online. */
+    public String webAddress(java.util.List<String> myAddresses) {
+        if (server != null) {
+            if (getWebPort() <= 0) return null;
+            return (isTls() ? "https://" : "http://") + (myAddresses.isEmpty() ? "localhost" : myAddresses.get(0)) + ":" + getWebPort() + "/";
+        }
+        String base = remoteAudioBase();
+        if (base == null || !isConnected()) return null;
+        return base + "/" + (connectedRelayCode != null && !connectedRelayCode.isBlank() ? "?mesa=" + connectedRelayCode.trim() : "");
     }
 
     /** Codigo da mesa na ponte desta conexao (null = conexao direta). */
@@ -1436,6 +1448,14 @@ public class NetworkService {
         if (client != null) client.sendCharacterSync(character);
     }
 
+    public void sendCharacterRestored(CharacterSheet character) {
+        if (client != null) client.sendCharacterRestored(character);
+    }
+
+    public void sendCharacterDeleted(String id) {
+        if (client != null) client.sendCharacterDeleted(id);
+    }
+
     public void sendCampaign(com.vttcaseiro.model.Campaign c) {
         if (client != null) client.sendCampaign(c);
     }
@@ -1562,10 +1582,6 @@ public class NetworkService {
 
     public void sendShopRequest(com.vttcaseiro.net.NetMessage.ShopRequest r) {
         if (client != null) client.sendShopRequest(r);
-    }
-
-    public void sendCameraLock(boolean locked, double x, double y, double zoom) {
-        if (client != null) client.sendCameraLock(locked, x, y, zoom);
     }
 
     public void sendGmView(String sceneKey) {

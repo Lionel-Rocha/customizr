@@ -538,6 +538,11 @@ public class WebGateway {
 
     /** Do servidor pro navegador: ficha ganha os numeros calculados. */
     String enrich(String line, Map<String, CharacterSheet> sheets, String ip) {
+        if (line.contains("\"character_remove\"")) {
+            NetMessage gone = NetCodec.decode(line);
+            if (gone != null && "character_remove".equals(gone.type) && gone.text != null) sheets.remove(gone.text);
+            return line;
+        }
         if (!line.contains("\"character_sync\"")) return line;
         try {
             NetMessage msg = NetCodec.decode(line);
@@ -625,6 +630,7 @@ public class WebGateway {
             JsonObject o = new JsonObject();
             o.addProperty("id", a.name());
             o.addProperty("abbr", a.abbreviationPt());
+            o.addProperty("name", WebSheetEdit.abilityName(a));
             o.addProperty("score", s.abilityScore(a));
             o.addProperty("mod", CharacterSheet.abilityModifier(s.abilityScore(a)));
             o.addProperty("save", s.savingThrowBonus(a));
@@ -639,6 +645,8 @@ public class WebGateway {
             o.addProperty("name", k.getDisplayNamePt());
             o.addProperty("bonus", s.skillBonus(k));
             o.addProperty("prof", s.isSkillProficient(k));
+            o.addProperty("level", s.skillLevel(k));
+            o.addProperty("ability", k.getAbility().name());
             skills.add(o);
         }
         d.add("skills", skills);
@@ -660,10 +668,14 @@ public class WebGateway {
             JsonObject o = new JsonObject();
             o.addProperty("name", r.getName());
             o.addProperty("uses", r.usesText());
+            o.addProperty("current", r.getCurrent());
+            o.addProperty("max", r.getMax());
+            o.addProperty("recharge", r.getRecharge());
             resources.add(o);
         }
         d.add("resources", resources);
         WebSession.addSpells(d, s);
+        WebSheetEdit.addDetails(d, s);
         return d;
     }
 
@@ -693,6 +705,8 @@ public class WebGateway {
                 case "web_resource" -> { session.webResource(o); return null; }
                 case "web_hp" -> { session.webHp(o); return null; }
                 case "web_import" -> { session.webImport(o); return null; }
+                case "web_sheet_edit" -> { session.webSheetEdit(o); return null; }
+                case "web_sheet_action" -> { session.webSheetAction(o); return null; }
                 case "web_gm" -> { session.webGm(o); return null; }
                 case "web_reaction" -> { session.webReaction(o); return null; }
                 default -> { }

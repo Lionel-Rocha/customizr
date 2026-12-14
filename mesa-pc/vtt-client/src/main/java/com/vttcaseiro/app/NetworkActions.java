@@ -39,6 +39,19 @@ final class NetworkActions {
     // ==================================================================
 
     /** IPs desta maquina na rede (IPv4, sem loopback) pra montar o link do navegador. */
+    /**
+     * Endereco desta mesa no navegador com a identidade DESTE programa no fim: quem abre entra como a mesma pessoa (as
+     * mesmas fichas e tokens). Vai depois do "#", que o navegador nunca manda pra rede; a pagina guarda e apaga do endereco.
+     * null = sem mesa online.
+     */
+    String personalWebLink() {
+        String base = ui.networkService.webAddress(localIpv4Addresses());
+        if (base == null) return null;
+        java.util.function.UnaryOperator<String> enc = s -> java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        return base + "#eu=" + enc.apply(AppSettings.getOrCreatePlayerId()) + "&chave=" + enc.apply(AppSettings.getOrCreatePlayerKey());
+    }
+
     static List<String> localIpv4Addresses() {
         List<String> out = new java.util.ArrayList<>();
         try {

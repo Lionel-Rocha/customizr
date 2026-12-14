@@ -1899,7 +1899,7 @@ public class MapView extends Pane {
         this.pullHandler = handler;
     }
 
-    /** Avisado quando a vista muda (zoom, arrastar, centralizar): o mestre com a camera travada manda pros outros. */
+    /** Avisado quando a vista muda (zoom, arrastar, centralizar): a TV ligada neste computador acompanha. */
     public void setViewListener(Runnable listener) {
         this.viewListener = listener;
     }
@@ -1908,7 +1908,7 @@ public class MapView extends Pane {
         if (viewListener != null) viewListener.run();
     }
 
-    /** Camera travada pelo mestre: este jogador nao da zoom nem arrasta a vista. */
+    /** So a tela da TV usa: ela segue o mestre, entao o mouse nao mexe nela. */
     public void setCameraLocked(boolean locked) {
         this.cameraLocked = locked;
     }
@@ -1959,6 +1959,22 @@ public class MapView extends Pane {
                 new javafx.animation.KeyValue(content.translateYProperty(), ty, javafx.animation.Interpolator.EASE_BOTH)));
         panAnimation.setOnFinished(e -> viewChanged());
         panAnimation.play();
+    }
+
+    /** Anda a vista deste computador (pixels de tela; x positivo = olha mais pra direita). */
+    public void panBy(double dx, double dy) {
+        if (cameraLocked) return;
+        if (panAnimation != null) panAnimation.stop();
+        content.setTranslateX(content.getTranslateX() - dx);
+        content.setTranslateY(content.getTranslateY() - dy);
+        viewChanged();
+    }
+
+    /** Aproxima (> 1) ou afasta (< 1) sem tirar do lugar o ponto que esta no meio da tela. */
+    public void zoomBy(double factor) {
+        if (cameraLocked) return;
+        double[] c = viewCenter();
+        applyView(c[0], c[1], zoom * factor, false);
     }
 
     /** Mesma vista do mestre: o zoom dele e o centro dele. */
@@ -4585,7 +4601,7 @@ public class MapView extends Pane {
             return;
         }
         if (e.getButton() == MouseButton.SECONDARY && cameraLocked) {
-            e.consume(); // o mestre esta guiando a camera
+            e.consume(); // TV: segue o mestre
         } else if (e.getButton() == MouseButton.SECONDARY) {
             panStartSceneX = e.getSceneX();
             panStartSceneY = e.getSceneY();

@@ -158,7 +158,7 @@ public final class SheetHistory {
         List<String> out = new ArrayList<>();
         Map<String, Function<CharacterSheet, Object>> fields = new LinkedHashMap<>();
         fields.put("Classe", CharacterSheet::getClassName);
-        fields.put("Subclasse", CharacterSheet::getSubclass);
+        fields.put("Subclasse", CharacterSheet::subclassWithBook);
         fields.put("Nível", CharacterSheet::getLevel);
         fields.put("Espécie", CharacterSheet::getSpecies);
         fields.put("Antecedente", CharacterSheet::getBackground);

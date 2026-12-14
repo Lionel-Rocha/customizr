@@ -171,7 +171,7 @@ public final class CharacterBuilder {
     /** Subclasses que da pra ter neste nivel (vazio = ainda nao escolhe). */
     public List<Subclass> subclassOptions() {
         if (dndClass == null || level < Math.max(1, dndClass.getSubclassUnlockLevel())) return List.of();
-        return dndClass.getSubclasses();
+        return com.vttcaseiro.content.Books.byBook(dndClass.getSubclasses());
     }
 
     public Subclass getSubclass() { return subclass; }
@@ -740,7 +740,7 @@ public final class CharacterBuilder {
     /** Resumo pra conferir antes de criar. */
     public List<String> summary(CharacterSheet sheet) {
         List<String> out = new ArrayList<>();
-        out.add(sheet.getName() + ": " + dndClass.getClassName() + (subclass == null ? "" : " (" + subclass.getName() + ")")
+        out.add(sheet.getName() + ": " + dndClass.getClassName() + (subclass == null ? "" : " (" + com.vttcaseiro.content.Books.label(subclass) + ")")
                 + " nível " + level + ", " + species.getName() + ", " + background.getName());
         out.add("PV " + sheet.getHpMax() + ", CA " + sheet.totalArmorClass() + ", deslocamento " + sheet.getSpeed());
         out.add(String.join("  ", Arrays.stream(Ability.values()).map(a -> a.abbreviationPt() + " " + score(a)).toList()));

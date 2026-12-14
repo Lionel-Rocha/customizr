@@ -422,15 +422,21 @@ final class SheetFiles {
     }
 
     void onDeleteCharacter(String name) {
-        if (!confirmDelete("Apagar a ficha \"" + ui.sheetLabel(name) + "\" desta mesa?\n\nDá pra trazer de volta em "
+        String id = ui.characterService.idOf(name);
+        boolean online = ui.networkService.isConnected();
+        if (online) {
+            CharacterSheet sheet = ui.characterService.findById(id).orElse(null);
+            if (sheet != null && !ui.table.canEditSheet(sheet)) {
+                ui.showError("Só o dono da ficha ou o mestre pode apagar.");
+                return;
+            }
+        }
+        if (!confirmDelete("Apagar a ficha \"" + ui.sheetLabel(name) + "\" desta mesa?\n\n" + (online ? "Ela some pra todos na mesa, na hora. " : "") + "Dá pra trazer de volta em "
                 + "Fichas > Mais > \"Recuperar ficha apagada...\". Tokens dela continuam no mapa.")) return;
         try {
-            CharacterSheetView view = openViewFor(name);
-            if (view != null) {
-                ui.openSheetViews.values().remove(view);
-                view.close();
-            }
+            ui.closeSheetWindows(id);
             ui.characterService.delete(name);
+            ui.sheetDeletedHere(id);
             ui.characterFolders.deleted(name);
             if (ui.lastOpenedCharacter != null
                     && name.equals(com.vttcaseiro.repository.MesaRepository.fileNameOf(ui.lastOpenedCharacter.getName()))) {

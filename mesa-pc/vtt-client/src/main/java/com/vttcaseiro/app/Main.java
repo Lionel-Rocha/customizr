@@ -447,6 +447,7 @@ public class Main extends Application {
     void fillNewCloudMesa(String sceneName) {
         if (!networkService.isConnected() || !networkService.isGm()) return;
         if (sceneName != null && mesaService.listMaps().contains(sceneName)) openMapFromMesa(sceneName, false);
+        shareDeletedSheets();
         String me = networkService.getPlayerId();
         List<String> party = partyService.getParty().getCharacterIds();
         for (CharacterSheet s : characterService.all()) {
@@ -582,6 +583,8 @@ public class Main extends Application {
         // Ctrl+Z desfaz a ultima acao no mapa (campos de texto continuam
         // com o proprio Ctrl+Z, que eles consomem antes deste atalho).
         scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onMapKey);
+        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_RELEASED, e -> panKeys.remove(e.getCode()));
+        stage.focusedProperty().addListener((o, was, now) -> { if (!now) panKeys.clear(); });
         scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onSidebarKey);
         // busca unica e desfazer: atalhos que valem na janela toda (trocaveis em Atalhos do teclado)
         scene.addEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, this::onGlobalKey);
@@ -1788,20 +1791,6 @@ public class Main extends Application {
         boardButton.setTooltip(new Tooltip("Quadro de investigação do grupo: pistas pregadas num mural e ligadas por fios. "
                 + "Todos os jogadores mexem; o mestre vê."));
         boardButton.setOnAction(e -> boardUi.show());
-        cameraLockButton = new ToggleButton(null, com.vttcaseiro.view.Icons.icon("eye", 14));
-        cameraLockButton.getStyleClass().addAll("button-flat", "camera-lock-button");
-        cameraLockButton.setTooltip(new Tooltip("Guiar a câmera: os jogadores veem o mesmo pedaço do mapa que você (zoom e "
-                + "posição) e não mexem na vista até você soltar. Bom pra narrar. Shift+Alt+clique: \"olhem aqui\" "
-                + "(leva a tela de todos pro ponto, sem travar)."));
-        cameraLockButton.setOnAction(e -> sendCameraNow());
-        Runnable cameraButtonByRole = () -> {
-            boolean show = networkService.isGm() && networkService.isConnected();
-            cameraLockButton.setVisible(show);
-            cameraLockButton.setManaged(show);
-            if (!show) cameraLockButton.setSelected(false);
-        };
-        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(cameraButtonByRole));
-        cameraButtonByRole.run();
         Button pauseButton = new Button("Pausa");
         pauseButton.setId("pauseButton");
         pauseButton.getStyleClass().add("button-flat");
@@ -1869,7 +1858,7 @@ public class Main extends Application {
         leaveButton.setTooltip(new Tooltip("Grava tudo, sai desta mesa (desconecta, se estiver online) e volta pra tela de "
                 + "escolher mesa, sem fechar o programa."));
         leaveButton.setOnAction(e -> leaveMesa());
-        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, myTokenButton, returnSceneButton, cameraLockButton, tvButton, pauseButton,
+        bar.getChildren().addAll(brand, sep, title, sceneStrip, spacer, updateButton, searchButton, myTokenButton, returnSceneButton, tvButton, pauseButton,
                 playersStrip, hint, campaignButton, boardButton, gear, connectionButton, netStatusLabel, leaveButton);
         return bar;
     }
@@ -2219,7 +2208,6 @@ public class Main extends Application {
         currentMapName = homeMapName;
         groupMapName = homeGroupMapName;
         sideViewing = false;
-        cameraBanner.setVisible(false);
         if (mapView.hasPerspective()) endViewAs();
         if (mine != null) sceneService.replaceScene(mine);
         scheduleSceneAutosave(); // o que mudei enquanto a conexao abria
@@ -2289,6 +2277,7 @@ public class Main extends Application {
         if (networkService.isSpectator()) return;
         String me = networkService.getPlayerId();
         if (networkService.getHostPort() > 0) {
+            shareDeletedSheets(); // antes de tudo: copia velha de jogador nao traz de volta o que ja foi apagado
             // o servidor acabou de abrir e esta vazio: as fichas dos jogadores e as do grupo vao pra ele
             List<String> party = partyService.getParty().getCharacterIds();
             for (CharacterSheet s : characterService.all()) {
@@ -2297,7 +2286,10 @@ public class Main extends Application {
             }
             networkService.sendPartySync(partyService.getParty());
             shareStatusIcons();
-        } else if (!networkService.isGm() && inOnlineFolder()) {
+            return;
+        }
+        if (inOnlineFolder()) pendingDeletes(java.util.Set::clear).forEach(networkService::sendCharacterDeleted);
+        if (!networkService.isGm() && inOnlineFolder()) {
             // fichas que criei nesta mesa enquanto estava fora do ar
             for (CharacterSheet s : characterService.all()) {
                 if (me.equals(s.getOwnerPlayerId()) && !alreadyThere.contains(s.getId())) networkService.sendCharacterSync(s);
@@ -2323,7 +2315,52 @@ public class Main extends Application {
 
     /** Ficha nova (criada, importada ou duplicada): na mesa online, vai na hora pro mestre. */
     void shareNewSheet(CharacterSheet sheet) {
-        if (networkService.isConnected() && !networkService.isSpectator()) networkService.sendCharacterSync(sheet);
+        if (networkService.isConnected() && !networkService.isSpectator()) networkService.sendCharacterRestored(sheet);
+    }
+
+    /** Fecha as janelas desta ficha (a dela e a do modelo de PDF), se estiverem abertas. */
+    void closeSheetWindows(String id) {
+        if (id == null) return;
+        CharacterSheetView view = openSheetViews.remove(id);
+        if (view != null) view.close();
+        var template = templatesUi.templateViews.remove(id);
+        if (template != null) template.getStage().close();
+    }
+
+    /** Apaguei a ficha aqui: some pra mesa toda agora; com a mesa online fechada, assim que eu entrar nela. */
+    void sheetDeletedHere(String id) {
+        if (id == null) return;
+        if (networkService.isConnected()) {
+            if (!networkService.isSpectator()) networkService.sendCharacterDeleted(id);
+        } else if (inOnlineFolder()) {
+            pendingDeletes(ids -> ids.add(id));
+        }
+    }
+
+    /** Fichas apagadas nesta copia da mesa online enquanto eu estava fora dela. */
+    private java.util.Set<String> pendingDeletes(java.util.function.Consumer<java.util.Set<String>> change) {
+        java.nio.file.Path file = mesaRepository.getRoot().resolve("fichas-apagadas-fora.txt");
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        try {
+            if (java.nio.file.Files.isRegularFile(file)) {
+                for (String line : java.nio.file.Files.readAllLines(file)) if (!line.isBlank()) ids.add(line.strip());
+            }
+            java.util.Set<String> before = new java.util.LinkedHashSet<>(ids);
+            change.accept(ids);
+            if (ids.isEmpty()) java.nio.file.Files.deleteIfExists(file);
+            else if (!ids.equals(before)) com.vttcaseiro.library.AtomicFiles.writeString(file, String.join("\n", ids));
+            return before;
+        } catch (IOException ex) {
+            logEntries.add(LogEntry.error("Não deu pra guardar a lista de fichas apagadas: " + ex.getMessage()));
+            return ids;
+        }
+    }
+
+    /** As apagadas desta mesa (as que estao no historico e nao foram trazidas de volta) valem pra quem entrar. */
+    private void shareDeletedSheets() {
+        for (var d : characterService.deleted()) {
+            if (d.sheet() != null && d.sheet().getId() != null) networkService.sendCharacterDeleted(d.sheet().getId());
+        }
     }
 
     /** Monstros sao do mestre. Na mesa online, jogador so abre os que o mestre mostrou (ou do token que controla). */
@@ -4237,12 +4274,6 @@ public class Main extends Application {
         stack.getChildren().add(turnBanner);
         StackPane.setAlignment(turnBanner, Pos.TOP_CENTER);
         StackPane.setMargin(turnBanner, new Insets(96, 0, 0, 0));
-        cameraBanner.getStyleClass().add("camera-banner");
-        cameraBanner.setMouseTransparent(true);
-        cameraBanner.setVisible(false);
-        stack.getChildren().add(cameraBanner);
-        StackPane.setAlignment(cameraBanner, Pos.TOP_CENTER);
-        StackPane.setMargin(cameraBanner, new Insets(10, 0, 0, 0));
         mapView.setPullHandler(p -> {
             if (!networkService.isGm() || !networkService.isConnected()) return false;
             networkService.sendMapPull(p.getX(), p.getY());
@@ -4250,10 +4281,7 @@ public class Main extends Application {
             logEntries.add(LogEntry.system("Você chamou a atenção de todos pra esse ponto do mapa."));
             return true;
         });
-        mapView.setViewListener(() -> {
-            scheduleCameraSend();
-            syncTvView();
-        });
+        mapView.setViewListener(this::syncTvView); // so a TV ligada neste computador; os outros nunca
         javafx.scene.Node hint = buildEmptyMapHint();
         stack.getChildren().add(hint);
         StackPane.setAlignment(hint, Pos.CENTER);
@@ -7328,6 +7356,37 @@ public class Main extends Application {
             network.openOwnInCloud(where.get(), relayInfo, copyInvite);
         });
         box.getChildren().addAll(cloudButton, hostRow, routerBox, routerInfo, firewallHint, hostMoreToggle, hostMore, relayInfo, copyInvite, playit, tlsCode, webBox, divider());
+        // mesma pessoa no navegador: sem isto ele cria outra identidade e as fichas daqui nao aparecem la
+        Button meOnWeb = new Button("Abrir no navegador como eu", com.vttcaseiro.view.Icons.icon("network", 14));
+        meOnWeb.setTooltip(new Tooltip("Abre esta mesa no navegador com a mesma identidade deste programa: as suas fichas e tokens "
+                + "aparecem lá."));
+        meOnWeb.setOnAction(e -> {
+            String link = network.personalWebLink();
+            if (link != null) getHostServices().showDocument(link);
+        });
+        Button meLink = new Button("Copiar meu link (celular)");
+        meLink.setTooltip(new Tooltip("O mesmo link, pra abrir no seu celular. Ele entra como VOCÊ: não passe pra ninguém."));
+        meLink.setOnAction(e -> {
+            String link = network.personalWebLink();
+            if (link == null) return;
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(link);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+            logEntries.add(LogEntry.system("Seu link foi copiado. Ele entra como você: não passe pra ninguém."));
+        });
+        Label meHint = new Label("Entrar no site por aqui faz ele reconhecer você: as mesmas fichas e tokens. Só precisa uma vez "
+                + "em cada navegador.");
+        meHint.getStyleClass().add("label-muted");
+        meHint.setWrapText(true);
+        VBox meBox = new VBox(4, sectionLabel("Eu no navegador"), new javafx.scene.layout.FlowPane(6, 4, meOnWeb, meLink), meHint);
+        Runnable refreshMe = () -> {
+            boolean show = networkService.isConnected() && networkService.webAddress(List.of()) != null;
+            meBox.setVisible(show);
+            meBox.setManaged(show);
+        };
+        refreshMe.run();
+        networkService.statusProperty().addListener((o, a, b) -> Platform.runLater(refreshMe));
+        box.getChildren().add(meBox);
 
         box.getChildren().add(sectionLabel("Conectar"));
         Button joinButton = new Button("Entrar numa mesa online...", com.vttcaseiro.view.Icons.icon("network", 14));
@@ -11226,7 +11285,7 @@ public class Main extends Application {
         sceneService.getScene().setWeather(kind);
         mapView.setWeather(sceneService.getScene().getWeather());
         if (tvView != null) tvView.setWeather(sceneService.getScene().getWeather());
-        if (networkService.isGm() && networkService.isConnected()) networkService.sendSceneSwitch(sceneService.getScene());
+        if (networkService.isGm() && networkService.isConnected()) networkService.sendSceneUpdate(sceneService.getScene()); // ninguem perde a vista
         scheduleSceneAutosave();
         logEntries.add(LogEntry.system(kind.isEmpty() ? "Clima do mapa desligado." : "Clima no mapa: " + kind + "."));
     }
@@ -11337,25 +11396,6 @@ public class Main extends Application {
         if (tvView == null || mapView == null) return;
         double[] c = mapView.viewCenter();
         tvView.applyView(c[0], c[1], mapView.getZoom());
-    }
-
-    private ToggleButton cameraLockButton;
-    private final Label cameraBanner = new Label("O mestre está guiando a câmera");
-    private final javafx.animation.PauseTransition cameraThrottle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
-
-    /** Vista do mestre mudou: com a camera travada, manda (no maximo umas 8 vezes por segundo). */
-    private void scheduleCameraSend() {
-        if (cameraLockButton == null || !cameraLockButton.isSelected()) return;
-        cameraThrottle.setOnFinished(e -> sendCameraNow());
-        if (cameraThrottle.getStatus() != javafx.animation.Animation.Status.RUNNING) cameraThrottle.playFromStart();
-    }
-
-    private void sendCameraNow() {
-        if (cameraLockButton == null || !networkService.isGm() || !networkService.isConnected()) return;
-        double[] c = mapView.viewCenter();
-        networkService.sendCameraLock(cameraLockButton.isSelected(), c[0], c[1], mapView.getZoom());
-        cameraLockButton.getStyleClass().remove("camera-lock-on");
-        if (cameraLockButton.isSelected()) cameraLockButton.getStyleClass().add("camera-lock-on");
     }
 
     // ---------------- barra de acoes do token escolhido
@@ -12730,19 +12770,6 @@ public class Main extends Application {
         }
 
         @Override
-        public void onCameraLock(boolean locked, double x, double y, double zoom) {
-            onTable(() -> {
-                if (networkService.isGm()) return;
-                boolean was = mapView.isCameraLocked();
-                mapView.setCameraLocked(locked);
-                cameraBanner.setVisible(locked);
-                if (locked) mapView.applyView(x, y, zoom);
-                if (locked != was) logEntries.add(LogEntry.system(locked ? "O mestre está guiando a câmera."
-                        : "Câmera liberada: você pode mexer na vista de novo."));
-            });
-        }
-
-        @Override
         public void onPoll(String id, String author, String question, List<String> options, List<Integer> counts,
                            Integer myVote) {
             onTable(() -> upsertPoll(id, author, question, options, counts, myVote));
@@ -13079,6 +13106,30 @@ public class Main extends Application {
         }
 
         @Override
+        public void onCharacterDeleted(String id, String by) {
+            onTable(() -> {
+                received.add(id); // nao mandar de novo a copia daqui no fim da entrada
+                // entrei numa mesa a partir de uma campanha minha: a lista de apagadas DELA nao mexe nas minhas fichas
+                if (by == null && networkService.getHostPort() <= 0 && !inOnlineFolder()) return;
+                try {
+                    String name = characterService.findById(id).map(CharacterSheet::getName).orElse(null);
+                    if (name == null) return;
+                    closeSheetWindows(id);
+                    String file = characterService.deleteById(id);
+                    if (file != null) characterFolders.deleted(file);
+                    if (lastOpenedCharacter != null && id.equals(lastOpenedCharacter.getId())) lastOpenedCharacter = null;
+                    refreshCharacterList();
+                    partyUi.refreshPartyMemberList();
+                    gmScreenSoon();
+                    logEntries.add(LogEntry.system(by == null ? "A ficha " + name + " tinha sido apagada da mesa."
+                            : by + " apagou a ficha " + name + " da mesa."));
+                } catch (IOException ex) {
+                    logEntries.add(LogEntry.error("Não deu pra tirar a ficha apagada: " + ex.getMessage()));
+                }
+            });
+        }
+
+        @Override
         public void onMobRemoved(String id) {
             onTable(() -> {
                 if (networkService.isGm()) return;
@@ -13363,6 +13414,52 @@ public class Main extends Application {
 
     // ---------------- Atalhos de teclado ----------------
 
+    /** Teclas de andar pelo mapa que estao apertadas agora -> "pan.up", "pan.left"... */
+    private final java.util.Map<javafx.scene.input.KeyCode, String> panKeys = new java.util.EnumMap<>(javafx.scene.input.KeyCode.class);
+    private static final double PAN_PIXELS_PER_SECOND = 900;
+
+    /** Enquanto houver tecla apertada, a vista DESTE computador anda (na diagonal tambem); os outros nao veem nada. */
+    private final javafx.animation.AnimationTimer panTimer = new javafx.animation.AnimationTimer() {
+        private long last;
+
+        @Override
+        public void start() {
+            last = 0;
+            super.start();
+        }
+
+        @Override
+        public void handle(long now) {
+            if (panKeys.isEmpty() || mapView == null) {
+                stop();
+                panning = false;
+                return;
+            }
+            double step = last == 0 ? PAN_PIXELS_PER_SECOND / 60 : Math.min(0.1, (now - last) / 1e9) * PAN_PIXELS_PER_SECOND;
+            last = now;
+            int dx = (panKeys.containsValue("pan.right") ? 1 : 0) - (panKeys.containsValue("pan.left") ? 1 : 0);
+            int dy = (panKeys.containsValue("pan.down") ? 1 : 0) - (panKeys.containsValue("pan.up") ? 1 : 0);
+            if (dx == 0 && dy == 0) return;
+            double n = Math.hypot(dx, dy);
+            mapView.panBy(dx * step / n, dy * step / n);
+        }
+    };
+    private boolean panning;
+
+    private void holdPan(javafx.scene.input.KeyCode key, String direction) {
+        panKeys.put(key, direction);
+        if (panning) return;
+        panning = true;
+        panTimer.start();
+    }
+
+    /** As setas andam dentro destes (lista de fichas, abas...), nao no mapa. */
+    private static boolean arrowsBelongTo(javafx.scene.Node focus) {
+        return focus instanceof javafx.scene.control.ListView || focus instanceof javafx.scene.control.TableView
+                || focus instanceof javafx.scene.control.TreeView || focus instanceof javafx.scene.control.TabPane
+                || focus instanceof javafx.scene.control.Slider || focus instanceof javafx.scene.control.RadioButton;
+    }
+
     private void onMapKey(javafx.scene.input.KeyEvent e) {
         if (stage.getScene() == null || mapView == null) return;
         javafx.scene.Node focus = stage.getScene().getFocusOwner();
@@ -13417,6 +13514,9 @@ public class Main extends Application {
                 }
                 case "help" -> showShortcuts();
                 case "mytoken" -> goToMyToken();
+                case "pan.up", "pan.down", "pan.left", "pan.right" -> {
+                    holdPan(e.getCode(), action);
+                }
                 default -> {
                     int n = Integer.parseInt(action.substring("tool.".length()));
                     if (n <= toolHotkeys.size()) {
@@ -13452,10 +13552,19 @@ public class Main extends Application {
                 toolsOff.run();
                 mapView.clearSelection();
             }
-            case UP -> mapView.nudgeSelection(0, -1);
-            case DOWN -> mapView.nudgeSelection(0, 1);
-            case LEFT -> mapView.nudgeSelection(-1, 0);
-            case RIGHT -> mapView.nudgeSelection(1, 0);
+            case UP, DOWN, LEFT, RIGHT -> {
+                int dx = e.getCode() == javafx.scene.input.KeyCode.LEFT ? -1 : e.getCode() == javafx.scene.input.KeyCode.RIGHT ? 1 : 0;
+                int dy = e.getCode() == javafx.scene.input.KeyCode.UP ? -1 : e.getCode() == javafx.scene.input.KeyCode.DOWN ? 1 : 0;
+                if (!sel.isEmpty()) {
+                    mapView.nudgeSelection(dx, dy);
+                } else if (arrowsBelongTo(focus)) {
+                    handled = false; // lista, arvore...: a seta e dela
+                } else {
+                    holdPan(e.getCode(), dy < 0 ? "pan.up" : dy > 0 ? "pan.down" : dx < 0 ? "pan.left" : "pan.right");
+                }
+            }
+            case ADD, PLUS, EQUALS -> mapView.zoomBy(1.15);
+            case SUBTRACT, MINUS -> mapView.zoomBy(1 / 1.15);
             default -> handled = false;
         }
         if (handled) e.consume();
@@ -13585,7 +13694,8 @@ public class Main extends Application {
         help.setContentText(keys + "Esc  desliga a ferramenta e limpa a seleção\n\n"
                 + "Shift+arrastar no mapa vazio: seleciona vários tokens\n"
                 + "Shift+clique: poe/tira um token da seleção\n"
-                + "Setas: anda a seleção uma casa   Delete: remove\n"
+                + "Setas: anda a seleção uma casa (sem nada escolhido, andam pelo mapa)   Delete: remove\n"
+                + "+ e -: aproximam e afastam o mapa. Andar pelo mapa muda só a sua tela.\n"
                 + "Ctrl+clique: mira   Alt+clique: ping   Shift+Alt+clique: olhem aqui (mestre)   Ctrl+Z: desfaz");
         javafx.scene.control.ButtonType change = new javafx.scene.control.ButtonType("Mudar atalhos...",
                 javafx.scene.control.ButtonBar.ButtonData.LEFT);
