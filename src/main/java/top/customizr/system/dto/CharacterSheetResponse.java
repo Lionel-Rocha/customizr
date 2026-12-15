@@ -198,9 +198,13 @@ public record CharacterSheetResponse(
         }
     }
 
-    public record SubclassInfo(UUID subclassId, String name, int chosenAtLevel) {
+    /** sourceCode/sourceName: livro de onde veio a subclasse ("XGE", "Xanathar's Guide to Everything"); null = nao se sabe. */
+    public record SubclassInfo(UUID subclassId, String name, int chosenAtLevel, String sourceCode, String sourceName) {
         private static SubclassInfo from(Subclass subclass, Integer chosenAtLevel) {
-            return new SubclassInfo(subclass.getSubclassId(), subclass.getName(), chosenAtLevel);
+            String code = subclass.getSource() != null && subclass.getSource().getCode() != null
+                    ? subclass.getSource().getCode() : subclass.getSourceCode();
+            String name = subclass.getSource() != null ? subclass.getSource().getName() : null;
+            return new SubclassInfo(subclass.getSubclassId(), subclass.getName(), chosenAtLevel, code, name);
         }
     }
 

@@ -40,9 +40,14 @@ export class SheetWindow implements OnInit {
   protected readonly classLine = computed(() => {
     const s = this.sheet();
     if (!s) return '';
-    const cls = s.classes.map(c => c.className + ' ' + c.level + (c.subclass?.name ? ' (' + c.subclass.name + ')' : '')).join(' / ');
+    const cls = s.classes.map(c => c.className + ' ' + c.level + (c.subclass?.name ? ' (' + c.subclass.name + (c.subclass.sourceCode ? ', ' + c.subclass.sourceCode : '') + ')' : '')).join(' / ');
     return cls || 'Sem classe';
   });
+
+  /** Nome inteiro do livro de cada subclasse, pra quando passar o mouse na sigla. */
+  protected readonly bookTitle = computed(() => (this.sheet()?.classes ?? [])
+    .filter(c => c.subclass?.name && (c.subclass.sourceName || c.subclass.sourceCode))
+    .map(c => c.subclass!.name + ': ' + (c.subclass!.sourceName || c.subclass!.sourceCode)).join('\n'));
 
   async ngOnInit(): Promise<void> { await this.reload(); }
 

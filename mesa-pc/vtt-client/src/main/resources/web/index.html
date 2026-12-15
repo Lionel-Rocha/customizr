@@ -369,7 +369,7 @@
             <button class="primary" id="gmStart">Rolar iniciativa e começar</button>
             <button id="gmNext">Próximo turno</button><button id="gmEnd">Encerrar combate</button>
           </div>
-          <div class="muted" style="margin-top:6px">Paredes, neblina, cenas e fichas completas continuam no programa.</div>
+          <div class="muted" style="margin-top:6px">Paredes, neblina e cenas continuam no programa.</div>
         </div>
         <div class="card"><h3>COMBATE</h3><div id="encounter" class="muted">Sem combate.</div><div id="reactions"></div></div>
         <div class="card hidden" id="shopCard"><h3>LOJAS</h3><div id="shops"></div></div>
@@ -2535,7 +2535,7 @@ function setBig(on) {
 function sheetField(s, field, opt) {
   const o = opt || {}, value = o.value !== undefined ? o.value : s[field];
   const e = el(o.rows ? 'textarea' : 'input', { class: 'no-translate', type: o.number ? 'number' : o.rows ? null : 'text', rows: o.rows || null,
-    style: o.width ? 'width:' + o.width : 'width:100%', title: o.title || null, placeholder: o.hint || null });
+    style: o.width ? 'width:' + o.width : 'width:100%', title: o.title ? tr(o.title) : null, placeholder: o.hint ? tr(o.hint) : null });
   e.value = value == null ? '' : value;
   const before = e.value;
   e.onchange = () => {

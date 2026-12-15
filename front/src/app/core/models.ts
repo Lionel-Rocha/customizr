@@ -61,7 +61,7 @@ export interface SheetFeat { id: string; name: string; characterLevel: number; c
 
 export interface CharacterSheet {
   characterId: string; name: string; status: string; campaignId: string; ownerId: string;
-  classes: { characterClassId: string; className: string; level: number; subclass?: { name?: string } | null }[];
+  classes: { characterClassId: string; className: string; level: number; subclass?: { name?: string; sourceCode?: string | null; sourceName?: string | null } | null }[];
   attributes: Record<'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma', number> | null;
   combat: {
     hpMax?: number; hpCurrent?: number; hpTemp?: number; armorClass?: number; speedFt?: number; totalLevel: number;

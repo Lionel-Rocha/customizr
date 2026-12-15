@@ -5,7 +5,7 @@
       <div class="portrait">{{ s.name.slice(0, 1) }}</div>
       <div class="identity">
         <h2 class="name">{{ s.name }}</h2>
-        <div class="label-muted">{{ s.classes.length ? classLine() + ' · nível ' + s.combat.totalLevel : 'Sem classe ainda' }}</div>
+        <div class="label-muted" [title]="bookTitle()">{{ s.classes.length ? classLine() + ' · nível ' + s.combat.totalLevel : 'Sem classe ainda' }}</div>
         <div class="facts">
           <span><b>Espécie</b> {{ s.details.species?.name || '—' }}</span>
           <span><b>Antecedente</b> {{ s.details.background?.name || '—' }}</span>
