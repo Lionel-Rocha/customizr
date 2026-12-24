@@ -54,7 +54,8 @@ export interface CharacterSummary { characterId: string; name: string; status: s
 
 export interface SheetSkill { skill: string; label: string; ability: Ability; bonus: number; proficient: boolean; expertise: boolean; }
 export interface SheetSave { ability: Ability; bonus: number; proficient: boolean; }
-export interface SheetAttack { id: string; name: string; attackBonus: number; damage: string; damageType?: string; notes?: string; }
+export interface SheetExtraDamage { dice: string; damageType?: string; }
+export interface SheetAttack { id: string; name: string; attackBonus: number; damage: string; damageType?: string; notes?: string; extraDamage?: SheetExtraDamage[]; }
 export interface SheetResource { id: string; name: string; className?: string; max: number; spent: number; remaining: number; recharge?: string; unit?: string; }
 export interface SheetSlot { pool: string; className?: string; level: number; total: number; spent: number; }
 export interface SheetFeat { id: string; name: string; characterLevel: number; choices?: string; }

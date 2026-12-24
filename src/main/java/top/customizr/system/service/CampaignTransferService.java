@@ -179,7 +179,8 @@ public class CampaignTransferService {
                     s.getSkillProficiencies(), s.getSkillExpertise(), s.getSavingThrowProficiencies(), s.getConditions(),
                     s.getExhaustion(), c.getExperiencePoints(), c.getPortraitUrl(),
                     s.getAttacks().stream().map(at -> new CampaignExport.AttackData(at.getName(), at.getAttackBonus(),
-                            at.getDamage(), at.getDamageType(), at.getNotes())).toList(),
+                            at.getDamage(), at.getDamageType(), at.getNotes(),
+                            at.getExtraDamage().stream().map(e -> new top.customizr.system.dto.ExtraDamageInfo(e.getDice(), e.getDamageType())).toList())).toList(),
                     s.getCatalogFeats().stream().map(f -> new CampaignExport.Ref(f.getFeat().getName(),
                             f.getFeat().getSource().getCode())).toList(),
                     inventory(inventoryRepository.findByCharacter(c)),
@@ -407,7 +408,8 @@ public class CampaignTransferService {
             Origin origin = new Origin(d, warnings);
             character.chooseOrigin(origin.species, origin.background);
             for (CampaignExport.AttackData at : nullSafe(d.attacks())) {
-                sheet.addAttack(at.name(), at.attackBonus(), at.damage(), at.damageType(), at.notes());
+                sheet.addAttack(at.name(), at.attackBonus(), at.damage(), at.damageType(), at.notes(),
+                        CharacterSheetService.extraDamage(at.extraDamage()));
             }
             for (CampaignExport.Ref f : nullSafe(d.feats())) {
                 sourceRepository.getSourceByCode(f.source())

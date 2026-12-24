@@ -11,4 +11,11 @@ import java.util.UUID;
  */
 public record TokenAttackResponse(String label, RollResult attackRoll, RollResult damageRoll, Boolean hit, String outcome,
                                   List<String> notes, UUID targetTokenId, String targetName, Integer damageApplied,
-                                  UUID chatMessageId) {}
+                                  UUID chatMessageId, List<ExtraDamageRoll> extraDamage) {
+
+    public TokenAttackResponse(String label, RollResult attackRoll, RollResult damageRoll, Boolean hit, String outcome,
+                               List<String> notes, UUID targetTokenId, String targetName, Integer damageApplied,
+                               UUID chatMessageId) {
+        this(label, attackRoll, damageRoll, hit, outcome, notes, targetTokenId, targetName, damageApplied, chatMessageId, List.of());
+    }
+}

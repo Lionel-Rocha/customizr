@@ -786,7 +786,12 @@ public class Sheet {
     // ------------------------------------------------------------------ ataques e talentos
 
     public SheetAttack addAttack(String name, int attackBonus, String damage, String damageType, String notes) {
-        SheetAttack attack = new SheetAttack(this, name, attackBonus, damage, damageType, notes);
+        return addAttack(name, attackBonus, damage, damageType, notes, List.of());
+    }
+
+    public SheetAttack addAttack(String name, int attackBonus, String damage, String damageType, String notes,
+                                 List<ExtraDamage> extraDamage) {
+        SheetAttack attack = new SheetAttack(this, name, attackBonus, damage, damageType, notes, extraDamage);
         attacks.add(attack);
         return attack;
     }

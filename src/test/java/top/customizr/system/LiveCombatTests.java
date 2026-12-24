@@ -166,6 +166,29 @@ class LiveCombatTests {
     }
 
     @Test
+    void extraDamageOfAnotherTypeCountsTheTargetDefensesSeparately() {
+        var sheet = sheetService.addAttack(aria.getCharacterId(), new AttackRequest("Flame Tongue", 30, "1d8+3", "slashing", null,
+                List.of(new top.customizr.system.dto.ExtraDamageInfo("2d6", "fogo"), new top.customizr.system.dto.ExtraDamageInfo(" ", "frio"))), ana);
+        var info = sheet.details().attacks().getFirst();
+        assertEquals(List.of(new top.customizr.system.dto.ExtraDamageInfo("2d6", "fire")), info.extraDamage(),
+                "o tipo vira codigo e o extra sem dado e ignorado");
+        TokenResponse hero = live.addToken(sceneId, token(null, aria.getCharacterId(), false), master);
+        TokenResponse dragon = monsterToken("red dragon", false);
+        assertTrue(combat.attacks(hero.id(), ana).getFirst().text().contains("+ 2d6 fire"));
+
+        TokenAttackResponse r = attackUntilHit(hero.id(), info.id().toString(), dragon.id());
+        assertEquals(1, r.extraDamage().size());
+        assertEquals("fire", r.extraDamage().getFirst().damageType());
+        assertEquals(r.damageRoll().total(), r.damageApplied(), "o fogo extra nao passa da imunidade; o cortante passa inteiro");
+        assertTrue(r.notes().stream().anyMatch(n -> n.contains("imune a fogo")));
+        assertEquals(256 - r.damageApplied(), live.readScene(sceneId, master).tokens().stream()
+                .filter(t -> t.id().equals(dragon.id())).findFirst().orElseThrow().hpCurrent());
+
+        assertThrows(Exception.class, () -> sheetService.addAttack(aria.getCharacterId(), new AttackRequest("X", 1, "1d4", null, null,
+                List.of(new top.customizr.system.dto.ExtraDamageInfo("abc", "fogo"))), ana), "dado invalido");
+    }
+
+    @Test
     void hitPointsAndConditionsOnTokens() {
         TokenResponse goblin = monsterToken("goblin", false);
         TokenResponse hero = live.addToken(sceneId, token(null, aria.getCharacterId(), false), master);

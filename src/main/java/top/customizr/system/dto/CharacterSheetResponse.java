@@ -106,7 +106,8 @@ public record CharacterSheetResponse(
                     sheet.getHitDiceRemaining(),
                     sheet.getTotalLevel(),
                     sheet.getAttacks().stream().map(a -> new AttackInfo(a.getId(), a.getName(), a.getAttackBonus(),
-                            a.getDamage(), a.getDamageType(), a.getNotes())).toList(),
+                            a.getDamage(), a.getDamageType(), a.getNotes(),
+                            a.getExtraDamage().stream().map(e -> new ExtraDamageInfo(e.getDice(), e.getDamageType())).toList())).toList(),
                     sheet.getCatalogFeats().stream().map(f -> new CatalogFeatInfo(f.getId(), f.getFeat().getId(),
                             f.getFeat().getName(), f.getCharacterLevel(), f.getChoices())).toList(),
                     sheet.getResources().stream().map(r -> new ResourceInfo(r.id(), r.name(), r.className(), r.max(),
@@ -138,7 +139,12 @@ public record CharacterSheetResponse(
 
     public record SlotInfo(String pool, String className, int level, int total, int spent) {}
 
-    public record AttackInfo(UUID id, String name, int attackBonus, String damage, String damageType, String notes) {}
+    public record AttackInfo(UUID id, String name, int attackBonus, String damage, String damageType, String notes,
+                             List<ExtraDamageInfo> extraDamage) {
+        public AttackInfo(UUID id, String name, int attackBonus, String damage, String damageType, String notes) {
+            this(id, name, attackBonus, damage, damageType, notes, List.of());
+        }
+    }
 
     public record CatalogFeatInfo(UUID id, UUID featId, String name, int characterLevel, String choices) {}
 

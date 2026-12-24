@@ -117,7 +117,12 @@ public record CampaignExport(
 
     public record ClassData(String className, String sourceCode, int level, String subclass, Integer subclassChosenAtLevel) {}
 
-    public record AttackData(String name, int attackBonus, String damage, String damageType, String notes) {}
+    public record AttackData(String name, int attackBonus, String damage, String damageType, String notes,
+                             List<ExtraDamageInfo> extraDamage) {
+        public AttackData(String name, int attackBonus, String damage, String damageType, String notes) {
+            this(name, attackBonus, damage, damageType, notes, null);
+        }
+    }
 
     public record ItemData(String name, String source, int quantity) {}
 

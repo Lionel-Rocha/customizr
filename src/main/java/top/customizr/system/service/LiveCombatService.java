@@ -138,6 +138,7 @@ public class LiveCombatService {
         Boolean hit;
         String outcome;
         String damageType;
+        List<top.customizr.system.dto.ExtraDamageRoll> extras = List.of();
         if (attacker.getCharacter() != null) {
             SheetAttack sheetAttack = attacker.getCharacter().getSheet().getAttacks().stream()
                     .filter(a -> a.getId().toString().equals(request.attackId())).findFirst()
@@ -153,6 +154,7 @@ public class LiveCombatService {
             hit = rolled.hit();
             outcome = rolled.outcome();
             damageType = sheetAttack.getDamageType();
+            extras = rolled.extraDamage() == null ? List.of() : rolled.extraDamage();
         } else {
             MonsterAttacks.Attack action = monsterAttack(attacker, request.attackId());
             attackName = action.name();
@@ -179,7 +181,15 @@ public class LiveCombatService {
         Integer applied = null;
         boolean apply = request.applyDamage() == null || request.applyDamage();
         if (apply && target != null && Boolean.TRUE.equals(hit) && damageRoll != null) {
-            applied = applyDamage(target, damageRoll.total(), damageType, notes, username);
+            applied = applyDamage(target, damageRoll.total(), damageType, notes, username, extras.isEmpty());
+            // cada dano extra cai separado, com a resistencia do tipo dele; concentracao: um teste so, com o total
+            if (applied != null && !extras.isEmpty()) {
+                for (var e : extras) {
+                    Integer more = applyDamage(target, e.roll().total(), e.damageType(), notes, username, false);
+                    if (more != null) applied += more;
+                }
+                concentration.afterDamage(target, applied, username).ifPresent(c -> notes.add(c.note()));
+            }
         }
 
         // token oculto atacando: o chat nao entrega quem e
@@ -188,7 +198,8 @@ public class LiveCombatService {
         RollResult shown = attackRoll != null ? attackRoll : damageRoll;
         UUID chatId = null;
         if (shown != null) {
-            String extra = (attackRoll != null && damageRoll != null ? " | dano: " + damageRoll.detail() : "")
+            String extra = (attackRoll != null && damageRoll != null ? " | dano: " + damageRoll.detail()
+                    + CharacterSheetService.extrasDetail(extras) : "")
                     + TextoPt.hitText(hit)
                     + (outcome == null ? "" : " | " + TextoPt.outcome(outcome))
                     + (applied == null ? "" : " | -" + applied + " PV")
@@ -198,7 +209,7 @@ public class LiveCombatService {
                     label, shown, extra, username).id();
         }
         return new TokenAttackResponse(label, attackRoll, damageRoll, hit, outcome, notes,
-                target == null ? null : target.getId(), target == null ? null : target.getName(), applied, chatId);
+                target == null ? null : target.getId(), target == null ? null : target.getName(), applied, chatId, extras);
     }
 
     /**
@@ -454,6 +465,11 @@ public class LiveCombatService {
 
     /** Aplica o dano no alvo, com resistencia/imunidade/vulnerabilidade do monstro. Devolve o que saiu do PV. */
     private Integer applyDamage(Token target, int amount, String damageType, List<String> notes, String username) {
+        return applyDamage(target, amount, damageType, notes, username, true);
+    }
+
+    private Integer applyDamage(Token target, int amount, String damageType, List<String> notes, String username,
+                                boolean checkConcentration) {
         int finalAmount = amount;
         Monster stats = target.getCharacter() == null ? target.statBlock() : null;
         if (stats != null && damageType != null) {
@@ -486,7 +502,7 @@ public class LiveCombatService {
             notes.add(target.getName() + " não tem PV anotado");
             return null;
         }
-        concentration.afterDamage(target, finalAmount, username).ifPresent(c -> notes.add(c.note()));
+        if (checkConcentration) concentration.afterDamage(target, finalAmount, username).ifPresent(c -> notes.add(c.note()));
         return finalAmount;
     }
 

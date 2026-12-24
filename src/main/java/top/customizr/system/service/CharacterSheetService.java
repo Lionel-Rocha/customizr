@@ -2,6 +2,8 @@ package top.customizr.system.service;
 
 import top.customizr.system.dto.AttackRequest;
 import top.customizr.system.dto.AttackRollRequest;
+import top.customizr.system.dto.ExtraDamageInfo;
+import top.customizr.system.dto.ExtraDamageRoll;
 import top.customizr.system.dto.CatalogFeatRequest;
 import top.customizr.system.dto.ConditionsRequest;
 import top.customizr.system.dto.CustomResourceRequest;
@@ -37,6 +39,7 @@ import top.customizr.system.model.RollMode;
 import top.customizr.system.model.RollResult;
 import top.customizr.system.model.Sheet;
 import top.customizr.system.model.SheetAttack;
+import top.customizr.system.model.ExtraDamage;
 import top.customizr.system.model.Skill;
 import top.customizr.system.model.SpellSlotPool;
 import top.customizr.system.repository.BackgroundRepository;
@@ -300,8 +303,19 @@ public class CharacterSheetService {
         Character character = manageable(characterId, username);
         requireBody(request);
         valid(() -> character.getSheet().addAttack(request.name(), request.attackBonus(), request.damage(),
-                request.damageType(), request.notes()));
+                request.damageType(), request.notes(), extraDamage(request.extraDamage())));
         return CharacterSheetResponse.from(character);
+    }
+
+    /** Danos extras do pedido: tira os sem dado e grava o tipo como codigo ("frio"/"gelo" -> "cold"). */
+    public static List<ExtraDamage> extraDamage(List<ExtraDamageInfo> extras) {
+        if (extras == null) return List.of();
+        List<ExtraDamage> out = new ArrayList<>();
+        for (ExtraDamageInfo e : extras) {
+            if (e == null || e.dice() == null || e.dice().isBlank()) continue;
+            out.add(new ExtraDamage(e.dice(), TextoPt.damageCode(e.damageType())));
+        }
+        return out;
     }
 
     @Transactional
@@ -467,23 +481,46 @@ public class CharacterSheetService {
             hits = !hit.isCriticalFail() && (critical || hit.total() >= request.targetArmorClass());
         }
         String outcome = critical ? "CRITICAL_HIT" : hit.isCriticalFail() ? "CRITICAL_MISS" : null;
+        List<ExtraDamageRoll> extras = new ArrayList<>();
+        if (!hit.isCriticalFail()) {
+            for (ExtraDamage e : attack.getExtraDamage()) {
+                extras.add(new ExtraDamageRoll(e.getDamageType(),
+                        DiceRoller.roll(critical ? DiceRoller.doubleDice(e.getDice()) : e.getDice())));
+            }
+        }
         return finish(character, attack.getName() + (attack.getDamageType() == null ? "" : " (" + TextoPt.damageType(attack.getDamageType()) + ")"),
-                hit, damage, hits, outcome, notes, request != null ? request.toChat() : null, username);
+                hit, damage, hits, outcome, notes, request != null ? request.toChat() : null, username, extras);
+    }
+
+    /** " + 2d6[3,4] = 7 frio" pra cada dano extra, pro chat. */
+    public static String extrasDetail(List<ExtraDamageRoll> extras) {
+        StringBuilder b = new StringBuilder();
+        for (ExtraDamageRoll e : extras) {
+            b.append(" + ").append(e.roll().detail());
+            if (e.damageType() != null) b.append(' ').append(TextoPt.damageType(e.damageType()));
+        }
+        return b.toString();
     }
 
     private SheetRollResponse finish(Character character, String label, RollResult roll, RollResult damage, Boolean hit,
                                      String outcome, List<String> notes, Boolean toChat, String username) {
+        return finish(character, label, roll, damage, hit, outcome, notes, toChat, username, List.of());
+    }
+
+    private SheetRollResponse finish(Character character, String label, RollResult roll, RollResult damage, Boolean hit,
+                                     String outcome, List<String> notes, Boolean toChat, String username,
+                                     List<ExtraDamageRoll> extras) {
         String fullLabel = character.getName() + " - " + label;
         UUID messageId = null;
         if (Boolean.TRUE.equals(toChat)) {
-            String extra = (damage == null ? "" : " | dano: " + damage.detail())
+            String extra = (damage == null ? "" : " | dano: " + damage.detail() + extrasDetail(extras))
                     + TextoPt.hitText(hit)
                     + (outcome == null ? "" : " | " + TextoPt.outcome(outcome))
                     + (notes.isEmpty() ? "" : " (" + String.join("; ", notes) + ")");
             messageId = chatService.postRoll(character.getCampaign().getId(), character.getCharacterId(),
                     fullLabel, roll, extra, username).id();
         }
-        return new SheetRollResponse(fullLabel, roll, damage, hit, outcome, notes, messageId);
+        return new SheetRollResponse(fullLabel, roll, damage, hit, outcome, notes, messageId, extras);
     }
 
     private static RollMode withConditions(RollMode mode, Sheet sheet, Set<Condition> causes, List<String> notes) {

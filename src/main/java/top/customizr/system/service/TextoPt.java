@@ -74,6 +74,18 @@ public final class TextoPt {
         return present.stream().filter(filter::contains).map(TextoPt::condition).sorted().collect(Collectors.joining(", "));
     }
 
+    /** "frio"/"gelo"/"Cold" -> "cold"; o que nao conhece fica como veio. */
+    public static String damageCode(String type) {
+        if (type == null || type.isBlank()) return null;
+        String t = type.trim().toLowerCase(Locale.ROOT);
+        if (DAMAGE.containsKey(t)) return t;
+        if (t.equals("gelo")) return "cold";
+        if (t.equals("eletrico") || t.equals("elétrico") || t.equals("raio")) return "lightning";
+        if (t.equals("forca") || t.equals("força")) return "force";
+        for (Map.Entry<String, String> e : DAMAGE.entrySet()) if (e.getValue().equals(t)) return e.getKey();
+        return type.trim();
+    }
+
     public static String damageType(String type) {
         return type == null ? null : DAMAGE.getOrDefault(type.trim().toLowerCase(Locale.ROOT), type);
     }

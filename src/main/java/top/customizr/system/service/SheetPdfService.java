@@ -180,7 +180,9 @@ public class SheetPdfService {
             pdf.row(new String[]{"NOME", "ACERTO", "DANO", "NOTAS"}, cols, true);
             for (CharacterSheetResponse.AttackInfo a : d.attacks()) {
                 pdf.row(new String[]{a.name(), signed(a.attackBonus()),
-                        a.damage() + (a.damageType() == null ? "" : " " + a.damageType()), a.notes() == null ? "" : a.notes()}, cols, false);
+                        a.damage() + (a.damageType() == null ? "" : " " + a.damageType())
+                                + String.join("", a.extraDamage().stream().map(e -> " + " + e.dice() + (e.damageType() == null ? "" : " " + e.damageType())).toList()),
+                        a.notes() == null ? "" : a.notes()}, cols, false);
             }
         }
 

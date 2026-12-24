@@ -72,7 +72,7 @@
                       @for (at of s.details.attacks; track at.id) {
                         <tr>
                           <td><b>{{ at.name }}</b></td><td>{{ signed(at.attackBonus) }}</td>
-                          <td>{{ at.damage }} {{ damageType(at.damageType) }}</td><td class="label-muted">{{ at.notes }}</td>
+                          <td>{{ at.damage }} {{ damageType(at.damageType) }}@for (x of at.extraDamage ?? []; track $index) { + {{ x.dice }} {{ damageType(x.damageType) }}}</td><td class="label-muted">{{ at.notes }}</td>
                           <td><button class="button button-primary" (click)="attack(at.id)">Atacar</button></td>
                         </tr>
                       }
