@@ -657,9 +657,15 @@ public class WebGateway {
             o.addProperty("index", i);
             o.addProperty("name", a.getName());
             o.addProperty("text", a.getAttackBonusOrDc());
-            o.addProperty("damageText", a.getDamageAndType());
+            o.addProperty("damageText", a.damageSummary());
             if (a.attackBonus().isPresent()) o.addProperty("bonus", a.attackBonus().getAsInt());
             a.damageExpression().ifPresent(e -> o.addProperty("damage", e));
+            JsonArray extras = new JsonArray();
+            for (Attack.ExtraDamage x : a.rollableExtras()) extras.add(x.text());
+            if (!extras.isEmpty()) {
+                o.add("extras", extras);
+                if (!o.has("damage")) o.addProperty("damage", a.rollableExtras().get(0).getDice());
+            }
             attacks.add(o);
         }
         d.add("attacks", attacks);

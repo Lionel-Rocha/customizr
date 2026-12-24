@@ -3582,5 +3582,11 @@
  "Só o dono da ficha ou o mestre pode apagar.": "Solo el dueño de la ficha o el máster puede borrarla.",
  "Ela some pra todos na mesa, na hora. ": "Desaparece para todos en la mesa, al momento. ",
  " apagou a ficha ": " borró la ficha ",
- " da mesa.": " de la mesa."
+ " da mesa.": " de la mesa.",
+ "Danos extras": "Daño extra",
+ "+ Dano extra": "+ Daño extra",
+ "tipo (gelo, fogo...)": "tipo (frío, fuego...)",
+ "Tirar este dano extra": "Quitar este daño extra",
+ "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada ": "Daño adicional de otro tipo en la misma arma (ej.: 2d6 frío). Se tira junto y cada ",
+ "tipo conta a resistência do alvo separado.": "tipo cuenta la resistencia del objetivo por separado."
 }

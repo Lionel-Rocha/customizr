@@ -13,6 +13,36 @@ public class Attack {
     private String attackBonusOrDc = "";
     private String damageAndType = "";
     private String notes = "";
+    /** Dano a mais de outro tipo na mesma arma ("+ 2d6 gelo"): cada um rola e cai no alvo com o tipo dele. */
+    private java.util.List<ExtraDamage> extraDamage = new java.util.ArrayList<>();
+
+    /** Um dano extra: dados ("2d6", "1d4+1") e o tipo ("gelo", "fogo"). */
+    public static class ExtraDamage {
+        private String dice = "";
+        private String type = "";
+
+        public ExtraDamage() {
+        }
+
+        public ExtraDamage(String dice, String type) {
+            this.dice = dice == null ? "" : dice;
+            this.type = type == null ? "" : type;
+        }
+
+        public String getDice() { return dice == null ? "" : dice; }
+        public void setDice(String dice) { this.dice = dice; }
+        public String getType() { return type == null ? "" : type; }
+        public void setType(String type) { this.type = type; }
+
+        /** "2d6 gelo". */
+        public String text() {
+            return (getDice().strip() + " " + getType().strip()).strip();
+        }
+    }
+
+    /** Uma parte do dano pronta pra rolar: a expressao e o texto que vai no rotulo (ali o tipo e lido). */
+    public record DamagePart(String expression, String text) {
+    }
 
     public Attack() {
     }
@@ -35,6 +65,15 @@ public class Attack {
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public java.util.List<ExtraDamage> getExtraDamage() {
+        if (extraDamage == null) extraDamage = new java.util.ArrayList<>();
+        return extraDamage;
+    }
+
+    public void setExtraDamage(java.util.List<ExtraDamage> list) {
+        extraDamage = list == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(list);
+    }
 
     private static final java.util.regex.Pattern BONUS_PATTERN =
             java.util.regex.Pattern.compile("^\\s*([+-]\\s*\\d+)\\s*$");
@@ -62,5 +101,32 @@ public class Attack {
         if (damageAndType == null) return java.util.Optional.empty();
         java.util.regex.Matcher m = DICE_EXPR_PATTERN.matcher(damageAndType);
         return m.find() ? java.util.Optional.of(m.group().replaceAll("\\s+", "")) : java.util.Optional.empty();
+    }
+
+    /** Os danos extras que tem dados de verdade ("2d6", "1d4+1"); os vazios ou so com texto ficam de fora. */
+    public java.util.List<ExtraDamage> rollableExtras() {
+        java.util.List<ExtraDamage> out = new java.util.ArrayList<>();
+        for (ExtraDamage x : getExtraDamage()) {
+            if (x != null && DICE_EXPR_PATTERN.matcher(x.getDice().strip()).matches()) out.add(x);
+        }
+        return out;
+    }
+
+    /** O dano da arma e cada dano extra, nesta ordem. Vazio = nada pra rolar. */
+    public java.util.List<DamagePart> damageParts() {
+        java.util.List<DamagePart> parts = new java.util.ArrayList<>();
+        damageExpression().ifPresent(e -> parts.add(new DamagePart(e, getDamageAndType().strip())));
+        for (ExtraDamage x : rollableExtras()) parts.add(new DamagePart(x.getDice().replaceAll("\\s+", ""), x.text()));
+        return parts;
+    }
+
+    /** "3d8+3 cortante + 2d6 gelo": o dano inteiro como texto (tabela, chat, PDF). */
+    public String damageSummary() {
+        StringBuilder sb = new StringBuilder(getDamageAndType() == null ? "" : getDamageAndType().strip());
+        for (ExtraDamage x : getExtraDamage()) {
+            if (x == null || x.text().isEmpty()) continue;
+            sb.append(sb.length() == 0 ? "" : " + ").append(x.text());
+        }
+        return sb.toString();
     }
 }

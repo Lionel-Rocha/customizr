@@ -70,6 +70,39 @@ public final class CombatFlow {
     }
 
     /**
+     * Dano de um ataque da ficha: o da arma e cada dano extra de outro tipo ("+ 2d6 gelo") rolam separados e caem
+     * nos mesmos alvos acertados, cada um com a resistencia do seu tipo. Critico dobra os dados de todos; os efeitos
+     * (Rage, Hex...) somam so no da arma.
+     */
+    public static void rollAttackDamage(TableService table, Roller roller, String sourceKey, String who,
+                                        com.vttcaseiro.character.Attack attack, boolean crit, boolean hidden,
+                                        List<String> effects) {
+        List<com.vttcaseiro.character.Attack.DamagePart> parts = attack.damageParts();
+        if (parts.isEmpty()) return;
+        if (parts.size() == 1) { // como sempre foi: um rolar so
+            var p = parts.get(0);
+            String label = who + " - " + (crit ? "Dano CRÍTICO: " : "Dano: ") + attack.getName()
+                    + (p.text().isEmpty() ? "" : " (" + p.text() + ")");
+            String expr = crit ? DiceRoller.doubleDice(p.expression()) : p.expression();
+            rollFromSource(table, roller, sourceKey, label, withDamageBonus(label, expr, effects), hidden);
+            return;
+        }
+        boolean critical = crit || table.lastAttackWasCritical(sourceKey);
+        // os acertados saem uma vez so: todas as partes caem neles
+        List<TokenModel> hits = table.hasPendingAttack(sourceKey) ? table.takeHits(sourceKey) : List.of();
+        for (int i = 0; i < parts.size(); i++) {
+            var p = parts.get(i);
+            String label = who + " - " + (critical ? "Dano CRÍTICO: " : "Dano: ") + attack.getName()
+                    + " (" + (p.text().isEmpty() ? p.expression() : p.text()) + ")";
+            String expr = critical ? DiceRoller.doubleDice(p.expression()) : p.expression();
+            if (i == 0) expr = withDamageBonus(label, expr, effects);
+            String type = DamageTypes.find(p.text());
+            String finalLabel = label;
+            roller.roll(label, expr, hidden, hits.isEmpty() ? null : r -> table.damageTargets(hits, r.total(), type, finalLabel));
+        }
+    }
+
+    /**
      * Magia do catalogo (Bencao, Escudo...) vira efeito com duracao: nos alvos,
      * ou no token da propria ficha. Devolve um aviso (ou null) pra mostrar.
      */

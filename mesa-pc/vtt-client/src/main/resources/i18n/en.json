@@ -3893,5 +3893,11 @@
  "Só o dono da ficha ou o mestre pode apagar.": "Only the sheet's owner or the GM can delete it.",
  "Ela some pra todos na mesa, na hora. ": "It disappears for everyone at the table, right away. ",
  " apagou a ficha ": " deleted the sheet ",
- " da mesa.": " from the table."
+ " da mesa.": " from the table.",
+ "Danos extras": "Extra damage",
+ "+ Dano extra": "+ Extra damage",
+ "tipo (gelo, fogo...)": "type (cold, fire...)",
+ "Tirar este dano extra": "Remove this extra damage",
+ "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada ": "More damage of another type on the same weapon (e.g. 2d6 cold). It rolls together and each ",
+ "tipo conta a resistência do alvo separado.": "type counts the target's resistance separately."
 }

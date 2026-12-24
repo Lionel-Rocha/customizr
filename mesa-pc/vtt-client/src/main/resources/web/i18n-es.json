@@ -404,5 +404,10 @@
  "8º nível": "Nivel 8",
  "9º nível": "Nivel 9",
  "Bless, Rage...": "Bless, Rage...",
- "Item ": "Objeto "
+ "Item ": "Objeto ",
+ "Danos extras": "Daño extra",
+ "+ Dano extra": "+ Daño extra",
+ "tipo (gelo, fogo...)": "tipo (frío, fuego...)",
+ "Tirar este dano extra": "Quitar este daño extra",
+ "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.": "Daño adicional de otro tipo en la misma arma (ej.: 2d6 frío). Se tira junto y cada tipo cuenta la resistencia del objetivo por separado."
 }

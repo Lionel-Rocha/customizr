@@ -11429,7 +11429,7 @@ public class Main extends Application {
                 if (a.attackBonus().isEmpty() && a.damageExpression().isEmpty()) continue;
                 String bonus = a.attackBonus().isPresent() ? " " + signed(a.attackBonus().getAsInt()) : "";
                 items.add(new Object[]{"combat", a.getName() + bonus,
-                        a.getName() + (a.getDamageAndType().isBlank() ? "" : ": " + a.getDamageAndType())
+                        a.getName() + (a.damageSummary().isBlank() ? "" : ": " + a.damageSummary())
                                 + " -- acerto e dano juntos (alvos marcados: compara com a CA)",
                         (java.util.function.Consumer<javafx.scene.input.MouseEvent>) e ->
                                 sheetActions.attack(s, a, modeFrom(e), false)});
@@ -12469,8 +12469,9 @@ public class Main extends Application {
                 String attackName = label.substring(8);
                 sheet.getAttacks().stream().filter(a -> a.getName().equals(attackName)).findFirst()
                         .ifPresent(a -> a.damageExpression().ifPresent(expr -> registerFollowUp(sheet.getName() + " - " + label,
-                                "Dano: " + a.getName() + " (" + a.getDamageAndType() + ")", expr,
-                                (l, x, h) -> this.roll(sheet, l, x, h))));
+                                "Dano: " + a.getName() + " (" + a.damageSummary() + ")", expr,
+                                (l, x, h) -> com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller,
+                                        "sheet:" + sheet.getId(), sheet.getName(), a, false, h, sheet.getEffects()))));
             }
             List<String> rangeDis = List.of();
             if (kind == com.vttcaseiro.character.RollKind.ATTACK && label.startsWith("Ataque: ")) {
@@ -12498,11 +12499,12 @@ public class Main extends Application {
         @Override
         public void attack(CharacterSheet sheet, com.vttcaseiro.character.Attack attack,
                            com.vttcaseiro.character.RollMode chosen, boolean hidden) {
-            String damageLabel = attack.getName() + (attack.getDamageAndType().isBlank() ? "" : " (" + attack.getDamageAndType() + ")");
+            String key = "sheet:" + sheet.getId();
             var bonus = attack.attackBonus();
             if (bonus.isEmpty()) {
                 // CD de salvaguarda (sem acerto): so o dano
-                attack.damageExpression().ifPresent(expr -> this.roll(sheet, "Dano: " + damageLabel, expr, hidden));
+                com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller, key, sheet.getName(), attack, false, hidden,
+                        sheet.getEffects());
                 return;
             }
             java.util.function.Consumer<RollResult> againstTargets = resolveAgainstTargets("sheet:" + sheet.getId(), sheet.getName());
@@ -12515,14 +12517,9 @@ public class Main extends Application {
                             announce(sheet.getName() + ": falha crítica com " + attack.getName() + " -- sem dano.");
                             return;
                         }
-                        attack.damageExpression().ifPresent(expr -> {
-                            if (r.isCriticalHit()) {
-                                // critico: todos os dados do dano em dobro (o modificador nao)
-                                this.roll(sheet, "Dano CRÍTICO: " + damageLabel, DiceRoller.doubleDice(expr), hidden);
-                            } else {
-                                this.roll(sheet, "Dano: " + damageLabel, expr, hidden);
-                            }
-                        });
+                        // critico: todos os dados do dano em dobro (o modificador nao), os extras tambem
+                        com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller, key, sheet.getName(), attack,
+                                r.isCriticalHit(), hidden, sheet.getEffects());
                     });
         }
 

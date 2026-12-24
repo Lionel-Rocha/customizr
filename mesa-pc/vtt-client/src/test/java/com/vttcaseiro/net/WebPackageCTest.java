@@ -112,6 +112,27 @@ class WebPackageCTest {
                 assertEquals("piercing", gm.requests.get(0).getDamageType());
             }
 
+            // Arma com dano extra de outro tipo: cada parte vira um pedido com o tipo dela, nos mesmos acertados.
+            ana.send("{\"type\":\"web_sheet_edit\",\"sheetId\":\"ficha-elora\",\"set\":{\"attacks\":[{\"name\":\"Gelida\","
+                    + "\"attackBonusOrDc\":\"+40\",\"damageAndType\":\"3d8+3 cortante\",\"extraDamage\":[{\"dice\":\"2d6\",\"type\":\"gelo\"}]},"
+                    + "{\"name\":\"Rapieira\",\"attackBonusOrDc\":\"+40\",\"damageAndType\":\"1d8+3 perfurante\"}]}}");
+            waitFor(() -> gm.sheets.stream().anyMatch(s -> s.getAttacks().size() == 2 && !s.getAttacks().get(0).getExtraDamage().isEmpty()),
+                    "ataque com dano extra salvo");
+            int before = (int) gm.requests.stream().filter(r -> "damage".equals(r.getKind())).count();
+            a.got.clear();
+            ana.send("{\"type\":\"web_roll\",\"sheetId\":\"ficha-elora\",\"rollKind\":\"attack\",\"index\":0,\"mode\":\"normal\","
+                    + "\"targets\":[\"" + goblin.getId() + "\"]}");
+            waitFor(() -> a.got.stream().anyMatch(s -> s.contains("Elora ataca")), "ataque gelido resolvido");
+            Thread.sleep(200);
+            boolean hit2 = a.got.stream().anyMatch(s -> s.contains("Goblin: acertou") || s.contains("ACERTO CRÍTICO"));
+            ana.send("{\"type\":\"web_roll\",\"sheetId\":\"ficha-elora\",\"rollKind\":\"damage\",\"index\":0}");
+            if (hit2) {
+                waitFor(() -> gm.requests.stream().filter(r -> "damage".equals(r.getKind())).count() >= before + 2, "dois danos");
+                List<String> types = gm.requests.stream().filter(r -> "damage".equals(r.getKind())).skip(before)
+                        .map(GmRequest::getDamageType).toList();
+                assertEquals(java.util.Set.of("slashing", "cold"), new java.util.HashSet<>(types));
+            }
+
             // Magia de area com alvo: o mestre recebe a salvaguarda com a CD da ficha.
             ana.send("{\"type\":\"web_cast\",\"sheetId\":\"ficha-elora\",\"index\":0,\"slot\":1,\"targets\":[\"" + goblin.getId() + "\"]}");
             waitFor(() -> gm.requests.stream().anyMatch(r -> "save".equals(r.getKind())), "salvaguarda pedida");

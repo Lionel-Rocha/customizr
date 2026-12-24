@@ -748,7 +748,7 @@ public final class CharacterBuilder {
                 .map(Skill::getDisplayNamePt).toList()));
         if (!sheet.getAttacks().isEmpty()) {
             out.add("Ataques: " + String.join("; ", sheet.getAttacks().stream()
-                    .map(a -> a.getName() + " " + a.getAttackBonusOrDc() + " (" + a.getDamageAndType() + ")").toList()));
+                    .map(a -> a.getName() + " " + a.getAttackBonusOrDc() + " (" + a.damageSummary() + ")").toList()));
         }
         if (!spells.isEmpty()) out.add("Magias: " + String.join(", ", spells.values().stream().map(CompendiumEntry::getName).toList()));
         out.add("Itens: " + String.join(", ", sheet.getInventory().getItems().stream()

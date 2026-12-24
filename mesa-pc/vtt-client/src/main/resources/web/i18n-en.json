@@ -404,5 +404,10 @@
  "8º nível": "8th level",
  "9º nível": "9th level",
  "Bless, Rage...": "Bless, Rage...",
- "Item ": "Item "
+ "Item ": "Item ",
+ "Danos extras": "Extra damage",
+ "+ Dano extra": "+ Extra damage",
+ "tipo (gelo, fogo...)": "type (cold, fire...)",
+ "Tirar este dano extra": "Remove this extra damage",
+ "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.": "More damage of another type on the same weapon (e.g. 2d6 cold). It rolls together and each type counts the target's resistance separately."
 }

@@ -248,12 +248,7 @@ final class WebSession implements TableService.Port {
             int i = o.has("index") ? o.get("index").getAsInt() : -1;
             if (i < 0 || i >= s.getAttacks().size()) return;
             Attack a = s.getAttacks().get(i);
-            if (a.damageExpression().isEmpty()) return;
-            String expr = a.damageExpression().get();
-            boolean crit = kind.equals("crit");
-            if (crit) expr = com.vttcaseiro.dice.DiceRoller.doubleDice(expr);
-            String label = s.getName() + " - " + (crit ? "Dano CRÍTICO: " : "Dano: ") + a.getName() + " (" + a.getDamageAndType() + ")";
-            CombatFlow.rollFromSource(table, roller, key, label, CombatFlow.withDamageBonus(label, expr, s.getEffects()), hidden);
+            CombatFlow.rollAttackDamage(table, roller, key, s.getName(), a, kind.equals("crit"), hidden, s.getEffects());
             return;
         }
         NetMessage m = WebGateway.webRoll(o, Map.of(s.getId(), s));

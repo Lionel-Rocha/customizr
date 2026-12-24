@@ -2550,16 +2550,41 @@ const labeled = (label, field) => el('label', { class: 'field' }, el('span', {},
 const sheetCard = (title, ...kids) => el('div', { class: 'card' }, el('h3', {}, title), ...kids);
 const commaList = text => text.split(',').map(x => x.trim()).filter(Boolean);
 
-/** Janelinha de editar um item de lista. fields: [chave, rotulo, tipo?, opcoes?]; tipo = text, number, area, check, select. */
+const DAMAGE_TYPES = ['ácido', 'contundente', 'cortante', 'perfurante', 'fogo', 'frio', 'elétrico', 'trovejante', 'veneno', 'necrótico', 'radiante', 'psíquico', 'energia'];
+/** Lista de danos extras ("+ 2d6 gelo") na janelinha do ataque: devolve o elemento com .collect(). */
+function extrasEditor(list) {
+  const box = el('div', { class: 'extras' }), rows = el('div', {});
+  if (!document.getElementById('damageTypes')) {
+    const dl = el('datalist', { id: 'damageTypes' });
+    for (const t of DAMAGE_TYPES) dl.append(el('option', { value: t }));
+    document.body.append(dl);
+  }
+  const add = (dice, type) => {
+    const d = el('input', { type: 'text', class: 'no-translate', placeholder: '2d6', style: 'width:80px' });
+    const t = el('input', { type: 'text', class: 'no-translate', placeholder: tr('tipo (gelo, fogo...)'), list: 'damageTypes', style: 'flex:1;min-width:90px' });
+    d.value = dice || ''; t.value = type || '';
+    const line = el('div', { class: 'row line' }, el('b', {}, '+'), d, t);
+    line.append(el('button', { type: 'button', class: 'mini', title: tr('Tirar este dano extra'), onclick: () => line.remove() }, '✕'));
+    rows.append(line);
+    return d;
+  };
+  for (const x of list || []) add(x.dice, x.type);
+  box.append(rows, el('button', { type: 'button', style: 'margin-top:4px', title: tr('Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.'),
+    onclick: () => add('', '').focus() }, tr('+ Dano extra')));
+  box.collect = () => [...rows.children].map(r => { const [d, t] = r.querySelectorAll('input'); return { dice: d.value.trim(), type: t.value.trim() }; }).filter(x => x.dice);
+  return box;
+}
+/** Janelinha de editar um item de lista. fields: [chave, rotulo, tipo?, opcoes?]; tipo = text, number, area, check, select, extras. */
 function editDialog(title, fields, value, onSave) {
   const dlg = el('dialog', { class: 'sheet-dialog' }), inputs = {};
   const form = el('form', { method: 'dialog' }, el('h3', {}, title));
   for (const [key, label, kind, options] of fields) {
     let e;
     if (kind === 'area') e = el('textarea', { rows: 8, class: 'no-translate' });
+    else if (kind === 'extras') e = extrasEditor(value[key]);
     else if (kind === 'select') { e = el('select', {}); for (const [v, t] of options) e.append(el('option', { value: v }, t)); }
     else e = el('input', { type: kind === 'check' ? 'checkbox' : kind === 'number' ? 'number' : 'text', step: kind === 'number' ? 'any' : null, class: 'no-translate' });
-    if (kind === 'check') e.checked = !!value[key]; else e.value = value[key] == null ? '' : value[key];
+    if (kind === 'check') e.checked = !!value[key]; else if (kind !== 'extras') e.value = value[key] == null ? '' : value[key];
     inputs[key] = [e, kind];
     form.append(kind === 'check' ? el('label', { class: 'check' }, e, ' ' + label) : labeled(label, e));
   }
@@ -2569,7 +2594,7 @@ function editDialog(title, fields, value, onSave) {
     const out = Object.assign({}, value);
     for (const [key, [e, kind]] of Object.entries(inputs)) {
       const n = Math.max(0, Number(e.value) || 0);
-      out[key] = kind === 'check' ? e.checked : kind === 'number' ? (key === 'unitWeightLb' ? n : Math.round(n)) : e.value.trim();
+      out[key] = kind === 'extras' ? e.collect() : kind === 'check' ? e.checked : kind === 'number' ? (key === 'unitWeightLb' ? n : Math.round(n)) : e.value.trim();
     }
     if (!out.name) { toast('Falta o nome.'); return; }
     close(); onSave(out);
@@ -2608,7 +2633,7 @@ function detailRow(key, head, text, buttons) {
 const toChat = (s, title, text) => el('button', { class: 'mini', title: 'Mandar ao chat', onclick: () => {
   send({ type: 'chat', text: (s.name + ': ' + title + (text ? '\n' + text : '')).slice(0, 3900) }); toast('Mandado ao chat.'); } }, '💬');
 
-const ATTACK_FIELDS = [['name', 'Nome'], ['attackBonusOrDc', 'Bônus de acerto ou CD (+5, CD 13)'], ['damageAndType', 'Dano e tipo (1d8+3 cortante)'], ['notes', 'Notas']];
+const ATTACK_FIELDS = [['name', 'Nome'], ['attackBonusOrDc', 'Bônus de acerto ou CD (+5, CD 13)'], ['damageAndType', 'Dano e tipo (1d8+3 cortante)'], ['extraDamage', 'Danos extras', 'extras'], ['notes', 'Notas']];
 const TRAIT_FIELDS = [['name', 'Nome'], ['category', 'Tipo', 'select', [['class', 'Característica de classe'], ['species', 'Traço de espécie'], ['feat', 'Talento (feat)'], ['other', 'Outro']]], ['description', 'Descrição', 'area']];
 const FEAT_FIELDS = [['name', 'Nome'], ['description', 'Descrição', 'area']];
 const RESOURCE_FIELDS = [['name', 'Nome'], ['max', 'Usos', 'number'], ['current', 'Restantes', 'number'], ['recharge', 'Volta no descanso', 'select', [['curto', 'Curto'], ['longo', 'Longo'], ['nunca', 'Não volta sozinho']]]];
@@ -2698,12 +2723,13 @@ function sheetMain(s, d, out) {
     const row = el('div', { class: 'row' }, el('b', { class: 'no-translate', style: 'flex:1;min-width:110px' }, a.name || ''));
     if (a.bonus != null) row.append(el('button', { onclick: () => roll(s, 'attack', { index: a.index }) }, 'Atacar ' + sign(a.bonus)));
     else if (a.text) row.append(el('span', { class: 'muted' }, a.text));
-    if (a.damage) row.append(el('button', { title: a.damageText || '', onclick: () => roll(s, 'damage', { index: a.index }) }, 'Dano ' + a.damage),
+    if (a.damage) row.append(el('button', { title: a.damageText || '', onclick: () => roll(s, 'damage', { index: a.index }) }, 'Dano ' + a.damage + (a.extras && a.extras.length ? ' + ' + a.extras.map(x => x.split(' ')[0]).join(' + ') : '')),
       el('button', { onclick: () => roll(s, 'crit', { index: a.index }), title: 'Dobra os dados' }, 'Crítico'));
     row.append(...listButtons(s, 'attacks', a.index, 'Ataque', ATTACK_FIELDS));
-    at.append(el('div', { class: 'detail' }, row, raw.notes ? el('div', { class: 'muted no-translate' }, raw.notes) : null));
+    at.append(el('div', { class: 'detail' }, row, a.extras && a.extras.length ? el('div', { class: 'gold no-translate' }, a.damageText) : null,
+      raw.notes ? el('div', { class: 'muted no-translate' }, raw.notes) : null));
   }
-  at.append(addButton(s, 'attacks', 'Novo ataque', ATTACK_FIELDS, { name: '', attackBonusOrDc: '', damageAndType: '', notes: '' }));
+  at.append(addButton(s, 'attacks', 'Novo ataque', ATTACK_FIELDS, { name: '', attackBonusOrDc: '', damageAndType: '', extraDamage: [], notes: '' }));
   out.append(at);
   // ---- recursos
   const rs = sheetCard('RECURSOS E USOS');

@@ -1080,7 +1080,7 @@ public class CharacterSheetView {
         table.setPrefHeight(150);
         table.getColumns().add(column("Nome", Attack::getName, 180));
         table.getColumns().add(column("Bonus / CD", Attack::getAttackBonusOrDc, 90));
-        table.getColumns().add(column("Dano e tipo", Attack::getDamageAndType, 160));
+        table.getColumns().add(column("Dano e tipo", Attack::damageSummary, 200));
         table.getColumns().add(column("Notas", Attack::getNotes, 220));
         table.getItems().setAll(sheet.getAttacks());
         table.setPlaceholder(EmptyHint.of("Nenhum ataque. Use \"Adicionar\"."));
@@ -1131,7 +1131,8 @@ public class CharacterSheetView {
             actions.attack(sheet, a, rollMode, hiddenRolls);
         });
         Label hint = new Label("Clique duplo para editar (ou para atacar com o botão). Bônus como \"+5\" rola o d20; "
-                + "\"1d8+3 cortante\" rola o dano. Com alvos marcados no mapa, o dano cai sozinho em quem foi acertado.");
+                + "\"1d8+3 cortante\" rola o dano; \"+ Dano extra\" soma dano de outro tipo (2d6 gelo). Com alvos marcados no mapa, "
+                + "o dano cai sozinho em quem foi acertado.");
         hint.setWrapText(true);
         hint.getStyleClass().add("label-muted");
         return new VBox(6, table, row(attackBtn, add, remove), hint);
@@ -1167,11 +1168,42 @@ public class CharacterSheetView {
         };
         ability.valueProperty().addListener((obs, old, v) -> fill.run());
         proficient.selectedProperty().addListener((obs, old, v) -> fill.run());
+        // danos de outro tipo na mesma arma ("+ 2d6 gelo"): cada um rola e cai no alvo com a resistencia dele
+        VBox extras = new VBox(4);
+        List<TextField[]> extraRows = new ArrayList<>();
+        java.util.function.BiConsumer<String, String> addExtra = (dice, type) -> {
+            TextField d = new TextField(dice);
+            d.setPromptText("2d6");
+            d.setPrefColumnCount(7);
+            ComboBox<String> t = new ComboBox<>();
+            t.setEditable(true);
+            t.getItems().setAll(com.vttcaseiro.character.DamageTypes.namesPt());
+            t.setPromptText("tipo (gelo, fogo...)");
+            t.getEditor().setText(type);
+            TextField typeText = t.getEditor();
+            TextField[] pair = {d, typeText};
+            extraRows.add(pair);
+            Button x = new Button("✕");
+            x.setTooltip(new Tooltip("Tirar este dano extra"));
+            HBox line = new HBox(6, new Label("+"), d, t, x);
+            line.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            x.setOnAction(ev -> {
+                extraRows.remove(pair);
+                extras.getChildren().remove(line);
+            });
+            extras.getChildren().add(line);
+        };
+        for (Attack.ExtraDamage x : attack.getExtraDamage()) addExtra.accept(x.getDice(), x.getType());
+        Button moreDamage = new Button("+ Dano extra");
+        moreDamage.setTooltip(new Tooltip("Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada "
+                + "tipo conta a resistência do alvo separado."));
+        moreDamage.setOnAction(ev -> addExtra.accept("", ""));
         boolean ok = formDialog("Ataque", List.of(
                 labeled("Nome", name),
                 labeled("Atributo", new HBox(8, ability, proficient)),
                 labeled("Bonus / CD", bonus),
                 labeled("Dano e tipo", new HBox(8, damage, addToDamage)),
+                labeled("Danos extras", new VBox(4, extras, moreDamage)),
                 labeled("Notas", notes)));
         if (ok) {
             attack.setName(name.getText().trim());
@@ -1182,6 +1214,12 @@ public class CharacterSheetView {
                 dmg = withDamageModifier(dmg, CharacterSheet.abilityModifier(sheet.abilityScore(abilityByAbbreviation(chosen))));
             }
             attack.setDamageAndType(dmg);
+            List<Attack.ExtraDamage> chosenExtras = new ArrayList<>();
+            for (TextField[] p : extraRows) {
+                Attack.ExtraDamage x = new Attack.ExtraDamage(p[0].getText().trim(), p[1].getText().trim());
+                if (!x.getDice().isEmpty()) chosenExtras.add(x);
+            }
+            attack.setExtraDamage(chosenExtras);
             attack.setNotes(notes.getText().trim());
         }
         return ok;

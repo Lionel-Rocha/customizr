@@ -71,6 +71,11 @@ public final class DamageTypes {
         return out;
     }
 
+    /** Os tipos em portugues, na ordem da lista ("acido", "contundente"...). */
+    public static java.util.List<String> namesPt() {
+        return java.util.List.copyOf(PT.values());
+    }
+
     public static String namePt(String key) {
         return key == null ? "" : PT.getOrDefault(key, key);
     }

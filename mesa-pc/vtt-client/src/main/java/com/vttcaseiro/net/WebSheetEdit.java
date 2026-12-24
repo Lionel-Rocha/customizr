@@ -119,6 +119,16 @@ final class WebSheetEdit {
         for (Currency c : Currency.values()) {
             if (s.getInventory().getMoney().get(c) < 0) throw new IllegalArgumentException("moeda negativa");
         }
+        for (com.vttcaseiro.character.Attack a : s.getAttacks()) {
+            java.util.List<com.vttcaseiro.character.Attack.ExtraDamage> extras = new java.util.ArrayList<>();
+            for (var x : a.getExtraDamage()) {
+                if (x == null || x.text().isEmpty()) continue;
+                if (x.getDice().length() > 40 || x.getType().length() > 40) throw new IllegalArgumentException("dano extra");
+                extras.add(x);
+            }
+            if (extras.size() > 10) throw new IllegalArgumentException("dano extra");
+            a.setExtraDamage(extras);
+        }
         s.getConditions().removeIf(c -> {
             try {
                 Condition.valueOf(c);
