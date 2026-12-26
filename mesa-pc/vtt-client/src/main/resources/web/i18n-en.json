@@ -409,5 +409,13 @@
  "+ Dano extra": "+ Extra damage",
  "tipo (gelo, fogo...)": "type (cold, fire...)",
  "Tirar este dano extra": "Remove this extra damage",
- "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.": "More damage of another type on the same weapon (e.g. 2d6 cold). It rolls together and each type counts the target's resistance separately."
+ "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.": "More damage of another type on the same weapon (e.g. 2d6 cold). It rolls together and each type counts the target's resistance separately.",
+ "+ por nível": "+ per level",
+ "tipo (radiante...)": "type (radiant...)",
+ "+ Dano de outro tipo": "+ Damage of another type",
+ "Outros danos": "Other damage",
+ "Tipo de dano (fogo / cura)": "Damage type (fire / healing)",
+ "Outro tipo de dano na mesma magia (ex.: 5d6 radiante). Rola junto e cada tipo conta a resistência do alvo separado; na salvaguarda, cada alvo rola uma vez só.": "Another damage type in the same spell (e.g. 5d6 radiant). Rolls together and each type counts the target's resistance separately; on a save, each target rolls only once.",
+ "Tirar este dano": "Remove this damage",
+ "5d6": "5d6"
 }

@@ -101,6 +101,13 @@ final class WebSheetEdit {
         return out;
     }
 
+    private static String spellType(String text) {
+        if (text == null || text.isBlank()) return "";
+        String t = text.strip();
+        if (t.equalsIgnoreCase("cura") || t.equalsIgnoreCase("healing") || t.equalsIgnoreCase("curación")) return "healing";
+        return java.util.Objects.requireNonNullElse(com.vttcaseiro.character.DamageTypes.find(t), "");
+    }
+
     /** O Gson poe os valores direto nos campos: passa pelos limites de cada um. */
     private static void tidy(CharacterSheet s) {
         s.setHitDiceSpent(s.getHitDiceSpent()); // o nivel pode ter caido
@@ -128,6 +135,22 @@ final class WebSheetEdit {
             }
             if (extras.size() > 10) throw new IllegalArgumentException("dano extra");
             a.setExtraDamage(extras);
+        }
+        for (com.vttcaseiro.character.PreparedSpell sp : s.getSpells()) {
+            // a pagina manda o tipo em portugues ("fogo", "cura"): guarda a chave ("fire", "healing")
+            sp.setDamageType(spellType(sp.getDamageType()));
+            java.util.List<com.vttcaseiro.character.PreparedSpell.ExtraDamage> extras = new java.util.ArrayList<>();
+            for (var x : sp.getExtraDamage()) {
+                if (x == null || x.getDice().isBlank()) continue;
+                if (x.getDice().length() > 40 || x.getDicePerLevel().length() > 40 || x.getDamageType().length() > 40) {
+                    throw new IllegalArgumentException("dano da magia");
+                }
+                x.setDamageType(spellType(x.getDamageType()));
+                if ("healing".equals(x.getDamageType())) x.setDamageType("");
+                extras.add(x);
+            }
+            if (extras.size() > com.vttcaseiro.character.PreparedSpell.MAX_EXTRA_DAMAGE) throw new IllegalArgumentException("dano da magia");
+            sp.setExtraDamage(extras);
         }
         s.getConditions().removeIf(c -> {
             try {

@@ -47,6 +47,43 @@ public final class MobAttack {
                 text.substring(m.end(), Math.min(text.length(), m.end() + 30)));
     }
 
+    /**
+     * A acao em texto vira um ataque montado (o mesmo da ficha de personagem): acerto ou CD, o primeiro dano e os
+     * outros ligados por "plus"/"mais"/"and" ("Hit: 15 (2d10 + 4) Piercing damage plus 7 (2d6) Fire damage"), cada
+     * um com o seu tipo. A alternativa com "or"/"ou" (arma versatil com duas maos) fica de fora. Vazio = nada pra rolar.
+     * As notas levam o texto inteiro (alcance, pra conferir a distancia).
+     */
+    public static Optional<com.vttcaseiro.character.Attack> toAttack(String name, String text) {
+        if (text == null) return Optional.empty();
+        OptionalInt bonus = attackBonus(text);
+        OptionalInt dc = bonus.isPresent() ? OptionalInt.empty() : saveDc(text);
+        java.util.List<String[]> parts = new java.util.ArrayList<>();
+        Matcher m = DAMAGE.matcher(text);
+        int lastEnd = -1;
+        while (m.find()) {
+            if (lastEnd >= 0) {
+                String between = " " + text.substring(lastEnd, m.start()).toLowerCase(java.util.Locale.ROOT) + " ";
+                boolean joined = between.contains(" plus ") || between.contains(" mais ") || between.contains(" and ")
+                        || between.contains(" e ");
+                boolean alternative = between.contains(" or ") || between.contains(" ou ") || between.contains(".");
+                if (!joined || alternative) break;
+            }
+            String type = com.vttcaseiro.character.DamageTypes.find(text.substring(m.end(), Math.min(text.length(), m.end() + 30)));
+            parts.add(new String[]{m.group(1).replaceAll("\\s+", ""),
+                    type == null ? "" : com.vttcaseiro.character.DamageTypes.namePt(type)});
+            lastEnd = m.end();
+        }
+        if (bonus.isEmpty() && parts.isEmpty()) return Optional.empty();
+        String bonusText = bonus.isPresent() ? (bonus.getAsInt() >= 0 ? "+" : "") + bonus.getAsInt()
+                : dc.isPresent() ? "CD " + dc.getAsInt() : "";
+        String main = parts.isEmpty() ? "" : (parts.get(0)[0] + " " + parts.get(0)[1]).strip();
+        com.vttcaseiro.character.Attack a = new com.vttcaseiro.character.Attack(name == null ? "" : name, bonusText, main, text);
+        java.util.List<com.vttcaseiro.character.Attack.ExtraDamage> extras = new java.util.ArrayList<>();
+        for (int i = 1; i < parts.size(); i++) extras.add(new com.vttcaseiro.character.Attack.ExtraDamage(parts.get(i)[0], parts.get(i)[1]));
+        a.setExtraDamage(extras);
+        return Optional.of(a);
+    }
+
     public static OptionalInt saveDc(String text) {
         if (text == null) return OptionalInt.empty();
         Matcher m = SAVE_DC.matcher(text);

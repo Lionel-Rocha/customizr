@@ -1376,7 +1376,8 @@ public class CharacterSheetView {
         table.getColumns().add(column("Alcance", PreparedSpell::getRange, 80));
         table.getColumns().add(column("C/R/M", PreparedSpell::flagsText, 60));
         table.getColumns().add(column("Dados", sp -> sp.getDice().isBlank() ? ""
-                : sp.getDice() + (sp.getDicePerLevel().isBlank() ? "" : " (+" + sp.getDicePerLevel() + "/nv)"), 110));
+                : sp.getDice() + (sp.getDicePerLevel().isBlank() ? "" : " (+" + sp.getDicePerLevel() + "/nv)")
+                + sp.getExtraDamage().stream().map(x -> " + " + x.text()).collect(java.util.stream.Collectors.joining()), 110));
         table.getColumns().add(column("Notas", PreparedSpell::getNotes, 220));
         table.setPlaceholder(EmptyHint.of("Nenhuma magia. Use \"Adicionar\"."));
 
@@ -1537,12 +1538,47 @@ public class CharacterSheetView {
         half.setSelected(spell.isHalfOnSave());
         CheckBox attackRoll = new CheckBox("Pede jogada de ataque");
         attackRoll.setSelected(spell.isSpellAttack());
+        // danos de outro tipo na mesma magia (Flame Strike: 5d6 fogo + 5d6 radiante)
+        VBox extras = new VBox(4);
+        List<TextField[]> extraRows = new ArrayList<>();
+        java.util.function.Consumer<PreparedSpell.ExtraDamage> addExtra = x -> {
+            TextField d = new TextField(x.getDice());
+            d.setPromptText("5d6");
+            d.setPrefColumnCount(6);
+            TextField per = new TextField(x.getDicePerLevel());
+            per.setPromptText("+ por nível");
+            per.setPrefColumnCount(6);
+            javafx.scene.control.ComboBox<String> t = new javafx.scene.control.ComboBox<>();
+            t.setEditable(true);
+            t.getItems().setAll(com.vttcaseiro.character.DamageTypes.namesPt());
+            t.setPromptText("tipo (radiante...)");
+            t.getEditor().setText(x.getDamageType().isBlank() ? "" : com.vttcaseiro.character.DamageTypes.namePt(x.getDamageType()));
+            TextField[] row = {d, per, t.getEditor()};
+            extraRows.add(row);
+            javafx.scene.control.Button del = new javafx.scene.control.Button("✕");
+            del.setTooltip(new javafx.scene.control.Tooltip("Tirar este dano"));
+            HBox line = new HBox(6, new Label("+"), d, per, t, del);
+            line.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            del.setOnAction(ev -> {
+                extraRows.remove(row);
+                extras.getChildren().remove(line);
+            });
+            extras.getChildren().add(line);
+        };
+        for (PreparedSpell.ExtraDamage x : spell.getExtraDamage()) addExtra.accept(x);
+        javafx.scene.control.Button moreDamage = new javafx.scene.control.Button("+ Dano de outro tipo");
+        moreDamage.setId("spellMoreDamage");
+        moreDamage.setTooltip(new javafx.scene.control.Tooltip("Outro tipo de dano na mesma magia (ex.: 5d6 radiante). "
+                + "Rola junto e cada tipo conta a resistência do alvo separado; na salvaguarda, cada alvo rola uma vez só."));
+        moreDamage.setOnAction(ev -> addExtra.accept(new PreparedSpell.ExtraDamage()));
         boolean ok = formDialog("Magia", List.of(
                 labeled("Nivel (0 = truque)", level), labeled("Nome", name),
                 labeled("Tempo de conjuração", time), labeled("Alcance", range),
                 new HBox(10, conc, ritual, material),
                 labeled("Dados ao conjurar", dice), labeled("A mais por nível acima", perLevel),
-                labeled("Tipo de dano", dmgType), new HBox(10, new Label("Salvaguarda"), saveBox, half),
+                labeled("Tipo de dano", dmgType),
+                labeled("Outros danos", new VBox(4, extras, moreDamage)),
+                new HBox(10, new Label("Salvaguarda"), saveBox, half),
                 attackRoll,
                 labeled("Notas", notes)));
         if (ok && !name.getText().isBlank()) {
@@ -1563,6 +1599,12 @@ public class CharacterSheetView {
             for (Ability a : Ability.values()) if (a.abbreviationPt().equals(saveBox.getValue())) spell.setSaveAbility(a.name());
             spell.setHalfOnSave(half.isSelected());
             spell.setSpellAttack(attackRoll.isSelected());
+            List<PreparedSpell.ExtraDamage> chosen = new ArrayList<>();
+            for (TextField[] row : extraRows) {
+                String type = com.vttcaseiro.character.DamageTypes.find(row[2].getText().trim());
+                chosen.add(new PreparedSpell.ExtraDamage(row[0].getText(), row[1].getText(), type == null ? "" : type));
+            }
+            spell.setExtraDamage(chosen);
             return true;
         }
         return false;

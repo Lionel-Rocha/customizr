@@ -320,6 +320,10 @@ class SheetCombatUiTest {
                                          com.vttcaseiro.character.RollMode mode, boolean hidden) {
                 rolled.add("ATAQUE " + attackLabel + " " + bonus + " " + damageExpression);
             }
+            @Override public void attack(com.vttcaseiro.character.Attack a, com.vttcaseiro.character.RollMode mode, boolean hidden) {
+                rolled.add("ATAQUE Goblin 2 - Ataque: " + a.getName() + " " + a.attackBonus().getAsInt() + " "
+                        + a.damageExpression().orElse(null));
+            }
             @Override public String hpText() { return "7 / 7"; }
         };
         onFx(() -> {

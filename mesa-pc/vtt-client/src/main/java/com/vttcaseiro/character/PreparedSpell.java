@@ -31,6 +31,43 @@ public class PreparedSpell {
     private boolean spellAttack;
     /** Area da magia como veio do texto ("20-foot-radius Sphere"); vazio = sem area conhecida. */
     private String area = "";
+    /** Danos de outros tipos da mesma magia (Flame Strike: fogo + radiante); cada um rola e conta a resistencia separado. */
+    private java.util.List<ExtraDamage> extraDamage = new java.util.ArrayList<>();
+    public static final int MAX_EXTRA_DAMAGE = 5;
+
+    /** Um dano a mais da magia: dados, quanto sobe por nivel acima e o tipo ("fire", como o principal). */
+    public static class ExtraDamage {
+        private String dice = "";
+        private String dicePerLevel = "";
+        private String damageType = "";
+
+        public ExtraDamage() {
+        }
+
+        public ExtraDamage(String dice, String dicePerLevel, String damageType) {
+            setDice(dice);
+            setDicePerLevel(dicePerLevel);
+            setDamageType(damageType);
+        }
+
+        public String getDice() { return dice == null ? "" : dice; }
+        public void setDice(String v) { this.dice = v == null ? "" : v.replaceAll("\\s+", ""); }
+        public String getDicePerLevel() { return dicePerLevel == null ? "" : dicePerLevel; }
+        public void setDicePerLevel(String v) { this.dicePerLevel = v == null ? "" : v.replaceAll("\\s+", ""); }
+        public String getDamageType() { return damageType == null ? "" : damageType; }
+        public void setDamageType(String v) { this.damageType = v == null ? "" : v.trim(); }
+
+        /** Os dados no espaco escolhido, como os da magia. */
+        public String diceForSlot(int spellLevel, int slotLevel) {
+            return scale(getDice(), getDicePerLevel(), Math.max(0, slotLevel - spellLevel));
+        }
+
+        /** "4d6 frio": pra tabela, o chat e o PDF. */
+        public String text() {
+            String type = getDamageType().isBlank() ? "" : " " + DamageTypes.namePt(getDamageType());
+            return (getDice() + type).strip();
+        }
+    }
 
     public PreparedSpell() {
     }
@@ -73,11 +110,34 @@ public class PreparedSpell {
      * dados por nivel forem de outro tipo, soma como termo separado.
      */
     public String diceForSlot(int slotLevel) {
-        String base = getDice();
-        if (base.isBlank()) return "";
-        int extra = Math.max(0, slotLevel - level);
-        String per = getDicePerLevel();
-        if (extra == 0 || per.isBlank()) return base;
+        return scale(getDice(), getDicePerLevel(), Math.max(0, slotLevel - level));
+    }
+
+    /** Os danos extras que tem dados (os vazios ficam de fora). */
+    public java.util.List<ExtraDamage> getExtraDamage() {
+        if (extraDamage == null) extraDamage = new java.util.ArrayList<>();
+        return extraDamage;
+    }
+
+    public void setExtraDamage(java.util.List<ExtraDamage> list) {
+        this.extraDamage = new java.util.ArrayList<>();
+        if (list == null) return;
+        for (ExtraDamage x : list) {
+            if (x != null && !x.getDice().isBlank() && this.extraDamage.size() < MAX_EXTRA_DAMAGE) this.extraDamage.add(x);
+        }
+    }
+
+    /** "5d6 fogo + 5d6 radiante": o dano inteiro como texto. */
+    public String damageSummary() {
+        StringBuilder sb = new StringBuilder(getDice());
+        if (!getDamageType().isBlank() && !isHealing()) sb.append(sb.length() == 0 ? "" : " ").append(DamageTypes.namePt(getDamageType()));
+        for (ExtraDamage x : getExtraDamage()) sb.append(sb.length() == 0 ? "" : " + ").append(x.text());
+        return sb.toString().strip();
+    }
+
+    static String scale(String base, String per, int extra) {
+        if (base == null || base.isBlank()) return "";
+        if (extra == 0 || per == null || per.isBlank()) return base;
         java.util.regex.Matcher pm = java.util.regex.Pattern.compile("^(\\d*)d(\\d+)$").matcher(per);
         java.util.regex.Matcher bm = java.util.regex.Pattern.compile("^(\\d*)d(\\d+)(.*)$").matcher(base);
         if (pm.matches() && bm.matches() && pm.group(2).equals(bm.group(2))) {

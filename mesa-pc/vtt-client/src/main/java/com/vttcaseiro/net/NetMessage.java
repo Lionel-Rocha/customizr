@@ -269,6 +269,9 @@ public class NetMessage {
     // grupo, ver Party.getSharedInventory()). So existe uma Party por
     // mesa, entao nao precisa de id pra saber qual e qual.
     public Party party;
+    // party_sync de quem mexeu: o bau como estava antes da mudanca (o ultimo que chegou do servidor). Com ele, o
+    // servidor aplica so a diferenca em cima do bau de agora (dois mexendo juntos nao perdem nada). Ver PartyChestMerge.
+    public com.vttcaseiro.inventory.Inventory partyBase;
 
     // image_data / image_request -- ver com.vttcaseiro.library.ImageAssetStore.
     // assetId e o hash+extensao (ex.: "ab12...ef.png"); assetBase64 so

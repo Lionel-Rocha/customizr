@@ -24,7 +24,9 @@ public record TokenAttackOption(String id, String name, String kind, Integer att
     }
 
     public static TokenAttackOption from(MonsterAttacks.Attack a) {
+        String extras = a.extraDamage() == null || a.extraDamage().isEmpty() ? null : "+ " + String.join(" + ",
+                a.extraDamage().stream().map(p -> p.dice() + (p.damageType() == null ? "" : " " + p.damageType())).toList());
         return new TokenAttackOption("m:" + a.index(), a.name(), a.kind().name(), a.attackBonus(), a.saveDc(),
-                a.saveAbility(), a.damage(), a.damageType(), a.text());
+                a.saveAbility(), a.damage(), a.damageType(), extras == null ? a.text() : extras + ". " + a.text());
     }
 }

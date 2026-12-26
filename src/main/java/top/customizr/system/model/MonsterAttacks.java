@@ -18,11 +18,20 @@ public final class MonsterAttacks {
     public enum Kind { ATTACK, SAVE }
 
     /**
-     * Ataque ou acao de monstro. damage = soma dos dados que valem sempre (sem os "se..."), ex.: "1d10+8+2d4";
-     * damageType = tipo do primeiro dano; melee = ataque corpo a corpo (null se nao der pra saber).
+     * Ataque ou acao de monstro. damage = dados do primeiro tipo que valem sempre (sem os "se..."), ex.: "1d10+8";
+     * damageType = esse tipo; extraDamage = os danos de outros tipos ("plus 2d4 fire"), cada um rola e conta a
+     * resistencia separado; melee = ataque corpo a corpo (null se nao der pra saber).
      */
     public record Attack(int index, String name, Kind kind, Integer attackBonus, Integer saveDc, String saveAbility,
-                         String damage, String damageType, Boolean melee, String text) {}
+                         String damage, String damageType, Boolean melee, String text, List<Part> extraDamage) {
+        public Attack(int index, String name, Kind kind, Integer attackBonus, Integer saveDc, String saveAbility,
+                      String damage, String damageType, Boolean melee, String text) {
+            this(index, name, kind, attackBonus, saveDc, saveAbility, damage, damageType, melee, text, List.of());
+        }
+    }
+
+    /** Um dano de outro tipo no mesmo ataque. */
+    public record Part(String dice, String damageType) {}
 
     private static final Pattern HIT = Pattern.compile("\\{@hit\\s+([+-]?\\d+)}");
     private static final Pattern DC = Pattern.compile("\\{@dc\\s+(\\d+)}");
@@ -56,16 +65,30 @@ public final class MonsterAttacks {
         if (!isAttack && !isSave) return null;
         StringBuilder damage = new StringBuilder();
         String damageType = null;
+        // por tipo, na ordem: o primeiro e o dano principal; os outros viram danos extras
+        java.util.LinkedHashMap<String, StringBuilder> byType = new java.util.LinkedHashMap<>();
         // "plus 2 ({@damage 1d4}) ... if the attack roll had Advantage" nao entra: depende de condicao
         for (String clause : text.split("(?i)\\bplus\\b|\\band\\b")) {
-            if (clause.matches("(?is).*\\bif\\b.*") && damage.length() > 0) continue;
+            if (clause.matches("(?is).*\\bif\\b.*") && !byType.isEmpty()) continue;
             Matcher d = DAMAGE.matcher(clause);
             while (d.find()) {
                 String dice = d.group(1).replaceAll("\\s+", "");
                 if (!valid(dice)) continue;
-                if (damage.length() > 0) damage.append('+');
-                damage.append(dice);
-                if (damageType == null && d.group(2) != null) damageType = d.group(2).toLowerCase(Locale.ROOT);
+                String type = d.group(2) == null ? "" : d.group(2).toLowerCase(Locale.ROOT);
+                // sem tipo escrito: soma no que veio antes (ou abre o primeiro)
+                String key = type.isEmpty() && !byType.isEmpty() ? byType.keySet().iterator().next() : type;
+                StringBuilder sum = byType.computeIfAbsent(key, k -> new StringBuilder());
+                if (sum.length() > 0) sum.append('+');
+                sum.append(dice);
+            }
+        }
+        List<Part> extras = new ArrayList<>();
+        for (Map.Entry<String, StringBuilder> e : byType.entrySet()) {
+            if (damage.length() == 0) {
+                damage.append(e.getValue());
+                damageType = e.getKey().isEmpty() ? null : e.getKey();
+            } else {
+                extras.add(new Part(e.getValue().toString(), e.getKey().isEmpty() ? null : e.getKey()));
             }
         }
         Boolean melee = null;
@@ -81,7 +104,7 @@ public final class MonsterAttacks {
                 isAttack ? Integer.parseInt(hit.group(1)) : null,
                 isSave ? Integer.valueOf(dc.group(1)) : null, saveAbility,
                 damage.length() == 0 ? null : damage.toString(), damageType, melee,
-                EntriesRenderer.renderText(text).trim());
+                EntriesRenderer.renderText(text).trim(), List.copyOf(extras));
     }
 
     private static boolean valid(String dice) {

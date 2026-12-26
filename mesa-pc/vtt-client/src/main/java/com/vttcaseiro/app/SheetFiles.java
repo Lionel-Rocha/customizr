@@ -699,7 +699,14 @@ final class SheetFiles {
         if (!confirmDelete("Apagar o monstro \"" + ui.mobLabel(name) + "\" desta mesa?\n\nNão dá pra desfazer. Tokens dele que já "
                 + "estão no mapa continuam.")) return;
         try {
+            String mobId = null;
+            try {
+                mobId = ui.mobService.open(name).getId();
+            } catch (IOException | RuntimeException ignored) {
+                // arquivo estragado: apaga do mesmo jeito, so nao avisa a mesa
+            }
             ui.mobService.delete(name);
+            if (mobId != null && ui.networkService.isGm()) ui.networkService.sendMobRemoved(mobId);
             ui.mobFolders.deleted(name);
             ui.refreshMobList();
             refreshMobCount();

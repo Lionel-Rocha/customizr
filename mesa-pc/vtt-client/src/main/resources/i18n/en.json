@@ -3910,5 +3910,13 @@
  "Só o dano (nos alvos que o último ataque acertou)": "Damage only (on the targets the last attack hit)",
  "Só o dano, com os dados em dobro": "Damage only, with doubled dice",
  "Espada longa, Mordida...": "Longsword, Bite...",
- "alcance, efeitos ao acertar...": "reach, effects on hit..."
+ "alcance, efeitos ao acertar...": "reach, effects on hit...",
+ "+ por nível": "+ per level",
+ "tipo (radiante...)": "type (radiant...)",
+ "+ Dano de outro tipo": "+ Damage of another type",
+ "Outros danos": "Other damage",
+ "Tipo de dano (fogo / cura)": "Damage type (fire / healing)",
+ "Outro tipo de dano na mesma magia (ex.: 5d6 radiante). Rola junto e cada tipo conta a resistência do alvo separado; na salvaguarda, cada alvo rola uma vez só.": "Another damage type in the same spell (e.g. 5d6 radiant). Rolls together and each type counts the target's resistance separately; on a save, each target rolls only once.",
+ "Tirar este dano": "Remove this damage",
+ "5d6": "5d6"
 }

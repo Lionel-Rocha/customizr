@@ -11495,20 +11495,13 @@ public class Main extends Application {
             for (com.vttcaseiro.character.CharacterTrait tr : mob.getActions()) {
                 String desc = tr.getDescription() == null ? "" : tr.getDescription();
                 var bonus = com.vttcaseiro.mob.MobAttack.attackBonus(desc);
-                var dmg = com.vttcaseiro.mob.MobAttack.damage(desc);
-                if (bonus.isEmpty() && dmg.isEmpty()) continue;
-                String type = com.vttcaseiro.mob.MobAttack.damageType(desc);
-                String typeText = type == null ? "" : " (" + com.vttcaseiro.character.DamageTypes.namePt(type) + ")";
+                // a acao em texto vira ataque montado: todos os danos ("mais 2d6 fogo"), cada um com o tipo dele
+                var built = com.vttcaseiro.mob.MobAttack.toAttack(tr.getName(), desc).orElse(null);
+                if (built == null || (bonus.isEmpty() && built.damageParts().isEmpty())) continue;
                 items.add(new Object[]{"combat", tr.getName() + (bonus.isPresent() ? " " + signed(bonus.getAsInt()) : ""),
-                        tr.getName() + (dmg.isPresent() ? ": " + dmg.get() + typeText : "") + " -- rolagem escondida, como na ficha",
-                        (java.util.function.Consumer<javafx.scene.input.MouseEvent>) e -> {
-                            if (bonus.isPresent()) {
-                                acts.attack(name + " - Ataque: " + tr.getName(), bonus.getAsInt(),
-                                        name + " - Dano: " + tr.getName() + typeText, dmg.orElse(null), modeFrom(e), true);
-                            } else {
-                                acts.roll(name + " - Dano: " + tr.getName() + typeText, dmg.get(), true);
-                            }
-                        }});
+                        tr.getName() + (built.damageSummary().isBlank() ? "" : ": " + built.damageSummary())
+                                + " -- rolagem escondida, como na ficha",
+                        (java.util.function.Consumer<javafx.scene.input.MouseEvent>) e -> acts.attack(built, modeFrom(e), true)});
             }
         }
         boolean show = t != null && (sheet != null || mob != null);

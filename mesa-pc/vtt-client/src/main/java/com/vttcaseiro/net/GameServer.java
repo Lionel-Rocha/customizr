@@ -120,6 +120,9 @@ public class GameServer {
     private final java.util.Map<String, com.vttcaseiro.model.Handout> sharedHandouts = new java.util.LinkedHashMap<>();
     /** Anotacoes que os jogadores compartilharam com o grupo (quem entra depois recebe). */
     private final java.util.Map<String, com.vttcaseiro.model.Handout> groupNotes = new java.util.LinkedHashMap<>();
+    /** Notas do diario apagadas: quem estava editando e salva depois nao traz a nota de volta. */
+    private final java.util.Set<String> removedGroupNoteIds = new java.util.LinkedHashSet<>();
+    private static final int MAX_REMOVED_NOTE_IDS = 1000;
     /** Quadro de investigacao dos jogadores (todo mundo mexe, menos espectador). */
     private com.vttcaseiro.model.InvestigationBoard board = new com.vttcaseiro.model.InvestigationBoard();
     static final int MAX_GROUP_NOTES = 500;
@@ -771,6 +774,7 @@ public class GameServer {
         Party party;
         Map<String, com.vttcaseiro.model.Handout> handouts;
         Map<String, com.vttcaseiro.model.Handout> notes;
+        List<String> removedNotes;
         com.vttcaseiro.model.InvestigationBoard board;
         List<com.vttcaseiro.model.Shop> shops;
         Map<String, String> statusIcons;
@@ -792,6 +796,7 @@ public class GameServer {
             s.party = sharedParty;
             s.handouts = new java.util.LinkedHashMap<>(sharedHandouts);
             s.notes = new java.util.LinkedHashMap<>(groupNotes);
+            s.removedNotes = new java.util.ArrayList<>(removedGroupNoteIds);
             s.board = board;
             s.shops = sharedShops;
             s.statusIcons = statusIcons;
@@ -828,6 +833,7 @@ public class GameServer {
             sharedParty = s.party;
             if (s.handouts != null) s.handouts.forEach((k, v) -> { if (k != null && v != null) sharedHandouts.put(k, v); });
             if (s.notes != null) s.notes.forEach((k, v) -> { if (k != null && v != null) groupNotes.put(k, v); });
+            if (s.removedNotes != null) s.removedNotes.stream().filter(Objects::nonNull).forEach(removedGroupNoteIds::add);
             if (s.board != null) board = s.board.sanitize();
             sharedShops = s.shops == null ? List.of() : s.shops.stream().filter(Objects::nonNull).toList();
             statusIcons = s.statusIcons == null ? Map.of() : s.statusIcons.entrySet().stream()
@@ -1213,6 +1219,12 @@ public class GameServer {
                 case "group_note" -> {
                     com.vttcaseiro.model.Handout h = msg.handout;
                     if (h == null || h.getId() == null || h.getId().length() > 64) break;
+                    if (removedGroupNoteIds.contains(h.getId())) {
+                        // apagada enquanto alguem editava: nao volta; o programa de quem mandou tira tambem
+                        from.send(NetMessage.groupNoteRemove(h.getId()));
+                        from.send(NetMessage.chat("servidor", "Essa nota do diário foi apagada enquanto você editava."));
+                        break;
+                    }
                     com.vttcaseiro.model.Handout old = groupNotes.get(h.getId());
                     String name = from.getSession().playerName();
                     // so quem escreveu muda (o mestre pode mexer em qualquer uma, ex.: corrigir ou repassar a dele)
@@ -1250,6 +1262,10 @@ public class GameServer {
                     com.vttcaseiro.model.Handout old = msg.text == null ? null : groupNotes.get(msg.text);
                     if (old == null || !(from.isGm() || from.getSession().playerName().equals(old.getAuthor()))) break;
                     groupNotes.remove(msg.text);
+                    removedGroupNoteIds.add(msg.text);
+                    if (removedGroupNoteIds.size() > MAX_REMOVED_NOTE_IDS) {
+                        removedGroupNoteIds.remove(removedGroupNoteIds.iterator().next());
+                    }
                     broadcastExcept(msg, from);
                 }
                 case "handout_remove" -> {
@@ -1438,6 +1454,12 @@ public class GameServer {
                     String line = NetCodec.encode(NetMessage.characterSync(sheet));
                     for (ClientHandler c : clients) if (c.getSession() != null && canSeeCharacter(c, sheet)) c.sendEncoded(line);
                 }
+                case "mob_remove" -> {
+                    // o mestre apagou o monstro: some daqui (quem entrar depois nao recebe) e dos jogadores
+                    if (from.isGm() && msg.text != null && sharedMobs.remove(msg.text) != null) {
+                        broadcastExcept(msg, from);
+                    }
+                }
                 case "mob_sync" -> {
                     if (!from.isGm()) {
                         // monstro e do mestre: o programa dele grava o que chega no disco
@@ -1470,6 +1492,12 @@ public class GameServer {
                 }
                 case "party_sync" -> {
                     if (msg.party == null) break;
+                    if (msg.partyBase != null && sharedParty != null) {
+                        // dois mexendo no bau quase juntos: aplica so a diferenca de quem mandou em cima do de agora
+                        msg.party.setSharedInventory(PartyChestMerge.merge(msg.partyBase,
+                                msg.party.getSharedInventory(), sharedParty.getSharedInventory()));
+                    }
+                    msg.partyBase = null;
                     if (!from.isGm()) {
                         // jogador mexe no bau e nas moedas do grupo; quem esta no grupo (e o nome) so o mestre muda
                         com.vttcaseiro.party.Party merged = sharedParty != null

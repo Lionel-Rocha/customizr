@@ -1464,6 +1464,11 @@ public class NetworkService {
         if (client != null) client.sendMobSync(mob);
     }
 
+    /** O mestre apagou o monstro: o servidor esquece (senao devolve quando o mestre entra de novo) e os jogadores tiram. */
+    public void sendMobRemoved(String mobId) {
+        if (client != null && mobId != null) client.sendMobRemoved(mobId);
+    }
+
     public void sendPartySync(Party party) {
         if (client != null) client.sendPartySync(party);
     }

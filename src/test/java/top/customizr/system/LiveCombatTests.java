@@ -100,7 +100,8 @@ class LiveCombatTests {
         TokenAttackOption rend = attacks.stream().filter(a -> a.name().equals("Rend")).findFirst().orElseThrow();
         assertEquals("ATTACK", rend.kind());
         assertEquals(14, rend.attackBonus());
-        assertEquals("1d10+8+2d4", rend.damage(), "o dano de fogo extra entra junto");
+        assertEquals("1d10+8", rend.damage(), "o cortante fica no dano principal");
+        assertTrue(rend.text().startsWith("+ 2d4 fire"), "o fogo vira dano extra, com o tipo dele: " + rend.text());
         assertEquals("slashing", rend.damageType());
         TokenAttackOption breath = attacks.stream().filter(a -> a.name().startsWith("Fire Breath")).findFirst().orElseThrow();
         assertEquals("SAVE", breath.kind());
@@ -186,6 +187,21 @@ class LiveCombatTests {
 
         assertThrows(Exception.class, () -> sheetService.addAttack(aria.getCharacterId(), new AttackRequest("X", 1, "1d4", null, null,
                 List.of(new top.customizr.system.dto.ExtraDamageInfo("abc", "fogo"))), ana), "dado invalido");
+    }
+
+    @Test
+    void theMonsterExtraDamageOfAnotherTypeCountsTheTargetDefenses() {
+        TokenResponse dragon = monsterToken("red dragon", false);
+        TokenResponse other = monsterToken("red dragon", false);
+        String rend = combat.attacks(dragon.id(), master).stream().filter(a -> a.name().equals("Rend")).findFirst().orElseThrow().id();
+        TokenAttackResponse r = null;
+        for (int i = 0; i < 60 && (r == null || !Boolean.TRUE.equals(r.hit())); i++) {
+            r = combat.attack(dragon.id(), new TokenAttackRequest(rend, other.id(), null, null), master);
+        }
+        assertTrue(Boolean.TRUE.equals(r.hit()), "+14 contra CA 19 acerta em 60 tentativas");
+        assertEquals(1, r.extraDamage().size());
+        assertEquals("fire", r.extraDamage().getFirst().damageType());
+        assertEquals(r.damageRoll().total(), r.damageApplied(), "o outro dragao e imune ao fogo: so o cortante entra");
     }
 
     @Test

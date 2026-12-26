@@ -69,4 +69,39 @@ class PartyRulesNetTest {
             server.stop();
         }
     }
+
+    @Test
+    void doisJogadoresMexendoNoBauJuntosNaoPerdemNada() throws Exception {
+        GameServer server = new GameServer(0, new SceneModel(), null, "senha", "mestre");
+        server.start();
+        Rec gm = new Rec(), ana = new Rec(), bia = new Rec();
+        GameClient gmC = new GameClient(gm, null, "gm"), anaC = new GameClient(ana, null, "ana"), biaC = new GameClient(bia, null, "bia");
+        try {
+            gmC.connect("localhost", server.getPort(), "Mestre", true, "senha", "mestre");
+            anaC.connect("localhost", server.getPort(), "Ana", false, "senha", null);
+            biaC.connect("localhost", server.getPort(), "Bia", false, "senha", null);
+            waitFor(() -> gm.scene != null && ana.scene != null && bia.scene != null, "conectados");
+            Party party = new Party("Os Corvos");
+            party.getSharedInventory().getMoney().add(com.vttcaseiro.inventory.Currency.GOLD, 50);
+            gmC.sendPartySync(party);
+            waitFor(() -> ana.parties.size() == 1 && bia.parties.size() == 1, "grupo chega");
+
+            // as duas editam o MESMO bau de antes, sem ver a mudanca da outra
+            Party anaEdit = NetCodec.deepCopy(ana.parties.get(0), Party.class);
+            anaEdit.getSharedInventory().addItem("Poção de Cura", 1, 0.5, 5000);
+            Party biaEdit = NetCodec.deepCopy(bia.parties.get(0), Party.class);
+            biaEdit.getSharedInventory().getMoney().subtract(com.vttcaseiro.inventory.Currency.GOLD, 10);
+            anaC.sendPartySync(anaEdit);
+            biaC.sendPartySync(biaEdit);
+            waitFor(() -> gm.parties.size() >= 2, "as duas mudancas chegam");
+            Party seen = gm.parties.get(gm.parties.size() - 1);
+            assertTrue(seen.getSharedInventory().findByName("Poção de Cura").isPresent(), "a pocao da Ana ficou");
+            assertEquals(40, seen.getSharedInventory().getMoney().get(com.vttcaseiro.inventory.Currency.GOLD), "o ouro da Bia saiu");
+        } finally {
+            gmC.disconnect();
+            anaC.disconnect();
+            biaC.disconnect();
+            server.stop();
+        }
+    }
 }

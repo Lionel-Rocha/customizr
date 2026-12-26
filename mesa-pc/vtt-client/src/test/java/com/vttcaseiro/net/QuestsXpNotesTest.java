@@ -150,6 +150,19 @@ class QuestsXpNotesTest {
 
             anaC.sendGroupNoteRemove(note.getId());
             waitFor(() -> beto.removed.contains(note.getId()), "a autora apaga");
+
+            // o mestre apaga a nota do Beto enquanto ele editava; ele salva depois: nao volta
+            Handout betos = new Handout("Mapa", "a caverna fica ao norte");
+            betoC.sendGroupNote(betos);
+            waitFor(() -> gm.notes.stream().anyMatch(n -> n.getId().equals(betos.getId())), "a nota do Beto chegou");
+            gmC.sendGroupNoteRemove(betos.getId());
+            waitFor(() -> beto.removed.contains(betos.getId()), "o mestre apagou");
+            int before = late.notes.size();
+            betos.setText("a caverna fica ao norte, depois do rio");
+            betoC.sendGroupNote(betos);
+            Thread.sleep(300);
+            assertEquals(before, late.notes.size(), "a nota apagada nao volta pra mesa");
+            assertTrue(beto.removed.stream().filter(betos.getId()::equals).count() >= 2, "o Beto recebe de novo que ela foi apagada");
         } finally {
             gmC.disconnect();
             anaC.disconnect();

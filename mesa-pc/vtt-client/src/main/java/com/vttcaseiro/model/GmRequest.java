@@ -23,6 +23,33 @@ public class GmRequest {
     private int dc;
     private boolean half;
     private String label;
+    /** Salvaguarda de magia com mais de um tipo: as outras partes (a primeira vai em amount/damageType). */
+    private List<Part> extraParts = new ArrayList<>();
+
+    /** Uma parte de dano ja rolada, com o tipo. */
+    public static class Part {
+        private int amount;
+        private String damageType;
+
+        public Part() {
+        }
+
+        public Part(int amount, String damageType) {
+            this.amount = amount;
+            this.damageType = damageType;
+        }
+
+        public int getAmount() { return amount; }
+        public String getDamageType() { return damageType; }
+    }
+
+    /** No maximo 5 partes a mais (o resto e ignorado). */
+    public List<Part> getExtraParts() {
+        if (extraParts == null) return List.of();
+        return extraParts.size() > 5 ? extraParts.subList(0, 5) : extraParts;
+    }
+
+    public void setExtraParts(List<Part> parts) { this.extraParts = parts == null ? new ArrayList<>() : new ArrayList<>(parts); }
 
     public GmRequest() {
     }

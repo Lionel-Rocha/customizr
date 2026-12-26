@@ -124,4 +124,41 @@ class CampaignNetTest {
             server.stop();
         }
     }
+
+    @Test
+    void monstroApagadoPeloMestreNaoVoltaQuandoEleEntraDeNovo() throws Exception {
+        GameServer server = new GameServer(0, new SceneModel());
+        server.start();
+        Rec gm = new Rec();
+        Rec ana = new Rec();
+        GameClient gmC = new GameClient(gm, null, "gm");
+        GameClient anaC = new GameClient(ana, null, "ana");
+        GameClient gm2 = null;
+        try {
+            gmC.connect("localhost", server.getPort(), "Mestre", true);
+            anaC.connect("localhost", server.getPort(), "Ana", false);
+            waitFor(() -> gm.scene != null && ana.scene != null, "entraram");
+            MobSheet goblin = new MobSheet("Goblin");
+            goblin.setHiddenFromPlayers(false);
+            gmC.sendMobSync(goblin);
+            waitFor(() -> !ana.mobs.isEmpty(), "a jogadora ve o goblin");
+
+            anaC.sendMobRemoved(goblin.getId()); // jogador nao apaga monstro
+            gmC.sendMobRemoved(goblin.getId());
+            waitFor(() -> ana.removedMobs.contains(goblin.getId()), "a jogadora tira o goblin");
+
+            gmC.disconnect();
+            Rec back = new Rec();
+            gm2 = new GameClient(back, null, "gm");
+            gm2.connect("localhost", server.getPort(), "Mestre", true);
+            waitFor(() -> back.scene != null, "o mestre voltou");
+            Thread.sleep(300);
+            assertTrue(back.mobs.isEmpty(), "o servidor esqueceu o goblin apagado: " + back.mobs);
+        } finally {
+            gmC.disconnect();
+            anaC.disconnect();
+            if (gm2 != null) gm2.disconnect();
+            server.stop();
+        }
+    }
 }

@@ -1116,6 +1116,76 @@ public class TableService {
         if (!forGm.isEmpty()) port.requestGm(com.vttcaseiro.model.GmRequest.heal(forGm, amount, label));
     }
 
+    /** Uma parte de dano ja rolada, com o tipo dela (null = sem tipo). */
+    public record DamagePart(int amount, String damageType) {}
+
+    /**
+     * Magia de area com mais de um tipo (Flame Strike): cada alvo rola a salvaguarda uma vez e leva cheio ou metade
+     * de cada parte, com a resistencia do tipo dela. Jogador pede pro mestre (com as partes).
+     */
+    public void saveTargets(List<TokenModel> targets, Ability ability, int dc, List<DamagePart> parts, boolean half,
+                            String label) {
+        if (targets.isEmpty() || parts.isEmpty()) return;
+        if (parts.size() == 1) {
+            saveTargets(targets, ability, dc, parts.get(0).amount(), parts.get(0).damageType(), half, label);
+            return;
+        }
+        if (port.isGm()) {
+            groupSaveParts(ability, dc, targets, parts, half);
+        } else {
+            com.vttcaseiro.model.GmRequest r = com.vttcaseiro.model.GmRequest.save(targets.stream().map(TokenModel::getId).toList(),
+                    ability.name(), dc, parts.get(0).amount(), parts.get(0).damageType(), half, label);
+            List<com.vttcaseiro.model.GmRequest.Part> more = new ArrayList<>();
+            for (int i = 1; i < parts.size(); i++) more.add(new com.vttcaseiro.model.GmRequest.Part(parts.get(i).amount(), parts.get(i).damageType()));
+            r.setExtraParts(more);
+            port.requestGm(r);
+        }
+    }
+
+    /** Salvaguarda em grupo com as partes ja roladas: uma jogada por alvo, cada parte com o tipo dela. */
+    public List<SaveResult> groupSaveParts(Ability ability, int dc, List<TokenModel> tokens, List<DamagePart> parts,
+                                           boolean halfOnSuccess) {
+        List<SaveResult> results = new ArrayList<>();
+        if (!port.isGm() || tokens.isEmpty()) return results;
+        for (DamagePart p : parts) scarUnder(tokens, ScarRules.kindForDamage(p.damageType()));
+        StringBuilder detail = new StringBuilder();
+        for (DamagePart p : parts) {
+            detail.append(detail.length() == 0 ? "" : " + ").append(p.amount()).append(typeSuffix(p.damageType()));
+        }
+        String title = "Salvaguarda de " + ability.abbreviationPt() + " CD " + dc;
+        StringBuilder pub = new StringBuilder(title + " -- dano " + detail + ":");
+        StringBuilder gm = new StringBuilder();
+        List<int[]> amounts = new ArrayList<>();
+        for (TokenModel token : tokens) {
+            StringBuilder notes = new StringBuilder();
+            boolean[] autoFail = {false};
+            RollResult r = rollSave(token, ability, notes, autoFail);
+            boolean success = !autoFail[0] && r.total() >= dc;
+            int[] each = new int[parts.size()];
+            int sum = 0;
+            for (int i = 0; i < parts.size(); i++) {
+                int a = parts.get(i).amount();
+                each[i] = success ? (halfOnSuccess ? a / 2 : 0) : a;
+                sum += each[i];
+            }
+            amounts.add(each);
+            results.add(new SaveResult(token, r.total(), success, r.detail() + notes, sum));
+            String line = "\n  " + (success ? "PASSOU " : "FALHOU ") + token.getName() + ": "
+                    + (autoFail[0] ? "falha automática" : String.valueOf(r.total()))
+                    + (sum > 0 ? " -> " + sum + " de dano" : "");
+            if (token.isHiddenFromPlayers()) gm.append(line); else pub.append(line);
+        }
+        port.announce(pub.toString());
+        if (gm.length() > 0) port.announceGm(title + " (ocultos):" + gm);
+        for (int t = 0; t < results.size(); t++) {
+            int[] each = amounts.get(t);
+            for (int i = 0; i < parts.size(); i++) {
+                if (each[i] > 0) applyTypedDamage(results.get(t).token(), each[i], parts.get(i).damageType());
+            }
+        }
+        return results;
+    }
+
     /** Magia de area nos alvos: mestre rola as salvaguardas; jogador pede. */
     public void saveTargets(List<TokenModel> targets, Ability ability, int dc, int amount, String damageType,
                             boolean half, String label) {
@@ -1180,6 +1250,15 @@ public class TableService {
                 }
                 port.announceGm(who + " pediu salvaguarda de " + ability.abbreviationPt() + " CD " + req.getDc()
                         + (req.getLabel() == null ? "" : " (" + req.getLabel() + ")") + ".");
+                if (!req.getExtraParts().isEmpty()) {
+                    List<DamagePart> parts = new ArrayList<>();
+                    parts.add(new DamagePart(amount, req.getDamageType()));
+                    for (com.vttcaseiro.model.GmRequest.Part p : req.getExtraParts()) {
+                        parts.add(new DamagePart(Math.max(0, Math.min(10000, p.getAmount())), p.getDamageType()));
+                    }
+                    groupSaveParts(ability, req.getDc(), targets, parts, req.isHalf());
+                    break;
+                }
                 groupSave(ability, req.getDc(), targets, amount > 0 ? String.valueOf(amount) : null, req.isHalf(),
                         req.getDamageType());
             }

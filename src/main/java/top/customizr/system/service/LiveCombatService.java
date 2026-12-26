@@ -166,12 +166,14 @@ public class LiveCombatService {
                 boolean critical = attackRoll.isCriticalHit();
                 damageRoll = action.damage() == null || attackRoll.isCriticalFail() ? null
                         : DiceRoller.roll(critical ? DiceRoller.doubleDice(action.damage()) : action.damage());
+                if (damageRoll != null) extras = rollMonsterExtras(action, critical);
                 hit = targetAc == null ? null : !attackRoll.isCriticalFail() && (critical || attackRoll.total() >= targetAc);
                 outcome = critical ? "CRITICAL_HIT" : attackRoll.isCriticalFail() ? "CRITICAL_MISS" : null;
             } else {
                 // salvaguarda: so o dano e rolado; quem decide (e aplica, se for o caso) e o mestre
                 attackRoll = null;
                 damageRoll = action.damage() == null ? null : DiceRoller.roll(action.damage());
+                if (damageRoll != null) extras = rollMonsterExtras(action, false);
                 hit = null;
                 outcome = null;
                 notes.add("CD " + action.saveDc() + " salvaguarda" + (action.saveAbility() == null ? "" : " de " + TextoPt.ability(action.saveAbility())));
@@ -311,6 +313,8 @@ public class LiveCombatService {
         String damage = request.damage();
         String damageType = request.damageType();
         String label = template.getLabel() == null ? "Area" : template.getLabel();
+        List<top.customizr.system.dto.ExtraDamageRoll> areaExtras = List.of();
+        MonsterAttacks.Attack areaAction = null;
         Token attacker = null;
         if (request.attackerTokenId() != null) {
             attacker = token(request.attackerTokenId());
@@ -323,6 +327,7 @@ public class LiveCombatService {
                 damage = action.damage();
                 damageType = action.damageType();
                 label = action.name();
+                areaAction = action;
             }
         }
         if (ability == null || dc == null) throw badRequest("Faltam o atributo (ability) e a CD (dc)");
@@ -333,6 +338,8 @@ public class LiveCombatService {
             } catch (IllegalArgumentException ex) {
                 throw badRequest(ex.getMessage());
             }
+            // danos de outros tipos da acao do monstro: rolados uma vez, cada um com a resistencia do tipo
+            if (areaAction != null) areaExtras = rollMonsterExtras(areaAction, false);
         }
         boolean half = request.halfOnSuccess() == null || request.halfOnSuccess();
         boolean apply = request.applyDamage() == null || request.applyDamage();
@@ -363,7 +370,16 @@ public class LiveCombatService {
             List<String> notes = new ArrayList<>();
             if (damageRoll != null) {
                 int amount = saved ? (half ? damageRoll.total() / 2 : 0) : damageRoll.total();
-                applied = apply ? applyDamage(target, amount, damageType, notes, username) : amount;
+                applied = apply ? applyDamage(target, amount, damageType, notes, username, areaExtras.isEmpty()) : amount;
+                for (var e : areaExtras) {
+                    int more = saved ? (half ? e.roll().total() / 2 : 0) : e.roll().total();
+                    if (!apply) { if (applied != null) applied += more; continue; }
+                    Integer got = applied == null ? null : applyDamage(target, more, e.damageType(), notes, username, false);
+                    if (got != null) applied += got;
+                }
+                if (apply && applied != null && !areaExtras.isEmpty()) {
+                    concentration.afterDamage(target, applied, username).ifPresent(c -> notes.add(c.note()));
+                }
             }
             String name = target.isHiddenFromPlayers() ? "Criatura oculta" : target.getName();
             results.add(new TemplateResolveResponse.Target(target.getId(), target.getName(), roll.total(), saved, autoFail, applied));
@@ -373,7 +389,8 @@ public class LiveCombatService {
             notes.stream().filter(n -> n.contains("concentra")).forEach(n -> lines.add("  " + n));
         }
         String abilityShort = ability.getKey().substring(0, 3).toUpperCase(Locale.ROOT);
-        String title = label + " (CD " + dc + " de " + TextoPt.ability(ability) + (damageRoll == null ? "" : ", dano " + damageRoll.detail()) + ")";
+        String title = label + " (CD " + dc + " de " + TextoPt.ability(ability) + (damageRoll == null ? "" : ", dano " + damageRoll.detail()
+                + CharacterSheetService.extrasDetail(areaExtras)) + ")";
         UUID chatId = chatService.postCard(campaign.getId(), attacker != null && attacker.getCharacter() != null
                         ? attacker.getCharacter().getCharacterId() : null, title,
                 lines.isEmpty() ? "Ninguém na área." : String.join("\n", lines), username).id();
@@ -464,6 +481,17 @@ public class LiveCombatService {
     // ------------------------------------------------------------------ regras
 
     /** Aplica o dano no alvo, com resistencia/imunidade/vulnerabilidade do monstro. Devolve o que saiu do PV. */
+    /** "plus 2d4 fire" do monstro: cada tipo rola separado (critico dobra os dados). */
+    private static List<top.customizr.system.dto.ExtraDamageRoll> rollMonsterExtras(MonsterAttacks.Attack action, boolean critical) {
+        List<top.customizr.system.dto.ExtraDamageRoll> out = new ArrayList<>();
+        if (action.extraDamage() == null) return out;
+        for (MonsterAttacks.Part p : action.extraDamage()) {
+            out.add(new top.customizr.system.dto.ExtraDamageRoll(p.damageType(),
+                    DiceRoller.roll(critical ? DiceRoller.doubleDice(p.dice()) : p.dice())));
+        }
+        return out;
+    }
+
     private Integer applyDamage(Token target, int amount, String damageType, List<String> notes, String username) {
         return applyDamage(target, amount, damageType, notes, username, true);
     }

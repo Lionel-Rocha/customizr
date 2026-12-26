@@ -187,9 +187,28 @@ public final class CompendiumToSheet {
             String type = com.vttcaseiro.character.DamageTypes.find(after);
             if (type != null) spell.setDamageType(type);
         }
+        // "5d6 Fire damage and 5d6 Radiant damage": o segundo tipo vira outro dano da magia
+        java.util.List<PreparedSpell.ExtraDamage> extras = new java.util.ArrayList<>();
+        if (!spell.isHealing()) {
+            java.util.regex.Matcher more = java.util.regex.Pattern
+                    .compile("^\\s*([A-Za-z]+)\\s+damage\\s+and\\s+(\\d+d\\d+)\\s+([A-Za-z]+)\\s+damage").matcher(main.substring(dice.end()));
+            if (more.find()) {
+                String type2 = com.vttcaseiro.character.DamageTypes.find(more.group(3));
+                if (type2 != null && !type2.equals(spell.getDamageType())) extras.add(new PreparedSpell.ExtraDamage(more.group(2), "", type2));
+            }
+        }
         java.util.regex.Matcher per = java.util.regex.Pattern
-                .compile("increases by (\\d+d\\d+) for each (?:spell )?slot level above").matcher(body);
-        if (per.find() && !per.group(1).equals(dice.group(1))) spell.setDicePerLevel(per.group(1));
+                .compile("(?:^|[.\\n])([^.\\n]*?)increases? by (\\d+d\\d+) for each (?:spell )?slot level above").matcher(body);
+        if (per.find()) {
+            String which = per.group(1).toLowerCase(Locale.ROOT);
+            String perDice = per.group(2);
+            java.util.Set<String> named = com.vttcaseiro.character.DamageTypes.findAll(which);
+            // "The Bludgeoning damage increases": so o desse tipo sobe; "The damage increases": o principal (e os outros, se citados)
+            boolean main0 = named.isEmpty() || named.contains(spell.getDamageType());
+            if (main0 && !perDice.equals(dice.group(1))) spell.setDicePerLevel(perDice);
+            for (PreparedSpell.ExtraDamage x : extras) if (named.contains(x.getDamageType())) x.setDicePerLevel(perDice);
+        }
+        spell.setExtraDamage(extras);
     }
 
     /**

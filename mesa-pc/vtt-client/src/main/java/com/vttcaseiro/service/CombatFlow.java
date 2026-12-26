@@ -134,6 +134,11 @@ public final class CombatFlow {
         String label = sheet.getName() + " - Dano: " + spell.getName() + level
                 + (type == null ? "" : " (" + DamageTypes.namePt(type) + ")");
         Ability save = spell.saveAbilityOrNull();
+        List<PreparedSpell.ExtraDamage> extras = spell.getExtraDamage();
+        if (!extras.isEmpty()) {
+            castMultiDamage(table, roller, targets, sheet, spell, slotLevel, dice, hidden, key, level, type, save, extras);
+            return;
+        }
         if (save != null && !targets.isEmpty()) {
             // Magia de area: os alvos rolam a salvaguarda contra a CD da ficha.
             roller.roll(label, dice, hidden, r -> table.saveTargets(targets, save, sheet.spellSaveDc(),
@@ -145,6 +150,50 @@ public final class CombatFlow {
             roller.roll(label, dice, hidden,
                     targets.isEmpty() ? null : r -> table.damageTargets(targets, r.total(), type, spell.getName()));
         }
+    }
+
+    /**
+     * Magia com mais de um tipo de dano (Flame Strike: fogo + radiante): cada parte rola separada. Na salvaguarda,
+     * cada alvo rola UMA vez e leva cheio ou metade de cada parte, com a resistencia do tipo; no ataque de magia, as
+     * partes caem em quem foi acertado (critico dobra todas); sem ataque nem salvaguarda, nos alvos.
+     */
+    private static void castMultiDamage(TableService table, Roller roller, List<TokenModel> targets, CharacterSheet sheet,
+                                        PreparedSpell spell, int slotLevel, String dice, boolean hidden, String key,
+                                        String level, String type, Ability save, List<PreparedSpell.ExtraDamage> extras) {
+        List<String[]> parts = new java.util.ArrayList<>(); // {dados, tipo}
+        if (dice != null && !dice.isBlank()) parts.add(new String[]{dice, type});
+        for (PreparedSpell.ExtraDamage x : extras) {
+            String d = x.diceForSlot(spell.getLevel(), Math.max(slotLevel, spell.getLevel()));
+            if (!d.isBlank()) parts.add(new String[]{d, x.getDamageType().isBlank() ? null : x.getDamageType()});
+        }
+        if (parts.isEmpty()) return;
+        boolean onSave = save != null && !targets.isEmpty();
+        boolean onHits = !onSave && (spell.isSpellAttack() || save != null);
+        boolean critical = onHits && table.lastAttackWasCritical(key);
+        List<TokenModel> who = onHits ? (table.hasPendingAttack(key) ? table.takeHits(key) : List.of()) : targets;
+        List<TableService.DamagePart> rolled = new java.util.ArrayList<>();
+        rollParts(roller, sheet.getName(), spell.getName() + level, parts, 0, critical, hidden, rolled, () -> {
+            if (who.isEmpty()) return;
+            if (onSave) table.saveTargets(who, save, sheet.spellSaveDc(), rolled, spell.isHalfOnSave(), spell.getName());
+            else for (TableService.DamagePart p : rolled) table.damageTargets(who, p.amount(), p.damageType(), spell.getName());
+        });
+    }
+
+    /** Rola as partes uma depois da outra (a rolagem pela rede responde depois) e chama {@code done} no fim. */
+    private static void rollParts(Roller roller, String who, String name, List<String[]> parts, int i, boolean critical,
+                                  boolean hidden, List<TableService.DamagePart> rolled, Runnable done) {
+        if (i >= parts.size()) {
+            done.run();
+            return;
+        }
+        String[] p = parts.get(i);
+        String label = who + " - " + (critical ? "Dano CRÍTICO: " : "Dano: ") + name
+                + (p[1] == null ? "" : " (" + DamageTypes.namePt(p[1]) + ")");
+        String expr = critical ? DiceRoller.doubleDice(p[0]) : p[0];
+        roller.roll(label, expr, hidden, r -> {
+            rolled.add(new TableService.DamagePart(r.total(), p[1]));
+            rollParts(roller, who, name, parts, i + 1, critical, hidden, rolled, done);
+        });
     }
 
     /**

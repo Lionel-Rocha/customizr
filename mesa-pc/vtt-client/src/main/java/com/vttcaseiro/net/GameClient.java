@@ -796,7 +796,10 @@ public class GameClient {
                     requestTemplatePages(msg.mob.getTemplate());
                 }
             }
-            case "party_sync" -> listener.onPartySync(msg.party);
+            case "party_sync" -> {
+                if (msg.party != null) partyChestBase = NetCodec.deepCopy(msg.party.getSharedInventory(), com.vttcaseiro.inventory.Inventory.class);
+                listener.onPartySync(msg.party);
+            }
             case "image_data" -> {
                 if (msg.assetId != null) pushedAssetIds.add(msg.assetId); // veio da mesa: nao precisa mandar de volta
                 if (ImageAssetRelay.storeIncoming(imageAssetStore, msg)) listener.onImageStored(msg.assetId);
@@ -1215,8 +1218,21 @@ public class GameClient {
         }
     }
 
+    /** O ultimo bau do grupo que chegou do servidor (ou o que eu mandei depois dele). */
+    private volatile com.vttcaseiro.inventory.Inventory partyChestBase;
+
+    public void sendMobRemoved(String mobId) {
+        send(NetMessage.mobRemove(mobId));
+    }
+
     public void sendPartySync(Party party) {
-        send(NetMessage.partySync(party));
+        NetMessage m = NetMessage.partySync(party);
+        if (party != null) {
+            // o bau de antes vai junto: o servidor soma so o que eu mudei (outro jogador pode ter mexido agora)
+            m.partyBase = partyChestBase;
+            partyChestBase = NetCodec.deepCopy(party.getSharedInventory(), com.vttcaseiro.inventory.Inventory.class);
+        }
+        send(m);
     }
 
     /** So deve ser chamado por quem e mestre -- o servidor confere de

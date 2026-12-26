@@ -484,11 +484,11 @@ public class MobSheetView {
         var bonus = MobAttack.attackBonus(desc);
         var dc = MobAttack.saveDc(desc);
         var dmg = MobAttack.damage(desc);
-        String type = MobAttack.damageType(desc);
+        // todos os danos ligados por "plus"/"mais", cada um com o tipo (dragao: perfurante + fogo)
+        com.vttcaseiro.character.Attack built = MobAttack.toAttack(t.getName(), desc).orElse(null);
         bonus.ifPresent(b -> head.getChildren().add(chip(signed(b) + " pra acertar")));
         dc.ifPresent(d -> head.getChildren().add(chip("CD " + d)));
-        dmg.ifPresent(d -> head.getChildren().add(chip(d + (type == null ? ""
-                : " " + com.vttcaseiro.character.DamageTypes.namePt(type)))));
+        if (built != null && !built.damageSummary().isBlank()) head.getChildren().add(chip(built.damageSummary()));
         VBox card = new VBox(4, head);
         if (!desc.isBlank()) {
             Label text = new Label(desc);
@@ -504,13 +504,8 @@ public class MobSheetView {
             roll.setTooltip(new javafx.scene.control.Tooltip("Acerto e dano juntos. Crítico (20) dobra os dados do dano; "
                     + "falha crítica (1) não rola dano. Ação com CD rola só o dano."));
             roll.setOnAction(e -> {
-                String typeText = type == null ? "" : " (" + com.vttcaseiro.character.DamageTypes.namePt(type) + ")";
-                if (bonus.isPresent()) {
-                    actions.attack(displayName + " - Ataque: " + t.getName(), bonus.getAsInt(),
-                            displayName + " - Dano: " + t.getName() + typeText, dmg.orElse(null), mode, hidden);
-                } else {
-                    rollDamage(t, false);
-                }
+                if (built != null) actions.attack(built, mode, hidden);
+                else rollDamage(t, false);
             });
             buttons.getChildren().add(roll);
         }

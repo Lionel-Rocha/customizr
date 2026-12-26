@@ -2551,27 +2551,36 @@ const sheetCard = (title, ...kids) => el('div', { class: 'card' }, el('h3', {}, 
 const commaList = text => text.split(',').map(x => x.trim()).filter(Boolean);
 
 const DAMAGE_TYPES = ['ácido', 'contundente', 'cortante', 'perfurante', 'fogo', 'frio', 'elétrico', 'trovejante', 'veneno', 'necrótico', 'radiante', 'psíquico', 'energia'];
-/** Lista de danos extras ("+ 2d6 gelo") na janelinha do ataque: devolve o elemento com .collect(). */
-function extrasEditor(list) {
+const DAMAGE_PT = { acid: 'ácido', bludgeoning: 'contundente', slashing: 'cortante', piercing: 'perfurante', fire: 'fogo', cold: 'frio', lightning: 'elétrico',
+  thunder: 'trovejante', poison: 'veneno', necrotic: 'necrótico', radiant: 'radiante', psychic: 'psíquico', force: 'energia', healing: 'cura' };
+/** Lista de danos extras ("+ 2d6 gelo") na janelinha do ataque: devolve o elemento com .collect(). spell = magia (com o "a mais por nível"). */
+function extrasEditor(list, spell) {
   const box = el('div', { class: 'extras' }), rows = el('div', {});
   if (!document.getElementById('damageTypes')) {
     const dl = el('datalist', { id: 'damageTypes' });
     for (const t of DAMAGE_TYPES) dl.append(el('option', { value: t }));
     document.body.append(dl);
   }
-  const add = (dice, type) => {
-    const d = el('input', { type: 'text', class: 'no-translate', placeholder: '2d6', style: 'width:80px' });
-    const t = el('input', { type: 'text', class: 'no-translate', placeholder: tr('tipo (gelo, fogo...)'), list: 'damageTypes', style: 'flex:1;min-width:90px' });
-    d.value = dice || ''; t.value = type || '';
-    const line = el('div', { class: 'row line' }, el('b', {}, '+'), d, t);
+  const add = (dice, type, per) => {
+    const d = el('input', { type: 'text', class: 'no-translate', placeholder: spell ? '5d6' : '2d6', style: 'width:80px' });
+    const p = el('input', { type: 'text', class: 'no-translate', placeholder: tr('+ por nível'), style: 'width:80px' });
+    const t = el('input', { type: 'text', class: 'no-translate', placeholder: tr(spell ? 'tipo (radiante...)' : 'tipo (gelo, fogo...)'), list: 'damageTypes', style: 'flex:1;min-width:90px' });
+    d.value = dice || ''; t.value = DAMAGE_PT[type] || type || ''; p.value = per || '';
+    const line = spell ? el('div', { class: 'row line' }, el('b', {}, '+'), d, p, t) : el('div', { class: 'row line' }, el('b', {}, '+'), d, t);
     line.append(el('button', { type: 'button', class: 'mini', title: tr('Tirar este dano extra'), onclick: () => line.remove() }, '✕'));
     rows.append(line);
     return d;
   };
-  for (const x of list || []) add(x.dice, x.type);
-  box.append(rows, el('button', { type: 'button', style: 'margin-top:4px', title: tr('Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.'),
-    onclick: () => add('', '').focus() }, tr('+ Dano extra')));
-  box.collect = () => [...rows.children].map(r => { const [d, t] = r.querySelectorAll('input'); return { dice: d.value.trim(), type: t.value.trim() }; }).filter(x => x.dice);
+  for (const x of list || []) add(x.dice, spell ? x.damageType : x.type, x.dicePerLevel);
+  box.append(rows, spell
+    ? el('button', { type: 'button', style: 'margin-top:4px', title: tr('Outro tipo de dano na mesma magia (ex.: 5d6 radiante). Rola junto e cada tipo conta a resistência do alvo separado; na salvaguarda, cada alvo rola uma vez só.'),
+      onclick: () => add('', '', '').focus() }, tr('+ Dano de outro tipo'))
+    : el('button', { type: 'button', style: 'margin-top:4px', title: tr('Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada tipo conta a resistência do alvo separado.'),
+      onclick: () => add('', '').focus() }, tr('+ Dano extra')));
+  box.collect = () => [...rows.children].map(r => {
+    const ins = r.querySelectorAll('input');
+    return spell ? { dice: ins[0].value.trim(), dicePerLevel: ins[1].value.trim(), damageType: ins[2].value.trim() } : { dice: ins[0].value.trim(), type: ins[1].value.trim() };
+  }).filter(x => x.dice);
   return box;
 }
 /** Janelinha de editar um item de lista. fields: [chave, rotulo, tipo?, opcoes?]; tipo = text, number, area, check, select, extras. */
@@ -2581,10 +2590,12 @@ function editDialog(title, fields, value, onSave) {
   for (const [key, label, kind, options] of fields) {
     let e;
     if (kind === 'area') e = el('textarea', { rows: 8, class: 'no-translate' });
-    else if (kind === 'extras') e = extrasEditor(value[key]);
+    else if (kind === 'extras' || kind === 'spellExtras') e = extrasEditor(value[key], kind === 'spellExtras');
     else if (kind === 'select') { e = el('select', {}); for (const [v, t] of options) e.append(el('option', { value: v }, t)); }
     else e = el('input', { type: kind === 'check' ? 'checkbox' : kind === 'number' ? 'number' : 'text', step: kind === 'number' ? 'any' : null, class: 'no-translate' });
-    if (kind === 'check') e.checked = !!value[key]; else if (kind !== 'extras') e.value = value[key] == null ? '' : value[key];
+    if (kind === 'check') e.checked = !!value[key];
+    else if (kind === 'damageType') { e.value = DAMAGE_PT[value[key]] || value[key] || ''; e.setAttribute('list', 'damageTypes'); }
+    else if (kind !== 'extras' && kind !== 'spellExtras') e.value = value[key] == null ? '' : value[key];
     inputs[key] = [e, kind];
     form.append(kind === 'check' ? el('label', { class: 'check' }, e, ' ' + label) : labeled(label, e));
   }
@@ -2594,7 +2605,7 @@ function editDialog(title, fields, value, onSave) {
     const out = Object.assign({}, value);
     for (const [key, [e, kind]] of Object.entries(inputs)) {
       const n = Math.max(0, Number(e.value) || 0);
-      out[key] = kind === 'extras' ? e.collect() : kind === 'check' ? e.checked : kind === 'number' ? (key === 'unitWeightLb' ? n : Math.round(n)) : e.value.trim();
+      out[key] = kind === 'extras' || kind === 'spellExtras' ? e.collect() : kind === 'check' ? e.checked : kind === 'number' ? (key === 'unitWeightLb' ? n : Math.round(n)) : e.value.trim();
     }
     if (!out.name) { toast('Falta o nome.'); return; }
     close(); onSave(out);
@@ -2641,6 +2652,7 @@ const ITEM_FIELDS = [['name', 'Nome'], ['quantity', 'Quantidade', 'number'], ['u
   ['category', 'Tipo', 'select', [['', 'Pelo nome'], ['arma', 'Arma'], ['armadura', 'Armadura e escudo'], ['consumivel', 'Consumível'], ['magico', 'Item mágico'], ['ferramenta', 'Ferramenta e kit'], ['tesouro', 'Tesouro e joia'], ['outro', 'Equipamento geral']]]];
 const SPELL_FIELDS = [['name', 'Nome'], ['level', 'Nível (0 = truque)', 'number'], ['castingTime', 'Tempo de conjuração'], ['range', 'Alcance'],
   ['concentration', 'Concentração', 'check'], ['ritual', 'Ritual', 'check'], ['materialRequired', 'Pede material', 'check'], ['dice', 'Dados ao conjurar (8d6)'], ['dicePerLevel', 'A mais por nível acima (1d6)'],
+  ['damageType', 'Tipo de dano (fogo / cura)', 'damageType'], ['extraDamage', 'Outros danos', 'spellExtras'],
   ['spellAttack', 'Pede jogada de ataque', 'check'],
   ['saveAbility', 'Salvaguarda', 'select', [['', 'Nenhuma'], ['STRENGTH', 'Força'], ['DEXTERITY', 'Destreza'], ['CONSTITUTION', 'Constituição'], ['INTELLIGENCE', 'Inteligência'], ['WISDOM', 'Sabedoria'], ['CHARISMA', 'Carisma']]],
   ['halfOnSave', 'Metade do dano se passar', 'check'], ['notes', 'Texto / notas', 'area']];
@@ -2791,14 +2803,16 @@ function sheetMagic(s, d, out) {
     if (m.level > 0 && avail.length > 1) { slotSel = el('select', { title: 'Espaço usado' }); for (const x of avail) slotSel.append(el('option', { value: x.level }, x.level + 'º')); }
     const flags = [raw.concentration ? 'C' : '', raw.ritual ? 'R' : '', raw.materialRequired ? 'M' : ''].filter(Boolean).join(' ');
     const text = [raw.castingTime && tr('Tempo: ') + raw.castingTime, raw.range && tr('Alcance: ') + raw.range, raw.area && tr('Área: ') + raw.area,
-      raw.dice && tr('Dados: ') + raw.dice + (raw.dicePerLevel ? ' (+' + raw.dicePerLevel + tr(' por nível)') : ''), raw.notes].filter(Boolean).join('\n');
+      raw.dice && tr('Dados: ') + raw.dice + (raw.dicePerLevel ? ' (+' + raw.dicePerLevel + tr(' por nível)') : '')
+        + (raw.damageType ? ' ' + (DAMAGE_PT[raw.damageType] || raw.damageType) : '')
+        + (raw.extraDamage || []).map(x => ' + ' + x.dice + (x.damageType ? ' ' + (DAMAGE_PT[x.damageType] || x.damageType) : '')).join(''), raw.notes].filter(Boolean).join('\n');
     sp.append(detailRow('s' + s.id + m.name + m.index, el('span', {}, el('b', { class: 'no-translate' }, m.name || ''), flags ? el('span', { class: 'muted', title: 'C = concentração, R = ritual, M = material' }, '  ' + flags) : null), text,
       [slotSel, el('button', { class: 'primary', onclick: () => {
         send({ type: 'web_cast', sheetId: s.id, index: m.index, slot: slotSel ? parseInt(slotSel.value, 10) : m.level, targets: [...S.targets], hidden: $('hiddenRolls').checked });
         if (!big()) document.querySelector('nav button[data-tab="chat"]').click();
       } }, 'Conjurar'), toChat(s, m.name, text), ...listButtons(s, 'spells', m.index, 'Magia', SPELL_FIELDS)].filter(Boolean)));
   }
-  sp.append(addButton(s, 'spells', 'Nova magia', SPELL_FIELDS, { name: '', level: 0, castingTime: '', range: '', notes: '', dice: '', dicePerLevel: '', saveAbility: '', damageType: '' }));
+  sp.append(addButton(s, 'spells', 'Nova magia', SPELL_FIELDS, { name: '', level: 0, castingTime: '', range: '', notes: '', dice: '', dicePerLevel: '', saveAbility: '', damageType: '', extraDamage: [] }));
   out.append(sp);
 }
 function sheetBag(s, d, out) {

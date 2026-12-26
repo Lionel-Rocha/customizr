@@ -3601,5 +3601,13 @@
  "Só o dano (nos alvos que o último ataque acertou)": "Solo el daño (en los objetivos que acertó el último ataque)",
  "Só o dano, com os dados em dobro": "Solo el daño, con los dados duplicados",
  "Espada longa, Mordida...": "Espada larga, Mordisco...",
- "alcance, efeitos ao acertar...": "alcance, efectos al impactar..."
+ "alcance, efeitos ao acertar...": "alcance, efectos al impactar...",
+ "+ por nível": "+ por nivel",
+ "tipo (radiante...)": "tipo (radiante...)",
+ "+ Dano de outro tipo": "+ Daño de otro tipo",
+ "Outros danos": "Otros daños",
+ "Tipo de dano (fogo / cura)": "Tipo de daño (fuego / curación)",
+ "Outro tipo de dano na mesma magia (ex.: 5d6 radiante). Rola junto e cada tipo conta a resistência do alvo separado; na salvaguarda, cada alvo rola uma vez só.": "Otro tipo de daño en el mismo conjuro (ej.: 5d6 radiante). Se tira junto y cada tipo cuenta la resistencia del objetivo por separado; en la salvación, cada objetivo tira una sola vez.",
+ "Tirar este dano": "Quitar este daño",
+ "5d6": "5d6"
 }
