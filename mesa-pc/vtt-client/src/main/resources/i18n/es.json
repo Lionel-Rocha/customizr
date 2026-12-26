@@ -3588,5 +3588,18 @@
  "tipo (gelo, fogo...)": "tipo (frío, fuego...)",
  "Tirar este dano extra": "Quitar este daño extra",
  "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada ": "Daño adicional de otro tipo en la misma arma (ej.: 2d6 frío). Se tira junto y cada ",
- "tipo conta a resistência do alvo separado.": "tipo cuenta la resistencia del objetivo por separado."
+ "tipo conta a resistência do alvo separado.": "tipo cuenta la resistencia del objetivo por separado.",
+ "Ataques": "Ataques",
+ "+ Ataque": "+ Ataque",
+ "Outras ações (texto)": "Otras acciones (texto)",
+ "Outras ações": "Otras acciones",
+ "Nenhum ataque ainda. Use \"+ Ataque\" (ou escreva nas Ações, como antes).": "Todavía no hay ataques. Usa \"+ Ataque\" (o escríbelos en Acciones, como antes).",
+ "Editar este ataque": "Editar este ataque",
+ "Tirar este ataque": "Quitar este ataque",
+ "Ataque igual ao da ficha de personagem: bônus (ou CD), dano e tipo, ": "Ataque igual al de la hoja de personaje: bonificador (o CD), daño y tipo, ",
+ "e quantos danos extras de outros tipos precisar.": "y tantos daños extra de otros tipos como necesites.",
+ "Só o dano (nos alvos que o último ataque acertou)": "Solo el daño (en los objetivos que acertó el último ataque)",
+ "Só o dano, com os dados em dobro": "Solo el daño, con los dados duplicados",
+ "Espada longa, Mordida...": "Espada larga, Mordisco...",
+ "alcance, efeitos ao acertar...": "alcance, efectos al impactar..."
 }

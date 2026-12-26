@@ -3899,5 +3899,16 @@
  "tipo (gelo, fogo...)": "type (cold, fire...)",
  "Tirar este dano extra": "Remove this extra damage",
  "Dano a mais de outro tipo na mesma arma (ex.: 2d6 gelo). Rola junto e cada ": "More damage of another type on the same weapon (e.g. 2d6 cold). It rolls together and each ",
- "tipo conta a resistência do alvo separado.": "type counts the target's resistance separately."
+ "tipo conta a resistência do alvo separado.": "type counts the target's resistance separately.",
+ "Outras ações (texto)": "Other actions (text)",
+ "Outras ações": "Other actions",
+ "Nenhum ataque ainda. Use \"+ Ataque\" (ou escreva nas Ações, como antes).": "No attacks yet. Use \"+ Attack\" (or write them in Actions, as before).",
+ "Editar este ataque": "Edit this attack",
+ "Tirar este ataque": "Remove this attack",
+ "Ataque igual ao da ficha de personagem: bônus (ou CD), dano e tipo, ": "Attack just like the character sheet's: bonus (or DC), damage and type, ",
+ "e quantos danos extras de outros tipos precisar.": "and as many extra damages of other types as needed.",
+ "Só o dano (nos alvos que o último ataque acertou)": "Damage only (on the targets the last attack hit)",
+ "Só o dano, com os dados em dobro": "Damage only, with doubled dice",
+ "Espada longa, Mordida...": "Longsword, Bite...",
+ "alcance, efeitos ao acertar...": "reach, effects on hit..."
 }

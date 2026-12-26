@@ -72,6 +72,8 @@ public class MobSheet {
     private List<CharacterTrait> traits = new ArrayList<>();
     private List<CharacterTrait> actions = new ArrayList<>();
     private List<CharacterTrait> legendaryActions = new ArrayList<>();
+    /** Ataques montados como na ficha de personagem (bonus/CD, dano, danos extras). As acoes em texto continuam. */
+    private List<com.vttcaseiro.character.Attack> attacks = new ArrayList<>();
 
     private String portraitImagePath;
     private String imageData;
@@ -246,6 +248,15 @@ public class MobSheet {
     public void addAction(CharacterTrait action) { actions.add(action); }
 
     public List<CharacterTrait> getLegendaryActions() { return legendaryActions; }
+
+    public List<com.vttcaseiro.character.Attack> getAttacks() {
+        if (attacks == null) attacks = new ArrayList<>(); // ficha de monstro antiga, sem o campo
+        return attacks;
+    }
+
+    public void setAttacks(List<com.vttcaseiro.character.Attack> attacks) {
+        this.attacks = attacks == null ? new ArrayList<>() : new ArrayList<>(attacks);
+    }
     public void addLegendaryAction(CharacterTrait action) { legendaryActions.add(action); }
 
     public String getPortraitImagePath() { return portraitImagePath; }

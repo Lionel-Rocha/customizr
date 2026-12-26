@@ -231,6 +231,66 @@ class SheetCombatUiTest {
     }
 
     @Test
+    void mobSheetHasBuiltAttacksWithExtraDamageLikeTheCharacterOne() throws Exception {
+        com.vttcaseiro.mob.MobSheet mob = new com.vttcaseiro.mob.MobSheet("Cavaleiro do Inverno");
+        com.vttcaseiro.character.Attack blade = new com.vttcaseiro.character.Attack("Lâmina do inverno", "+6", "3d8+3 cortante", "alcance 1,5 m");
+        blade.getExtraDamage().add(new com.vttcaseiro.character.Attack.ExtraDamage("2d6", "gelo"));
+        mob.getAttacks().add(blade);
+        mob.getAttacks().add(new com.vttcaseiro.character.Attack("Sopro gélido", "CD 14", "4d6 frio", ""));
+        // a ficha de monstro guarda os ataques (e a antiga, sem o campo, abre com a lista vazia)
+        com.vttcaseiro.mob.MobSheet back = com.vttcaseiro.net.NetCodec.fromJson(com.vttcaseiro.net.NetCodec.toJson(mob),
+                com.vttcaseiro.mob.MobSheet.class);
+        assertEquals("3d8+3 cortante + 2d6 gelo", back.getAttacks().get(0).damageSummary());
+        assertTrue(com.vttcaseiro.net.NetCodec.fromJson("{\"name\":\"Velho\"}", com.vttcaseiro.mob.MobSheet.class).getAttacks().isEmpty());
+
+        Assumptions.assumeTrue(fxReady, "sem tela disponivel");
+        java.util.List<String> rolled = new ArrayList<>();
+        com.vttcaseiro.view.MobSheetView.Actions actions = new com.vttcaseiro.view.MobSheetView.Actions() {
+            @Override public void rollD20(String label, int modifier, com.vttcaseiro.character.RollKind kind,
+                                          com.vttcaseiro.character.Ability ability, com.vttcaseiro.character.RollMode mode,
+                                          boolean hidden) { rolled.add(label); }
+            @Override public void roll(String label, String expression, boolean hidden) { rolled.add(label + " " + expression); }
+            @Override public void chat(String text) { rolled.add(text); }
+            @Override public void attack(com.vttcaseiro.character.Attack a, com.vttcaseiro.character.RollMode mode, boolean hidden) {
+                rolled.add("ATAQUE " + a.getName() + " " + a.damageParts().size());
+            }
+            @Override public void damage(com.vttcaseiro.character.Attack a, boolean critical, boolean hidden) {
+                rolled.add("DANO " + a.getName() + (critical ? " CRITICO" : ""));
+            }
+        };
+        onFx(() -> {
+            com.vttcaseiro.view.MobSheetView view = new com.vttcaseiro.view.MobSheetView(mob, "Cavaleiro", actions, t -> { });
+            view.show();
+            Stage stage = (Stage) javafx.stage.Window.getWindows().stream()
+                    .filter(w -> w instanceof Stage s && "Cavaleiro".equals(s.getTitle())).findFirst().orElseThrow();
+            Node root = stage.getScene().getRoot();
+            root.applyCss();
+            ((javafx.scene.Parent) root).layout();
+            assertFalse(find(root, n -> n instanceof Label l && "+6 pra acertar".equals(l.getText())).isEmpty(), "acerto a vista");
+            assertFalse(find(root, n -> n instanceof Label l && "3d8+3 cortante + 2d6 gelo".equals(l.getText())).isEmpty(), "todos os danos");
+            assertFalse(find(root, n -> n instanceof Label l && "CD 14".equals(l.getText())).isEmpty(), "CD a vista");
+            java.util.List<Node> attackButtons = find(root, n -> n instanceof Button b && "Atacar".equals(b.getText()));
+            ((Button) attackButtons.get(0)).fire();
+            button(root, "Crítico").fire();
+            button(root, "Rolar dano").fire();
+            java.io.File shot = new java.io.File("target/ficha-monstro-ataques.png"); // pra conferir o desenho
+            {
+                Node all = find(root, n -> n instanceof javafx.scene.control.ScrollPane).stream().findFirst()
+                        .map(n -> ((javafx.scene.control.ScrollPane) n).getContent()).orElse(root);
+                javafx.scene.image.WritableImage img = all.snapshot(null, null);
+                int w = (int) img.getWidth(), h = (int) img.getHeight();
+                java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out.setRGB(x, y, img.getPixelReader().getArgb(x, y));
+                javax.imageio.ImageIO.write(out, "png", shot);
+            }
+            for (javafx.stage.Window w : new ArrayList<>(javafx.stage.Window.getWindows())) if (w instanceof Stage s) s.close();
+        });
+        assertTrue(rolled.contains("ATAQUE Lâmina do inverno 2"), rolled.toString());
+        assertTrue(rolled.contains("DANO Lâmina do inverno CRITICO"), rolled.toString());
+        assertTrue(rolled.contains("ATAQUE Sopro gélido 1"), "CD: o botao rola o dano pelo ataque montado " + rolled);
+    }
+
+    @Test
     void portraitGoesToTheTokenAndTheMobSheetLooksLikeTheCharacterOne() throws Exception {
         // retrato da ficha -> imagem do token (sem tela)
         CharacterSheet sheet = new CharacterSheet("Aria");

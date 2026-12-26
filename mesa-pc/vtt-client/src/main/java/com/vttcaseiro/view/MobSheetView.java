@@ -67,6 +67,24 @@ public class MobSheetView {
             rollD20(attackLabel, bonus, RollKind.ATTACK, null, mode, hidden);
         }
 
+        /**
+         * Ataque montado (como o da ficha de personagem): acerto contra os alvos e todos os danos, cada um com o seu
+         * tipo. Sem acerto (CD) rola so o dano. Quem nao implementa cai no ataque simples com o dano principal.
+         */
+        default void attack(com.vttcaseiro.character.Attack attack, RollMode mode, boolean hidden) {
+            String who = attack.getName();
+            var bonus = attack.attackBonus();
+            String dmg = attack.damageExpression().orElse(null);
+            if (bonus.isPresent()) attack("Ataque: " + who, bonus.getAsInt(), "Dano: " + who, dmg, mode, hidden);
+            else if (dmg != null) roll("Dano: " + who, dmg, hidden);
+        }
+
+        /** So o dano do ataque montado (todas as partes); critico dobra os dados. */
+        default void damage(com.vttcaseiro.character.Attack attack, boolean critical, boolean hidden) {
+            attack.damageExpression().ifPresent(d -> roll("Dano: " + attack.getName(),
+                    critical ? com.vttcaseiro.dice.DiceRoller.doubleDice(d) : d, hidden));
+        }
+
         /** Iniciativa do token (entra na ordem de combate). */
         default void rollInitiative() {
         }
@@ -144,8 +162,14 @@ public class MobSheetView {
             root.getChildren().add(sectionLabel("Traços"));
             root.getChildren().add(buildEntryCards(mob.getTraits(), false));
         }
+        if (!mob.getAttacks().isEmpty()) {
+            root.getChildren().add(sectionLabel("Ataques"));
+            VBox cards = new VBox(6);
+            for (com.vttcaseiro.character.Attack a : mob.getAttacks()) cards.getChildren().add(attackCard(a));
+            root.getChildren().add(cards);
+        }
         if (!mob.getActions().isEmpty()) {
-            root.getChildren().add(sectionLabel("Ações"));
+            root.getChildren().add(sectionLabel(mob.getAttacks().isEmpty() ? "Ações" : "Outras ações"));
             root.getChildren().add(buildEntryCards(mob.getActions(), true));
         }
         if (!mob.getLegendaryActions().isEmpty()) {
@@ -500,6 +524,58 @@ public class MobSheetView {
             buttons.getChildren().add(chat);
         }
         if (!buttons.getChildren().isEmpty()) card.getChildren().add(buttons);
+        card.setStyle("-fx-background-color: -c-surface; -fx-background-radius: 8; -fx-border-color: -c-raised-2;"
+                + " -fx-border-radius: 8; -fx-padding: 8 10 8 10;");
+        return card;
+    }
+
+    /** Cartao de um ataque montado: bonus ou CD, todos os danos e os botoes Atacar, Dano e Critico. */
+    private Node attackCard(com.vttcaseiro.character.Attack a) {
+        Label name = new Label(a.getName() == null || a.getName().isBlank() ? "(sem nome)" : a.getName());
+        name.setStyle("-fx-font-weight: bold; -fx-text-fill: -c-accent-text;");
+        name.setWrapText(true);
+        javafx.scene.layout.FlowPane head = new javafx.scene.layout.FlowPane(6, 4, name);
+        head.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        var bonus = a.attackBonus();
+        if (bonus.isPresent()) head.getChildren().add(chip(signed(bonus.getAsInt()) + " pra acertar"));
+        else if (a.getAttackBonusOrDc() != null && !a.getAttackBonusOrDc().isBlank()) head.getChildren().add(chip(a.getAttackBonusOrDc()));
+        String summary = a.damageSummary();
+        if (!summary.isBlank()) head.getChildren().add(chip(summary));
+        VBox card = new VBox(4, head);
+        if (a.getNotes() != null && !a.getNotes().isBlank()) {
+            Label text = new Label(a.getNotes());
+            text.setWrapText(true);
+            text.getStyleClass().add("label-muted");
+            text.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+            card.getChildren().add(text);
+        }
+        if (actions != null) {
+            HBox buttons = new HBox(6);
+            boolean hasDamage = !a.damageParts().isEmpty();
+            if (bonus.isPresent() || hasDamage) {
+                Button roll = new Button(bonus.isPresent() ? "Atacar" : "Rolar dano");
+                roll.getStyleClass().add("button-primary");
+                roll.setTooltip(new javafx.scene.control.Tooltip("Acerto e dano juntos, contra os alvos marcados. Cada dano "
+                        + "cai com o seu tipo (resistências contam separado). 20 dobra os dados; 1 não rola dano."));
+                roll.setOnAction(e -> actions.attack(a, mode, hidden));
+                buttons.getChildren().add(roll);
+            }
+            if (bonus.isPresent() && hasDamage) {
+                Button dmg = new Button("Dano");
+                dmg.setTooltip(new javafx.scene.control.Tooltip("Só o dano (nos alvos que o último ataque acertou)"));
+                dmg.setOnAction(e -> actions.damage(a, false, hidden));
+                Button crit = new Button("Crítico");
+                crit.setTooltip(new javafx.scene.control.Tooltip("Só o dano, com os dados em dobro"));
+                crit.setOnAction(e -> actions.damage(a, true, hidden));
+                buttons.getChildren().addAll(dmg, crit);
+            }
+            Button chat = new Button("Chat");
+            chat.setOnAction(e -> actions.chat(displayName + " ataca com " + a.getName() + ": "
+                    + a.getAttackBonusOrDc() + (summary.isBlank() ? "" : ", " + summary)
+                    + (a.getNotes() == null || a.getNotes().isBlank() ? "" : ". " + a.getNotes())));
+            buttons.getChildren().add(chat);
+            card.getChildren().add(buttons);
+        }
         card.setStyle("-fx-background-color: -c-surface; -fx-background-radius: 8; -fx-border-color: -c-raised-2;"
                 + " -fx-border-radius: 8; -fx-padding: 8 10 8 10;");
         return card;

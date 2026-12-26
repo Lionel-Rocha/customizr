@@ -1590,6 +1590,38 @@ public class Main extends Application {
             }
 
             @Override
+            public void attack(com.vttcaseiro.character.Attack attack, com.vttcaseiro.character.RollMode chosen, boolean hidden) {
+                List<String> effects = token == null ? List.of() : token.getEffects();
+                var bonus = attack.attackBonus();
+                if (bonus.isEmpty()) {
+                    // CD de salvaguarda (sem acerto): so o dano
+                    com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller, mobKey, name, attack, false, hidden, effects);
+                    return;
+                }
+                List<String> rangeDis = rangeCheck(token, attack.getName(), attack.getNotes() + " " + attack.getAttackBonusOrDc(), name);
+                var adj = com.vttcaseiro.character.CombatRules.rollAdjustment(
+                        token == null ? List.of() : token.getConditions(), 0, com.vttcaseiro.character.RollKind.ATTACK,
+                        null, chosen, effects, com.vttcaseiro.character.CombatRules::rollDice, rangeDis);
+                java.util.function.Consumer<RollResult> againstTargets = resolveAgainstTargets(mobKey, name);
+                rollD20WithAdjustment(name + " - Ataque: " + attack.getName(), bonus.getAsInt(), adj, hidden, r -> {
+                    if (againstTargets != null) againstTargets.accept(r);
+                    if (r.isCriticalFail()) {
+                        announce(name + ": falha crítica com " + attack.getName() + " -- sem dano.");
+                        return;
+                    }
+                    // critico: os dados de todos os danos em dobro; cada tipo cai com a resistencia dele
+                    com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller, mobKey, name, attack,
+                            r.isCriticalHit(), hidden, effects);
+                });
+            }
+
+            @Override
+            public void damage(com.vttcaseiro.character.Attack attack, boolean critical, boolean hidden) {
+                com.vttcaseiro.service.CombatFlow.rollAttackDamage(table, roller, mobKey, name, attack, critical, hidden,
+                        token == null ? List.of() : token.getEffects());
+            }
+
+            @Override
             public void rollInitiative() {
                 if (token != null) tokenActions.rollInitiative(token);
                 else rollD20(name + " - Iniciativa", MobSheet.abilityModifier(mob.getDexterity()),
@@ -11447,6 +11479,13 @@ public class Main extends Application {
         } else if (mob != null && !mob.usesTemplate()) {
             MobSheetView.Actions acts = mobActionsFor(mob, t);
             String name = t.getName() != null ? t.getName() : mob.getName();
+            for (com.vttcaseiro.character.Attack a : mob.getAttacks()) {
+                if (a.attackBonus().isEmpty() && a.damageParts().isEmpty()) continue;
+                items.add(new Object[]{"combat", a.getName() + (a.attackBonus().isPresent() ? " " + signed(a.attackBonus().getAsInt()) : ""),
+                        a.getName() + (a.damageSummary().isBlank() ? "" : ": " + a.damageSummary())
+                                + " -- acerto e dano juntos, rolagem escondida, como na ficha",
+                        (java.util.function.Consumer<javafx.scene.input.MouseEvent>) e -> acts.attack(a, modeFrom(e), true)});
+            }
             for (com.vttcaseiro.character.CharacterTrait tr : mob.getActions()) {
                 String desc = tr.getDescription() == null ? "" : tr.getDescription();
                 var bonus = com.vttcaseiro.mob.MobAttack.attackBonus(desc);

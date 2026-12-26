@@ -116,6 +116,58 @@ public final class MobEditor {
         TextArea actions = area(toText(mob.getActions()),
                 "Mordida. Ataque corpo a corpo: +4 para acertar, alcance 1,5 m. Acerto: 6 (1d8 + 2) de dano perfurante.");
         TextArea legendary = area(toText(mob.getLegendaryActions()), "(opcional)");
+        // ataques montados igual aos da ficha de personagem: bonus/CD, dano e tipo e "+ Dano extra"
+        List<com.vttcaseiro.character.Attack> attacks = new ArrayList<>();
+        for (com.vttcaseiro.character.Attack a : mob.getAttacks()) attacks.add(copy(a));
+        AttackEditor.Stats stats = new AttackEditor.Stats() {
+            @Override
+            public int abilityModifier(Ability a) {
+                return MobSheet.abilityModifier(scores.get(a).getValue());
+            }
+
+            @Override
+            public int proficiencyBonus() {
+                return MobBonuses.proficiency(parseCr(cr.getValue()));
+            }
+        };
+        VBox attackRows = new VBox(4);
+        attackRows.setId("mobAttacks");
+        Runnable[] refreshAttacks = new Runnable[1];
+        refreshAttacks[0] = () -> {
+            attackRows.getChildren().clear();
+            if (attacks.isEmpty()) {
+                Label none = new Label("Nenhum ataque ainda. Use \"+ Ataque\" (ou escreva nas Ações, como antes).");
+                none.getStyleClass().add("label-muted");
+                attackRows.getChildren().add(none);
+            }
+            for (com.vttcaseiro.character.Attack a : attacks) {
+                Label line = new Label(a.getName() + "   " + a.getAttackBonusOrDc() + "   " + a.damageSummary());
+                line.setWrapText(true);
+                line.setMaxWidth(Double.MAX_VALUE);
+                javafx.scene.layout.HBox.setHgrow(line, javafx.scene.layout.Priority.ALWAYS);
+                javafx.scene.control.Button edit = new javafx.scene.control.Button("✎");
+                edit.setTooltip(new javafx.scene.control.Tooltip("Editar este ataque"));
+                edit.setOnAction(e -> { if (AttackEditor.edit(owner, name.getText(), a, stats)) refreshAttacks[0].run(); });
+                javafx.scene.control.Button del = new javafx.scene.control.Button("✕");
+                del.setTooltip(new javafx.scene.control.Tooltip("Tirar este ataque"));
+                del.setOnAction(e -> { attacks.remove(a); refreshAttacks[0].run(); });
+                javafx.scene.layout.HBox row = new javafx.scene.layout.HBox(6, line, edit, del);
+                row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                attackRows.getChildren().add(row);
+            }
+        };
+        refreshAttacks[0].run();
+        javafx.scene.control.Button addAttack = new javafx.scene.control.Button("+ Ataque");
+        addAttack.setId("mobAddAttack");
+        addAttack.setTooltip(new javafx.scene.control.Tooltip("Ataque igual ao da ficha de personagem: bônus (ou CD), dano e tipo, "
+                + "e quantos danos extras de outros tipos precisar."));
+        addAttack.setOnAction(e -> {
+            com.vttcaseiro.character.Attack a = new com.vttcaseiro.character.Attack("", "", "", "");
+            if (AttackEditor.edit(owner, name.getText(), a, stats) && !a.getName().isBlank()) {
+                attacks.add(a);
+                refreshAttacks[0].run();
+            }
+        });
 
         GridPane g = new GridPane();
         g.setHgap(8);
@@ -152,7 +204,8 @@ public final class MobEditor {
         bonusHint.setWrapText(true);
         bonusHint.getStyleClass().add("label-muted");
         VBox box = new VBox(8, g, new Label("Salvaguardas treinadas"), bonusGrid(saves.values(), 3),
-                new Label("Perícias treinadas"), bonusGrid(skills.values(), 2), bonusHint, new Label("Traços"), traits, new Label("Ações"), actions,
+                new Label("Perícias treinadas"), bonusGrid(skills.values(), 2), bonusHint, new Label("Traços"), traits,
+                new Label("Ataques"), attackRows, addAttack, new Label("Outras ações (texto)"), actions,
                 new Label("Ações lendárias"), legendary, how);
         box.setPadding(new Insets(10));
         ScrollPane sp = new ScrollPane(box);
@@ -195,8 +248,18 @@ public final class MobEditor {
         setList(mob.getConditionImmunities(), condImmune.getText());
         replace(mob.getTraits(), parseEntries(traits.getText(), "trait"));
         replace(mob.getActions(), parseEntries(actions.getText(), "action"));
+        mob.setAttacks(attacks);
         replace(mob.getLegendaryActions(), parseEntries(legendary.getText(), "legendary"));
         return true;
+    }
+
+    private static com.vttcaseiro.character.Attack copy(com.vttcaseiro.character.Attack a) {
+        com.vttcaseiro.character.Attack c = new com.vttcaseiro.character.Attack(a.getName(), a.getAttackBonusOrDc(),
+                a.getDamageAndType(), a.getNotes());
+        List<com.vttcaseiro.character.Attack.ExtraDamage> extras = new ArrayList<>();
+        for (var x : a.getExtraDamage()) extras.add(new com.vttcaseiro.character.Attack.ExtraDamage(x.getDice(), x.getType()));
+        c.setExtraDamage(extras);
+        return c;
     }
 
     /** Uma salvaguarda ou pericia: caixinha "treinou" e o bonus (automatico ate mexerem nele). */
