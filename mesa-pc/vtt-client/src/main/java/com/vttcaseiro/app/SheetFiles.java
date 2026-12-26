@@ -413,6 +413,7 @@ final class SheetFiles {
         com.vttcaseiro.view.SheetHistoryDialog.chooseDeleted(ui.stage, deleted).ifPresent(d -> {
             try {
                 CharacterSheet sheet = ui.characterService.recover(d);
+                ui.deletingSheets.done(sheet.getId());
                 showRestoredSheet(sheet);
                 ui.logEntries.add(LogEntry.system("Ficha recuperada: " + sheet.getName()));
             } catch (IOException | RuntimeException ex) {

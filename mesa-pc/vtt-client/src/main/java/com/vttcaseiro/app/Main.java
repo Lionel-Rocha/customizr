@@ -2360,10 +2360,16 @@ public class Main extends Application {
     }
 
     /** Apaguei a ficha aqui: some pra mesa toda agora; com a mesa online fechada, assim que eu entrar nela. */
+    /** Fichas que apaguei e o servidor ainda nao confirmou (copia atrasada de outro PC nao traz de volta). */
+    final com.vttcaseiro.service.DeletingSheets deletingSheets = new com.vttcaseiro.service.DeletingSheets();
+
     void sheetDeletedHere(String id) {
         if (id == null) return;
         if (networkService.isConnected()) {
-            if (!networkService.isSpectator()) networkService.sendCharacterDeleted(id);
+            if (!networkService.isSpectator()) {
+                deletingSheets.mark(id);
+                networkService.sendCharacterDeleted(id);
+            }
         } else if (inOnlineFolder()) {
             pendingDeletes(ids -> ids.add(id));
         }
@@ -12750,6 +12756,7 @@ public class Main extends Application {
             onTable(() -> {
                 if (guest) arriveAtTable();
                 received.clear();
+                deletingSheets.clear();
                 justJoined = true;
                 com.vttcaseiro.view.StatusIcons.setTable(null, null);
                 String role = networkService.isGm() ? "mestre" : networkService.isSpectator() ? "espectador" : "jogador";
@@ -13144,6 +13151,7 @@ public class Main extends Application {
         @Override
         public void onCharacterDeleted(String id, String by) {
             onTable(() -> {
+                deletingSheets.done(id);
                 received.add(id); // nao mandar de novo a copia daqui no fim da entrada
                 // entrei numa mesa a partir de uma campanha minha: a lista de apagadas DELA nao mexe nas minhas fichas
                 if (by == null && networkService.getHostPort() <= 0 && !inOnlineFolder()) return;
@@ -13274,6 +13282,8 @@ public class Main extends Application {
         public void onCharacterSync(CharacterSheet character) {
             if (character == null) return;
             onTable(() -> {
+                // copia que saiu de outro PC antes do meu apagar chegar no servidor: o apagar ja vem atras
+                if (deletingSheets.ignoresSync(character.getId())) return;
                 received.add(character.getId());
                 gmScreenSoon();
                 try {
@@ -13339,6 +13349,7 @@ public class Main extends Application {
             // (netStatusLabel esta vinculado a ele, nao precisa mexer aqui) --
             // so falta avisar no chat.
             Platform.runLater(() -> {
+                deletingSheets.clear();
                 reconnectBanner.setVisible(false);
                 routerPort.closeLater();
                 if (tableListener == this) backHome();
