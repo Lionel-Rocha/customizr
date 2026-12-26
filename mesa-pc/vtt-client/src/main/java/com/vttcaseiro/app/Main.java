@@ -10618,9 +10618,31 @@ public class Main extends Application {
                 public void sell(com.vttcaseiro.model.Shop shop, com.vttcaseiro.inventory.InventoryItem item, int qty, CharacterSheet sheet) {
                     shopTrade(shop.getId(), item.getName(), qty, sheet, true, networkService.getPlayerName());
                 }
+
+                @Override
+                public java.util.Map<String, java.util.Set<String>> shopPlaces() {
+                    return runsShops() ? shopPlacesNow() : java.util.Map.of();
+                }
             });
         }
         shopWindow.show();
+    }
+
+    /** Em que mapa fica cada loja (seguindo os pins); a cena aberta conta com os pins de agora, mesmo sem salvar. */
+    private java.util.Map<String, java.util.Set<String>> shopPlacesNow() {
+        java.util.Map<String, List<com.vttcaseiro.model.MapPin>> pins = new java.util.LinkedHashMap<>();
+        for (String name : mesaService.listMaps()) {
+            try {
+                pins.put(name, mesaService.loadMap(name).getPins());
+            } catch (IOException | RuntimeException ignored) {
+                // mapa que nao abre so fica fora do filtro
+            }
+        }
+        if (currentMapName != null) {
+            String same = mesaService.existingMap(currentMapName);
+            pins.put(same != null ? same : currentMapName, new ArrayList<>(sceneService.getScene().getPins()));
+        }
+        return com.vttcaseiro.service.ShopPlaces.reachable(pins);
     }
 
     /** Fichas que aparecem na loja: as minhas (jogador) ou as do grupo no mapa e da party (mestre/sozinho). */

@@ -1,4 +1,11 @@
 {
+ "Todos os lugares": "Todos los lugares",
+ "Sem lugar (em nenhum mapa)": "Sin lugar (en ningún mapa)",
+ "Todas as etiquetas": "Todas las etiquetas",
+ "Editar loja...": "Editar tienda...",
+ "Etiquetas (separadas por vírgula, pra filtrar a lista)": "Etiquetas (separadas por coma, para filtrar la lista)",
+ "Ex.: ferreiro, porto, mágica": "Ej.: herrero, puerto, mágica",
+ "Mostra só as lojas deste mapa e dos mapas que os pins dele abrem (o país mostra as lojas das cidades).": "Muestra solo las tiendas de este mapa y de los mapas que abren sus pines (el país muestra las tiendas de sus ciudades).",
  "\n\n(botão direito: editar/remover)": "\n\n(clic derecho: editar/quitar)",
  "\n\nAbra essa cena pra rolar a salvaguarda pelo programa.": "\n\nAbre esa escena para tirar la salvación desde el programa.",
  "\n\nConfiar e conectar?": "\n\n¿Confiar y conectar?",

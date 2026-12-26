@@ -1,4 +1,11 @@
 {
+ "Todos os lugares": "All places",
+ "Sem lugar (em nenhum mapa)": "No place (on no map)",
+ "Todas as etiquetas": "All tags",
+ "Editar loja...": "Edit shop...",
+ "Etiquetas (separadas por vírgula, pra filtrar a lista)": "Tags (comma separated, to filter the list)",
+ "Ex.: ferreiro, porto, mágica": "E.g.: blacksmith, harbor, magic",
+ "Mostra só as lojas deste mapa e dos mapas que os pins dele abrem (o país mostra as lojas das cidades).": "Shows only the shops on this map and on the maps its pins open (the country shows its cities' shops).",
  "\n\n(botão direito: editar/remover)": "\n\n(right click: edit/remove)",
  "\n\nAbra essa cena pra rolar a salvaguarda pelo programa.": "\n\nOpen that scene to roll the saving throw in the program.",
  "\n\nConfiar e conectar?": "\n\nTrust and connect?",

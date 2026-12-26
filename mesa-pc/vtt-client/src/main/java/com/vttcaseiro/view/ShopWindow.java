@@ -45,7 +45,19 @@ public class ShopWindow {
         void buy(Shop shop, Shop.Item item, int qty, CharacterSheet sheet);
 
         void sell(Shop shop, InventoryItem item, int qty, CharacterSheet sheet);
+
+        /**
+         * Lojas de cada lugar (mapa -> ids das lojas), seguindo os pins de mapa em mapa: a loja da cidade conta tambem
+         * no pais que tem o pin da cidade. Vazio = sem filtro por lugar (jogador nao tem os mapas).
+         */
+        default java.util.Map<String, java.util.Set<String>> shopPlaces() {
+            return java.util.Map.of();
+        }
     }
+
+    static final String ALL_PLACES = "Todos os lugares";
+    static final String NO_PLACE = "Sem lugar (em nenhum mapa)";
+    static final String ALL_TAGS = "Todas as etiquetas";
 
     private final Actions actions;
     private final Stage stage = new Stage();
@@ -58,6 +70,12 @@ public class ShopWindow {
     private final Label shopDesc = new Label();
     private final CheckBox openBox = new CheckBox("Aberta pros jogadores");
     private final Spinner<Integer> qty = new Spinner<>(1, 999, 1);
+    private final ComboBox<String> placeBox = new ComboBox<>();
+    private final ComboBox<String> tagBox = new ComboBox<>();
+    /** Lugar mostrado no seletor -> mapa (o texto tem o numero de lojas). */
+    private final java.util.Map<String, String> placeLabels = new java.util.LinkedHashMap<>();
+    private java.util.Map<String, java.util.Set<String>> places = java.util.Map.of();
+    private boolean fillingFilters;
 
     public ShopWindow(Window owner, Actions actions) {
         this.actions = actions;
@@ -72,7 +90,8 @@ public class ShopWindow {
             @Override
             protected void updateItem(Shop s, boolean empty) {
                 super.updateItem(s, empty);
-                setText(empty || s == null ? null : s.getName() + (actions.isGm() && !s.isOpen() ? "  (fechada)" : ""));
+                setText(empty || s == null ? null : s.getName() + (actions.isGm() && !s.isOpen() ? "  (fechada)" : "")
+                        + (s.getTags().isEmpty() ? "" : "\n   " + String.join(", ", s.getTags())));
             }
         });
         shopList.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> showShop());
@@ -136,7 +155,16 @@ public class ShopWindow {
         right.setPadding(new Insets(10));
         HBox.setHgrow(right, Priority.ALWAYS);
 
-        VBox left = new VBox(8, shopList);
+        placeBox.setMaxWidth(Double.MAX_VALUE);
+        placeBox.setId("shopPlaceFilter");
+        placeBox.setTooltip(new javafx.scene.control.Tooltip("Mostra só as lojas deste mapa e dos mapas que os pins dele abrem "
+                + "(o país mostra as lojas das cidades)."));
+        placeBox.setOnShowing(e -> loadPlaces());
+        placeBox.setOnAction(e -> { if (!fillingFilters) refresh(); });
+        tagBox.setMaxWidth(Double.MAX_VALUE);
+        tagBox.setId("shopTagFilter");
+        tagBox.setOnAction(e -> { if (!fillingFilters) refresh(); });
+        VBox left = new VBox(8, placeBox, tagBox, shopList);
         VBox.setVgrow(shopList, Priority.ALWAYS);
         left.setPadding(new Insets(10));
         if (actions.isGm()) {
@@ -155,7 +183,7 @@ public class ShopWindow {
                     changed();
                 }
             });
-            Button rename = new Button("Renomear...", Icons.icon("edit", 14));
+            Button rename = new Button("Editar loja...", Icons.icon("edit", 14));
             rename.setOnAction(e -> renameShop());
             Button delShop = new Button("Apagar loja", Icons.icon("trash", 14));
             delShop.setOnAction(e -> {
@@ -186,7 +214,69 @@ public class ShopWindow {
         HBox root = new HBox(left, right);
         Scene sc = new Scene(root, 820, 600);
         stage.setScene(sc);
+        loadPlaces();
         refresh();
+    }
+
+    /** Le de novo em que mapa fica cada loja (abre os mapas da mesa; so o mestre tem). */
+    private void loadPlaces() {
+        try {
+            places = actions.shopPlaces();
+        } catch (RuntimeException ex) {
+            places = java.util.Map.of();
+        }
+        fillFilters();
+    }
+
+    /** Monta as opcoes de lugar e etiqueta com o que existe, mantendo o que estava escolhido. */
+    private void fillFilters() {
+        fillingFilters = true;
+        try {
+            String wasPlace = placeLabels.getOrDefault(placeBox.getValue(), placeBox.getValue());
+            placeLabels.clear();
+            placeLabels.put(ALL_PLACES, null);
+            java.util.Set<String> placed = new java.util.HashSet<>();
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (Shop s : actions.shops()) ids.add(s.getId());
+            for (var e : places.entrySet()) {
+                long n = e.getValue().stream().filter(ids::contains).count();
+                if (n == 0) continue;
+                placed.addAll(e.getValue());
+                placeLabels.put(e.getKey() + "  (" + n + (n == 1 ? " loja)" : " lojas)"), e.getKey());
+            }
+            if (ids.stream().anyMatch(id -> !placed.contains(id)) && placeLabels.size() > 1) placeLabels.put(NO_PLACE, NO_PLACE);
+            placeBox.getItems().setAll(placeLabels.keySet());
+            placeBox.setValue(placeLabels.entrySet().stream().filter(en -> java.util.Objects.equals(en.getValue(), wasPlace))
+                    .map(java.util.Map.Entry::getKey).findFirst().orElse(ALL_PLACES));
+            boolean showPlaces = placeLabels.size() > 1;
+            placeBox.setVisible(showPlaces);
+            placeBox.setManaged(showPlaces);
+
+            String wasTag = tagBox.getValue();
+            java.util.TreeMap<String, String> tags = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            for (Shop s : actions.shops()) for (String t : s.getTags()) tags.putIfAbsent(t, t);
+            List<String> opts = new java.util.ArrayList<>();
+            opts.add(ALL_TAGS);
+            opts.addAll(tags.values());
+            tagBox.getItems().setAll(opts);
+            tagBox.setValue(opts.stream().filter(t -> t.equalsIgnoreCase(wasTag == null ? "" : wasTag)).findFirst().orElse(ALL_TAGS));
+            boolean showTags = opts.size() > 1;
+            tagBox.setVisible(showTags);
+            tagBox.setManaged(showTags);
+        } finally {
+            fillingFilters = false;
+        }
+    }
+
+    /** As lojas que passam no lugar e na etiqueta escolhidos. */
+    static List<Shop> filter(List<Shop> shops, java.util.Map<String, java.util.Set<String>> places, String place, String tag) {
+        java.util.Set<String> placed = new java.util.HashSet<>();
+        places.values().forEach(placed::addAll);
+        return shops.stream()
+                .filter(s -> place == null || (NO_PLACE.equals(place) ? !placed.contains(s.getId())
+                        : places.getOrDefault(place, java.util.Set.of()).contains(s.getId())))
+                .filter(s -> tag == null || ALL_TAGS.equals(tag) || s.hasTag(tag))
+                .toList();
     }
 
     private ListCell<CharacterSheet> sheetCell() {
@@ -207,6 +297,7 @@ public class ShopWindow {
     /** Mostra esta loja (se ela estiver na lista). */
     public boolean select(String shopId) {
         if (shopList.getItems().isEmpty()) refresh();
+        if (shopList.getItems().stream().noneMatch(s -> s.getId().equals(shopId))) clearFilters();
         for (Shop s : shopList.getItems()) {
             if (s.getId().equals(shopId)) {
                 shopList.getSelectionModel().select(s);
@@ -216,6 +307,18 @@ public class ShopWindow {
         return false;
     }
 
+    /** Volta pra todos os lugares e etiquetas (pra loja pedida aparecer). */
+    private void clearFilters() {
+        fillingFilters = true;
+        try {
+            placeBox.setValue(ALL_PLACES);
+            tagBox.setValue(ALL_TAGS);
+        } finally {
+            fillingFilters = false;
+        }
+        refresh();
+    }
+
     public boolean isShowing() {
         return stage.isShowing();
     }
@@ -223,7 +326,8 @@ public class ShopWindow {
     /** Recarrega tudo (lojas, fichas e dinheiro), mantendo o que estava escolhido. */
     public void refresh() {
         String selShop = shopList.getSelectionModel().getSelectedItem() == null ? null : shopList.getSelectionModel().getSelectedItem().getId();
-        shopList.getItems().setAll(actions.shops());
+        fillFilters();
+        shopList.getItems().setAll(filter(actions.shops(), places, placeLabels.get(placeBox.getValue()), tagBox.getValue()));
         if (shopList.getItems().isEmpty()) {
             showShop();
         } else {
@@ -280,7 +384,7 @@ public class ShopWindow {
             Shop s = new Shop(n);
             all.add(s);
             actions.shopsChanged(all);
-            refresh();
+            clearFilters();
             shopList.getItems().stream().filter(x -> x.getId().equals(s.getId())).findFirst().ifPresent(x -> shopList.getSelectionModel().select(x));
         });
     }
@@ -296,7 +400,11 @@ public class ShopWindow {
         desc.setPromptText("Ex.: Bruna, anã ranzinza; aceita troca");
         Spinner<Integer> rate = new Spinner<>(0, 100, (int) Math.round(s.getBuyBackRate() * 100), 5);
         rate.setEditable(true);
+        TextField tags = new TextField(String.join(", ", s.getTags()));
+        tags.setId("shopTags");
+        tags.setPromptText("Ex.: ferreiro, porto, mágica");
         VBox box = new VBox(8, new Label("Nome"), name, new Label("Descrição"), desc,
+                new Label("Etiquetas (separadas por vírgula, pra filtrar a lista)"), tags,
                 new Label("Quanto paga quando o jogador vende (% do preço)"), rate);
         box.setPadding(new Insets(10));
         d.getDialogPane().setContent(box);
@@ -304,6 +412,7 @@ public class ShopWindow {
         d.showAndWait().filter(b -> b == javafx.scene.control.ButtonType.OK).ifPresent(b -> {
             s.setName(name.getText());
             s.setDescription(desc.getText());
+            s.setTags(java.util.Arrays.asList(tags.getText().split("[,;]")));
             s.setBuyBackRate(Math.max(1, rate.getValue()) / 100.0);
             changed();
         });

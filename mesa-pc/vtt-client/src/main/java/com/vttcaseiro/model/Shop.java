@@ -44,6 +44,9 @@ public class Shop {
     /** Quanto a loja paga quando o jogador vende (fracao do preco): 0,5 = metade. */
     private double buyBackRate = 0.5;
     private List<Item> items = new ArrayList<>();
+    /** Etiquetas pra filtrar a lista ("ferreiro", "porto", "magica"...). */
+    private List<String> tags = new ArrayList<>();
+    public static final int MAX_TAGS = 10;
 
     public Shop() {
     }
@@ -65,6 +68,31 @@ public class Shop {
     public List<Item> getItems() {
         if (items == null) items = new ArrayList<>();
         return items;
+    }
+
+    public List<String> getTags() {
+        if (tags == null) tags = new ArrayList<>();
+        return tags;
+    }
+
+    /** Tira espacos, repetidas (sem ligar pra maiuscula) e vazias; no maximo {@link #MAX_TAGS}, 30 letras cada. */
+    public void setTags(List<String> list) {
+        List<String> out = new ArrayList<>();
+        if (list != null) {
+            for (String t : list) {
+                if (t == null) continue;
+                String s = t.strip().replaceFirst("^#+", "").strip();
+                if (s.length() > 30) s = s.substring(0, 30).strip();
+                if (s.isEmpty() || out.stream().anyMatch(s::equalsIgnoreCase)) continue;
+                out.add(s);
+                if (out.size() >= MAX_TAGS) break;
+            }
+        }
+        this.tags = out;
+    }
+
+    public boolean hasTag(String tag) {
+        return tag != null && getTags().stream().anyMatch(tag.strip()::equalsIgnoreCase);
     }
 
     public java.util.Optional<Item> findItem(String name) {
