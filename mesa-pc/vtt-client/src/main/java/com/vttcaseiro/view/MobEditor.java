@@ -141,7 +141,9 @@ public final class MobEditor {
                 attackRows.getChildren().add(none);
             }
             for (com.vttcaseiro.character.Attack a : attacks) {
-                Label line = new Label(a.getName() + "   " + a.getAttackBonusOrDc() + "   " + a.damageSummary());
+                Label line = new Label(a.getName() + "   " + a.getAttackBonusOrDc() + "   " + a.damageSummary()
+                        + (a.getAbility() == null ? "" : "   (" + a.getAbility().abbreviationPt()
+                        + (a.isSaveDc() || a.isProficient() ? " + prof." : "") + ")"));
                 line.setWrapText(true);
                 line.setMaxWidth(Double.MAX_VALUE);
                 javafx.scene.layout.HBox.setHgrow(line, javafx.scene.layout.Priority.ALWAYS);
@@ -157,10 +159,17 @@ public final class MobEditor {
             }
         };
         refreshAttacks[0].run();
+        // ataque com atributo marcado acompanha: mudou a FOR ou o ND, o bonus e o dano mudam junto
+        Runnable recomputeAttacks = () -> {
+            for (com.vttcaseiro.character.Attack a : attacks) a.recompute(stats::abilityModifier, stats.proficiencyBonus());
+            refreshAttacks[0].run();
+        };
+        scores.values().forEach(sp -> sp.valueProperty().addListener((o, a, b) -> recomputeAttacks.run()));
+        cr.valueProperty().addListener((o, a, b) -> recomputeAttacks.run());
         javafx.scene.control.Button addAttack = new javafx.scene.control.Button("+ Ataque");
         addAttack.setId("mobAddAttack");
-        addAttack.setTooltip(new javafx.scene.control.Tooltip("Ataque igual ao da ficha de personagem: bônus (ou CD), dano e tipo, "
-                + "e quantos danos extras de outros tipos precisar."));
+        addAttack.setTooltip(new javafx.scene.control.Tooltip("Arma, magia ou efeito com CD: marque o atributo e o bônus sai "
+                + "sozinho (atributo + proficiência do ND + extra). Dá pra pôr bônus extra e danos de outros tipos."));
         addAttack.setOnAction(e -> {
             com.vttcaseiro.character.Attack a = new com.vttcaseiro.character.Attack("", "", "", "");
             if (AttackEditor.edit(owner, name.getText(), a, stats) && !a.getName().isBlank()) {
@@ -248,6 +257,7 @@ public final class MobEditor {
         setList(mob.getConditionImmunities(), condImmune.getText());
         replace(mob.getTraits(), parseEntries(traits.getText(), "trait"));
         replace(mob.getActions(), parseEntries(actions.getText(), "action"));
+        for (com.vttcaseiro.character.Attack a : attacks) a.recompute(stats::abilityModifier, stats.proficiencyBonus());
         mob.setAttacks(attacks);
         replace(mob.getLegendaryActions(), parseEntries(legendary.getText(), "legendary"));
         return true;
@@ -259,6 +269,13 @@ public final class MobEditor {
         List<com.vttcaseiro.character.Attack.ExtraDamage> extras = new ArrayList<>();
         for (var x : a.getExtraDamage()) extras.add(new com.vttcaseiro.character.Attack.ExtraDamage(x.getDice(), x.getType()));
         c.setExtraDamage(extras);
+        c.setAbility(a.getAbility());
+        c.setProficient(a.isProficient());
+        c.setSaveDc(a.isSaveDc());
+        c.setSaveAbility(a.getSaveAbility());
+        c.setExtraBonus(a.getExtraBonus());
+        c.setAbilityOnDamage(a.isAbilityOnDamage());
+        c.setExtraDamageBonus(a.getExtraDamageBonus());
         return c;
     }
 

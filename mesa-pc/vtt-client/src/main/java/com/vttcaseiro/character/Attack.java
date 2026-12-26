@@ -15,6 +15,21 @@ public class Attack {
     private String notes = "";
     /** Dano a mais de outro tipo na mesma arma ("+ 2d6 gelo"): cada um rola e cai no alvo com o tipo dele. */
     private java.util.List<ExtraDamage> extraDamage = new java.util.ArrayList<>();
+    /**
+     * Calculo automatico: o atributo do ataque (nome do {@link Ability}) ou null = bonus digitado a mao. Com atributo,
+     * o bonus (ou a CD) e o modificador do dano sao refeitos quando o atributo ou a proficiencia mudam.
+     */
+    private String ability;
+    private boolean proficient = true;
+    /** true = efeito com CD (8 + atributo + proficiencia + extra) em vez de bonus pra acertar. */
+    private boolean saveDc;
+    /** Salvaguarda que o alvo faz quando e CD ("DES", "CON"...). */
+    private String saveAbility;
+    /** Bonus a mais pra acertar ou na CD (arma +1, foco arcano, bencao...). */
+    private int extraBonus;
+    private boolean abilityOnDamage = true;
+    /** Modificador fixo a mais no dano (arma +1, Furia...). */
+    private int extraDamageBonus;
 
     /** Um dano extra: dados ("2d6", "1d4+1") e o tipo ("gelo", "fogo"). */
     public static class ExtraDamage {
@@ -73,6 +88,66 @@ public class Attack {
 
     public void setExtraDamage(java.util.List<ExtraDamage> list) {
         extraDamage = list == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(list);
+    }
+
+    public Ability getAbility() {
+        if (ability == null || ability.isBlank()) return null;
+        try {
+            return Ability.valueOf(ability);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+    public void setAbility(Ability a) { this.ability = a == null ? null : a.name(); }
+    public boolean isProficient() { return proficient; }
+    public void setProficient(boolean proficient) { this.proficient = proficient; }
+    public boolean isSaveDc() { return saveDc; }
+    public void setSaveDc(boolean saveDc) { this.saveDc = saveDc; }
+    public String getSaveAbility() { return saveAbility == null || saveAbility.isBlank() ? null : saveAbility.strip(); }
+    public void setSaveAbility(String saveAbility) { this.saveAbility = saveAbility; }
+    public int getExtraBonus() { return Math.max(-20, Math.min(20, extraBonus)); }
+    public void setExtraBonus(int extraBonus) { this.extraBonus = extraBonus; }
+    public boolean isAbilityOnDamage() { return abilityOnDamage; }
+    public void setAbilityOnDamage(boolean abilityOnDamage) { this.abilityOnDamage = abilityOnDamage; }
+    public int getExtraDamageBonus() { return Math.max(-20, Math.min(20, extraDamageBonus)); }
+    public void setExtraDamageBonus(int extraDamageBonus) { this.extraDamageBonus = extraDamageBonus; }
+
+    /** O bonus ("+7") ou a CD ("CD 15 DES") que sai do atributo, da proficiencia e do extra. */
+    public static String autoBonusText(int abilityModifier, int proficiency, boolean proficient, boolean saveDc,
+                                       String saveAbility, int extraBonus) {
+        int prof = saveDc || proficient ? proficiency : 0; // CD de efeito sempre conta a proficiencia
+        if (saveDc) {
+            String save = saveAbility == null || saveAbility.isBlank() ? "" : " " + saveAbility.strip();
+            return "CD " + (8 + abilityModifier + prof + extraBonus) + save;
+        }
+        int v = abilityModifier + prof + extraBonus;
+        return v >= 0 ? "+" + v : String.valueOf(v);
+    }
+
+    /**
+     * Refaz o bonus/CD e o modificador do dano com o atributo e a proficiencia de agora. Nao faz nada (false) se o
+     * ataque nao tem atributo escolhido (bonus digitado).
+     */
+    public boolean recompute(java.util.function.ToIntFunction<Ability> abilityModifier, int proficiency) {
+        Ability a = getAbility();
+        if (a == null) return false;
+        int mod = abilityModifier.applyAsInt(a);
+        setAttackBonusOrDc(autoBonusText(mod, proficiency, proficient, saveDc, getSaveAbility(), getExtraBonus()));
+        int dmg = (abilityOnDamage ? mod : 0) + getExtraDamageBonus();
+        if (damageAndType != null && !damageAndType.isBlank()) setDamageAndType(withDamageModifier(damageAndType, dmg));
+        return true;
+    }
+
+    /**
+     * Troca o modificador fixo do dano: "1d8+2 cortante" com +4 vira "1d8+4 cortante"; "2d6 fogo" vira "2d6+4 fogo".
+     * Os dados e o tipo ficam como estao; texto sem dados volta igual.
+     */
+    public static String withDamageModifier(String damage, int modifier) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^((?:\\d*d\\d+)(?:\\s*\\+\\s*\\d*d\\d+)*)(\\s*[+-]\\s*\\d+)?(.*)$")
+                .matcher(damage == null ? "" : damage.trim());
+        if (!m.matches()) return damage;
+        String mod = modifier == 0 ? "" : (modifier > 0 ? "+" + modifier : String.valueOf(modifier));
+        return m.group(1).replaceAll("\\s+", "") + mod + m.group(3);
     }
 
     private static final java.util.regex.Pattern BONUS_PATTERN =
