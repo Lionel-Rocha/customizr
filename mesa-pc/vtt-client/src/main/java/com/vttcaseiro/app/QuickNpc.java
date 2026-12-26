@@ -37,8 +37,44 @@ final class QuickNpc {
         TextField hp = new TextField("11");
         TextField dex = new TextField("10");
         TextField atkName = new TextField("Porrete");
+        TextField str = new TextField("10");
         TextField atkBonus = new TextField("+3");
-        TextField atkDamage = new TextField("1d6+1 contundente");
+        TextField atkDamage = new TextField("1d6 contundente");
+        // como no criador de monstro: marcou o atributo, o bonus e o dano saem do atributo + proficiencia do ND
+        javafx.scene.control.ComboBox<String> cr = new javafx.scene.control.ComboBox<>();
+        cr.getItems().addAll(com.vttcaseiro.view.MobEditor.CRS);
+        cr.setValue("1/4");
+        cr.setId("quickNpcCr");
+        javafx.scene.control.ComboBox<String> atkAbility = new javafx.scene.control.ComboBox<>();
+        atkAbility.getItems().addAll("FOR", "DES", MANUAL_BONUS);
+        atkAbility.setValue("FOR");
+        atkAbility.setId("quickNpcAttackAbility");
+        javafx.scene.control.Spinner<Integer> atkExtra = new javafx.scene.control.Spinner<>(-10, 10, 0);
+        atkExtra.setEditable(true);
+        atkExtra.setPrefWidth(70);
+        atkExtra.setTooltip(new javafx.scene.control.Tooltip("A mais pra acertar e no dano (arma +1...)."));
+        Label atkPreview = new Label();
+        atkPreview.getStyleClass().add("label-muted");
+        Runnable fillAttack = () -> {
+            boolean auto = !MANUAL_BONUS.equals(atkAbility.getValue());
+            atkBonus.setEditable(!auto);
+            atkExtra.setDisable(!auto);
+            if (!auto) {
+                atkPreview.setText("");
+                return;
+            }
+            com.vttcaseiro.character.Attack a = autoAttack("x", atkDamage.getText(), parseIntOr(str.getText(), 10),
+                    parseIntOr(dex.getText(), 10), com.vttcaseiro.view.MobEditor.parseCr(cr.getValue()),
+                    abilityOf(atkAbility.getValue()), atkExtra.getValue());
+            atkBonus.setText(a.getAttackBonusOrDc());
+            atkPreview.setText("Fica: " + a.getAttackBonusOrDc() + (a.getDamageAndType().isBlank() ? "" : ", " + a.getDamageAndType())
+                    + "   (proficiência +" + com.vttcaseiro.mob.MobBonuses.proficiency(com.vttcaseiro.view.MobEditor.parseCr(cr.getValue())) + ")");
+        };
+        for (TextField t : java.util.List.of(str, dex, atkDamage)) t.textProperty().addListener((o, a, b) -> fillAttack.run());
+        cr.valueProperty().addListener((o, a, b) -> fillAttack.run());
+        atkAbility.valueProperty().addListener((o, a, b) -> fillAttack.run());
+        atkExtra.valueProperty().addListener((o, a, b) -> fillAttack.run());
+        fillAttack.run();
         TextField notes = new TextField();
         notes.setPromptText("Gentil, deve dinheiro ao Barao");
         String[] portrait = {null};
@@ -62,13 +98,16 @@ final class QuickNpc {
         g.setVgap(6);
         g.addRow(0, new Label("Nome"), name);
         javafx.scene.Node cultureRow = ui.azgaarUi.cultureNameRow(name);
-        g.add(cultureRow, 1, 6, 5, 1);
-        if (cultureRow.isManaged()) g.add(new Label("Estilo"), 0, 6);
-        g.addRow(1, new Label("CA"), ac, new Label("PV"), hp, new Label("DES"), dex);
-        g.addRow(2, new Label("Ataque"), atkName, new Label("bonus"), atkBonus);
-        g.addRow(3, new Label("Dano"), atkDamage);
-        g.addRow(4, new Label("Notas"), notes);
-        g.addRow(5, choose, portraitInfo);
+        g.add(cultureRow, 1, 8, 5, 1);
+        if (cultureRow.isManaged()) g.add(new Label("Estilo"), 0, 8);
+        g.addRow(1, new Label("CA"), ac, new Label("PV"), hp, new Label("ND"), cr);
+        g.addRow(2, new Label("FOR"), str, new Label("DES"), dex);
+        g.addRow(3, new Label("Ataque"), atkName, new Label("atributo"), atkAbility, new Label("extra"), atkExtra);
+        g.addRow(4, new Label("Bônus"), atkBonus);
+        g.add(atkPreview, 2, 4, 4, 1);
+        g.addRow(5, new Label("Dano"), atkDamage);
+        g.addRow(6, new Label("Notas"), notes);
+        g.addRow(7, choose, portraitInfo);
         // pericias que ele treinou (atributo + proficiencia); as outras aparecem na ficha so com o atributo
         javafx.scene.control.MenuButton skillPick = new javafx.scene.control.MenuButton("Nenhuma treinada");
         java.util.Map<com.vttcaseiro.character.Skill, javafx.scene.control.CheckBox> skillChecks =
@@ -85,8 +124,8 @@ final class QuickNpc {
             });
         }
         skillPick.setMaxWidth(Double.MAX_VALUE);
-        g.add(new Label("Perícias"), 0, 7);
-        g.add(skillPick, 1, 7, 5, 1);
+        g.add(new Label("Perícias"), 0, 9);
+        g.add(skillPick, 1, 9, 5, 1);
         dialog.getDialogPane().setContent(g);
         dialog.getDialogPane().getButtonTypes().addAll(javafx.scene.control.ButtonType.OK,
                 javafx.scene.control.ButtonType.CANCEL);
@@ -94,6 +133,14 @@ final class QuickNpc {
             try {
                 MobSheet npc = buildQuickNpc(name.getText(), ac.getText(), hp.getText(), dex.getText(),
                         atkName.getText(), atkBonus.getText(), atkDamage.getText(), notes.getText(), portrait[0]);
+                npc.setStrength(Math.max(1, Math.min(30, parseIntOr(str.getText(), 10))));
+                npc.setChallengeRating(com.vttcaseiro.view.MobEditor.parseCr(cr.getValue()));
+                if (!MANUAL_BONUS.equals(atkAbility.getValue()) && !atkName.getText().isBlank()) {
+                    // ataque montado (acompanha atributo e ND no criador) no lugar da acao em texto
+                    npc.getActions().removeIf(t -> t.getName().equals(atkName.getText().strip()));
+                    npc.getAttacks().add(autoAttack(atkName.getText(), atkDamage.getText(), npc.getStrength(),
+                            npc.getDexterity(), npc.getChallengeRating(), abilityOf(atkAbility.getValue()), atkExtra.getValue()));
+                }
                 skillChecks.forEach((sk, cb) -> {
                     if (cb.isSelected()) com.vttcaseiro.mob.MobBonuses.set(npc, sk,
                             com.vttcaseiro.mob.MobBonuses.bonus(npc, sk)
@@ -109,6 +156,25 @@ final class QuickNpc {
                 ui.showError("Não foi possível criar o NPC: " + ex.getMessage());
             }
         });
+    }
+
+    static final String MANUAL_BONUS = "(digitar o bônus)";
+
+    private static com.vttcaseiro.character.Ability abilityOf(String abbreviation) {
+        return "DES".equals(abbreviation) ? com.vttcaseiro.character.Ability.DEXTERITY : com.vttcaseiro.character.Ability.STRENGTH;
+    }
+
+    /** Ataque pelo atributo: atributo + proficiencia do ND + extra pra acertar; atributo + extra no dano. */
+    static com.vttcaseiro.character.Attack autoAttack(String name, String damage, int str, int dex, double cr,
+                                                      com.vttcaseiro.character.Ability ability, int extra) {
+        com.vttcaseiro.character.Attack a = new com.vttcaseiro.character.Attack(name == null ? "" : name.strip(), "",
+                damage == null ? "" : damage.strip(), "");
+        a.setAbility(ability);
+        a.setExtraBonus(extra);
+        a.setExtraDamageBonus(extra);
+        a.recompute(x -> MobSheet.abilityModifier(x == com.vttcaseiro.character.Ability.DEXTERITY ? dex
+                : x == com.vttcaseiro.character.Ability.STRENGTH ? str : 10), com.vttcaseiro.mob.MobBonuses.proficiency(cr));
+        return a;
     }
 
     /** Monta a ficha de monstro do NPC rapido (o ataque no formato que o MobAttack le). */

@@ -1,4 +1,8 @@
 {
+ "atributo": "ability",
+ "extra": "extra",
+ "Bônus": "Bonus",
+ "A mais pra acertar e no dano (arma +1...).": "Extra to hit and damage (+1 weapon...).",
  "Rola": "Rolls",
  "pra acertar": "to hit",
  "CD (o alvo faz salvaguarda)": "DC (the target makes a save)",

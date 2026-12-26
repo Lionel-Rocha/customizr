@@ -374,7 +374,7 @@ public final class MobEditor {
         return String.valueOf((int) Math.round(cr));
     }
 
-    static double parseCr(String s) {
+    public static double parseCr(String s) {
         if (s == null || s.isBlank()) return 0;
         s = s.trim();
         try {
