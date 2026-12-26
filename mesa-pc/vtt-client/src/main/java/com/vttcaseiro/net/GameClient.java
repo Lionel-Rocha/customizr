@@ -797,7 +797,7 @@ public class GameClient {
                 }
             }
             case "party_sync" -> {
-                if (msg.party != null) partyChestBase = NetCodec.deepCopy(msg.party.getSharedInventory(), com.vttcaseiro.inventory.Inventory.class);
+                if (msg.party != null) rememberChest(msg.party.getChestRev(), msg.party.getSharedInventory());
                 listener.onPartySync(msg.party);
             }
             case "image_data" -> {
@@ -1218,8 +1218,24 @@ public class GameClient {
         }
     }
 
-    /** O ultimo bau do grupo que chegou do servidor (ou o que eu mandei depois dele). */
+    /** O ultimo bau do grupo que chegou do servidor (ou o que eu mandei depois dele): pra quando a versao nao vem. */
     private volatile com.vttcaseiro.inventory.Inventory partyChestBase;
+    /**
+     * Cada versao do bau que chegou (ou a que eu mandei partindo dela). A mudanca vai com o bau da versao de onde ela
+     * partiu, nao com o ultimo que chegou: o grupo novo pode chegar antes da tela trocar, e ai a mudanca do outro sumia.
+     */
+    private final java.util.LinkedHashMap<Long, com.vttcaseiro.inventory.Inventory> chestByRev = new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Long, com.vttcaseiro.inventory.Inventory> e) {
+            return size() > 50;
+        }
+    };
+
+    private void rememberChest(long rev, com.vttcaseiro.inventory.Inventory chest) {
+        com.vttcaseiro.inventory.Inventory copy = NetCodec.deepCopy(chest, com.vttcaseiro.inventory.Inventory.class);
+        partyChestBase = copy;
+        if (rev > 0) synchronized (chestByRev) { chestByRev.put(rev, copy); }
+    }
 
     public void sendMobRemoved(String mobId) {
         send(NetMessage.mobRemove(mobId));
@@ -1229,8 +1245,15 @@ public class GameClient {
         NetMessage m = NetMessage.partySync(party);
         if (party != null) {
             // o bau de antes vai junto: o servidor soma so o que eu mudei (outro jogador pode ter mexido agora)
-            m.partyBase = partyChestBase;
-            partyChestBase = NetCodec.deepCopy(party.getSharedInventory(), com.vttcaseiro.inventory.Inventory.class);
+            long rev = party.getChestRev();
+            com.vttcaseiro.inventory.Inventory sent = NetCodec.deepCopy(party.getSharedInventory(), com.vttcaseiro.inventory.Inventory.class);
+            synchronized (chestByRev) {
+                com.vttcaseiro.inventory.Inventory from = rev > 0 ? chestByRev.get(rev) : null;
+                m.partyBase = from != null ? from : partyChestBase;
+                // mandar de novo partindo da mesma versao (antes da resposta) soma so o que mudou desde este envio
+                if (rev > 0) chestByRev.put(rev, sent);
+            }
+            partyChestBase = sent;
         }
         send(m);
     }

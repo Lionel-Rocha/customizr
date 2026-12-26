@@ -20,6 +20,8 @@ public class Party {
     private String name = "Party";
     private List<String> characterIds = new ArrayList<>();
     private Inventory sharedInventory = new Inventory();
+    /** Versao do bau que o servidor deu (sobe a cada mudanca); quem mexe manda de qual versao partiu. */
+    private long chestRev;
 
     public Party() {
         this.id = UUID.randomUUID().toString();
@@ -39,6 +41,9 @@ public class Party {
 
     public Inventory getSharedInventory() { return sharedInventory; }
     public void setSharedInventory(Inventory inventory) { this.sharedInventory = inventory == null ? new Inventory() : inventory; }
+
+    public long getChestRev() { return Math.max(0, chestRev); }
+    public void setChestRev(long chestRev) { this.chestRev = chestRev; }
 
     public boolean hasMember(String characterId) {
         return characterIds.contains(characterId);

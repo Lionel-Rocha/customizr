@@ -1507,6 +1507,7 @@ public class GameServer {
                         merged.setSharedInventory(msg.party.getSharedInventory());
                         msg.party = merged;
                     }
+                    msg.party.setChestRev((sharedParty == null ? 0 : sharedParty.getChestRev()) + 1);
                     sharedParty = msg.party;
                     broadcast(msg); // inclusive pra quem mandou: volta como ficou de verdade
                 }

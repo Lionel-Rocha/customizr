@@ -92,11 +92,26 @@ class PartyRulesNetTest {
             Party biaEdit = NetCodec.deepCopy(bia.parties.get(0), Party.class);
             biaEdit.getSharedInventory().getMoney().subtract(com.vttcaseiro.inventory.Currency.GOLD, 10);
             anaC.sendPartySync(anaEdit);
+            // o pior caso: o bau da Ana chega na Bia antes de ela mandar o dela (a tela dela ainda mostrava o antigo)
+            waitFor(() -> bia.parties.size() >= 2, "o bau da Ana chega na Bia");
             biaC.sendPartySync(biaEdit);
-            waitFor(() -> gm.parties.size() >= 2, "as duas mudancas chegam");
+            waitFor(() -> gm.parties.size() >= 3, "as duas mudancas chegam");
             Party seen = gm.parties.get(gm.parties.size() - 1);
             assertTrue(seen.getSharedInventory().findByName("Poção de Cura").isPresent(), "a pocao da Ana ficou");
             assertEquals(40, seen.getSharedInventory().getMoney().get(com.vttcaseiro.inventory.Currency.GOLD), "o ouro da Bia saiu");
+
+            // a Ana mexe duas vezes seguidas antes da resposta voltar: nada conta em dobro
+            waitFor(() -> ana.parties.get(ana.parties.size() - 1).getSharedInventory().getMoney()
+                    .get(com.vttcaseiro.inventory.Currency.GOLD) == 40, "a Ana ve o ouro da Bia");
+            Party now = NetCodec.deepCopy(ana.parties.get(ana.parties.size() - 1), Party.class);
+            int before = gm.parties.size();
+            now.getSharedInventory().getMoney().subtract(com.vttcaseiro.inventory.Currency.GOLD, 5);
+            anaC.sendPartySync(now);
+            now.getSharedInventory().getMoney().subtract(com.vttcaseiro.inventory.Currency.GOLD, 5);
+            anaC.sendPartySync(now);
+            waitFor(() -> gm.parties.size() >= before + 2, "os dois envios chegam");
+            assertEquals(30, gm.parties.get(gm.parties.size() - 1).getSharedInventory().getMoney()
+                    .get(com.vttcaseiro.inventory.Currency.GOLD), "5 + 5 saíram, não 15");
         } finally {
             gmC.disconnect();
             anaC.disconnect();
